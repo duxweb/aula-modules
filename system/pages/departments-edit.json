@@ -1,0 +1,72 @@
+{
+  "root": "form",
+  "elements": {
+    "form": {
+      "type": "FormPage",
+      "props": {
+        "resource": "departments",
+        "title": {
+          "$t": "system.page.departments.edit.title"
+        },
+        "valuesPath": "/values",
+        "id": {
+          "$state": "/drawer/id"
+        }
+      },
+      "children": [
+        "name",
+        "parent_id",
+        "sort"
+      ],
+      "on": {
+        "saved": {
+          "action": "closeDrawer",
+          "params": {}
+        }
+      }
+    },
+    "name": {
+      "type": "FormField",
+      "props": {
+        "name": "name",
+        "label": {
+          "$t": "system.field.name"
+        },
+        "value": {
+          "$bindState": "/values/name"
+        }
+      },
+      "children": []
+    },
+    "parent_id": {
+      "type": "FormField",
+      "props": {
+        "name": "parent_id",
+        "label": {
+          "$t": "system.field.parent_id"
+        },
+        "value": {
+          "$bindState": "/values/parent_id"
+        },
+        "fieldType": "number",
+        "widget": "NumberInput"
+      },
+      "children": []
+    },
+    "sort": {
+      "type": "FormField",
+      "props": {
+        "name": "sort",
+        "label": {
+          "$t": "system.field.sort"
+        },
+        "value": {
+          "$bindState": "/values/sort"
+        },
+        "fieldType": "number",
+        "widget": "NumberInput"
+      },
+      "children": []
+    }
+  }
+}

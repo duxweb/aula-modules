@@ -1,0 +1,149 @@
+{
+  "root": "list",
+  "elements": {
+    "list": {
+      "type": "ListPage",
+      "props": {
+        "resource": "menus",
+        "title": {
+          "$t": "system.page.menus.title"
+        },
+        "statePath": "/list",
+        "columns": [
+          {
+            "field": "label",
+            "kind": "entity",
+            "descriptionField": "parent",
+            "label": {
+              "$t": "system.field.title"
+            }
+          },
+          {
+            "field": "alias",
+            "kind": "code",
+            "label": {
+              "$t": "system.field.alias"
+            }
+          },
+          {
+            "field": "kind",
+            "kind": "badge",
+            "label": {
+              "$t": "system.field.kind"
+            },
+            "valueMap": {
+              "directory": {
+                "$t": "system.menu.kind.directory"
+              },
+              "page": {
+                "$t": "system.menu.kind.page"
+              }
+            },
+            "toneMap": {
+              "directory": "neutral",
+              "page": "neutral"
+            }
+          },
+          {
+            "field": "icon",
+            "kind": "code",
+            "label": {
+              "$t": "system.field.icon"
+            }
+          },
+          {
+            "field": "sort",
+            "label": {
+              "$t": "system.field.sort"
+            },
+            "align": "right"
+          },
+          {
+            "field": "hidden",
+            "kind": "badge",
+            "label": {
+              "$t": "system.field.visibility"
+            },
+            "valueMap": {
+              "true": {
+                "$t": "system.menu.hidden"
+              },
+              "false": {
+                "$t": "system.menu.shown"
+              }
+            },
+            "toneMap": {
+              "true": "warning",
+              "false": "success"
+            }
+          },
+          {
+            "field": "actions",
+            "kind": "actions",
+            "label": {
+              "$t": "system.label.actions"
+            }
+          }
+        ],
+        "activeRow": {
+          "$bindState": "/list/row"
+        },
+        "rowKey": "alias",
+        "pageSize": 200,
+        "description": {
+          "$t": "system.page.menus.description"
+        }
+      },
+      "children": [],
+      "slots": {
+        "actions": [
+          "create"
+        ],
+        "rowActions": [
+          "edit"
+        ]
+      }
+    },
+    "create": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.create"
+        }
+      },
+      "on": {
+        "press": {
+          "action": "openDrawer",
+          "params": {
+            "src": "/admin/assets/system/pages/menus-create.json",
+            "mode": "modal",
+            "size": "md"
+          }
+        }
+      },
+      "children": []
+    },
+    "edit": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.edit"
+        }
+      },
+      "on": {
+        "press": {
+          "action": "openDrawer",
+          "params": {
+            "src": "/admin/assets/system/pages/menus-edit.json",
+            "id": {
+              "$state": "/list/row/id"
+            },
+            "mode": "modal",
+            "size": "md"
+          }
+        }
+      },
+      "children": []
+    }
+  }
+}

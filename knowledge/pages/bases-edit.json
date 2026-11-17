@@ -1,0 +1,164 @@
+{
+  "root": "form",
+  "elements": {
+    "form": {
+      "type": "FormPage",
+      "props": {
+        "resource": "knowledge-bases",
+        "title": {
+          "$t": "knowledge.page.bases.edit.title"
+        },
+        "valuesPath": "/values",
+        "id": {
+          "$state": "/drawer/id"
+        }
+      },
+      "children": [
+        "name",
+        "description",
+        "embedding",
+        "driver",
+        "size",
+        "overlap",
+        "enabled"
+      ],
+      "on": {
+        "saved": {
+          "action": "closeDrawer",
+          "params": {}
+        }
+      }
+    },
+    "name": {
+      "type": "FormField",
+      "props": {
+        "name": "name",
+        "label": {
+          "$t": "knowledge.name"
+        },
+        "value": {
+          "$bindState": "/values/name"
+        }
+      },
+      "children": []
+    },
+    "description": {
+      "type": "FormField",
+      "props": {
+        "name": "description",
+        "label": {
+          "$t": "knowledge.description"
+        },
+        "value": {
+          "$bindState": "/values/description"
+        },
+        "widget": "Textarea"
+      },
+      "children": []
+    },
+    "embedding": {
+      "type": "FormField",
+      "props": {
+        "name": "embedding_model_id",
+        "label": {
+          "$t": "knowledge.embeddingModel"
+        },
+        "value": {
+          "$bindState": "/values/embedding_model_id"
+        },
+        "fieldType": "custom"
+      },
+      "children": [
+        "embeddingControl"
+      ]
+    },
+    "size": {
+      "type": "FormField",
+      "props": {
+        "name": "chunk_size",
+        "label": {
+          "$t": "knowledge.chunkSize"
+        },
+        "value": {
+          "$bindState": "/values/chunk_size"
+        },
+        "widget": "NumberInput",
+        "fieldType": "number"
+      },
+      "children": []
+    },
+    "overlap": {
+      "type": "FormField",
+      "props": {
+        "name": "chunk_overlap",
+        "label": {
+          "$t": "knowledge.chunkOverlap"
+        },
+        "value": {
+          "$bindState": "/values/chunk_overlap"
+        },
+        "widget": "NumberInput",
+        "fieldType": "number"
+      },
+      "children": []
+    },
+    "enabled": {
+      "type": "FormField",
+      "props": {
+        "name": "enabled",
+        "label": {
+          "$t": "knowledge.label.enabled"
+        },
+        "value": {
+          "$bindState": "/values/enabled"
+        },
+        "widget": "Switch",
+        "fieldType": "boolean"
+      },
+      "children": []
+    },
+    "embeddingControl": {
+      "type": "Select",
+      "props": {
+        "value": {
+          "$bindState": "/values/embedding_model_id"
+        },
+        "source": {
+          "resource": "ai/models",
+          "labelField": "name",
+          "valueField": "id"
+        },
+        "clearable": true,
+        "disabled": true
+      },
+      "children": []
+    },
+    "driver": {
+      "type": "FormField",
+      "props": {
+        "name": "driver",
+        "label": {
+          "$t": "knowledge.driver"
+        },
+        "fieldType": "custom"
+      },
+      "children": [
+        "driverControl"
+      ]
+    },
+    "driverControl": {
+      "type": "Select",
+      "props": {
+        "value": {
+          "$bindState": "/values/driver"
+        },
+        "source": {
+          "resource": "knowledge/drivers",
+          "valueField": "name",
+          "labelField": "label"
+        },
+        "disabled": true
+      }
+    }
+  }
+}

@@ -1,0 +1,27 @@
+package contract
+
+import "github.com/duxweb/aula"
+
+// CreateAdmin is used by the installer to create the first administrator.
+var CreateAdmin = aula.RequestOf[CreateAdminInput, Admin]("system.admin.create")
+var AdminPermissions = aula.RequestOf[AdminPermissionsInput, AdminPermissionsOutput]("system.admin.permissions")
+
+type CreateAdminInput struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Name     string `json:"name"`
+}
+
+type Admin struct {
+	ID       uint64 `json:"id"`
+	Username string `json:"username"`
+	Name     string `json:"name"`
+}
+
+type AdminPermissionsInput struct {
+	AdminID uint64 `json:"admin_id"`
+}
+
+type AdminPermissionsOutput struct {
+	Permissions []string `json:"permissions"`
+}

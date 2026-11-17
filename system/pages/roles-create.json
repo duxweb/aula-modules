@@ -1,0 +1,85 @@
+{
+  "root": "form",
+  "elements": {
+    "form": {
+      "type": "FormPage",
+      "props": {
+        "resource": "roles",
+        "title": {
+          "$t": "system.page.roles.create.title"
+        },
+        "valuesPath": "/values",
+        "initialValues": {
+          "permissions": []
+        }
+      },
+      "children": [
+        "name",
+        "permissions"
+      ],
+      "on": {
+        "saved": {
+          "action": "closeDrawer",
+          "params": {}
+        }
+      }
+    },
+    "name": {
+      "type": "FormField",
+      "props": {
+        "name": "name",
+        "label": {
+          "$t": "system.field.name"
+        },
+        "value": {
+          "$bindState": "/values/name"
+        }
+      },
+      "children": []
+    },
+    "permissions": {
+      "type": "FormField",
+      "props": {
+        "name": "permissions",
+        "label": {
+          "$t": "system.field.permissions"
+        },
+        "value": {
+          "$bindState": "/values/permissions"
+        },
+        "help": {
+          "$t": "system.role.permissionsHelp"
+        }
+      },
+      "children": [
+        "permissionTree"
+      ]
+    },
+    "permissionTree": {
+      "type": "TreeSelect",
+      "props": {
+        "value": {
+          "$bindState": "/values/permissions"
+        },
+        "multiple": true,
+        "checkable": true,
+        "checkStrategy": "leaf",
+        "searchable": true,
+        "clearable": true,
+        "placeholder": {
+          "$t": "system.role.choosePermissions"
+        },
+        "source": {
+          "resource": "system/roles/permissions",
+          "labelField": "label",
+          "valueField": "value",
+          "childrenField": "children"
+        },
+        "ariaLabel": {
+          "$t": "system.field.permissions"
+        }
+      },
+      "children": []
+    }
+  }
+}

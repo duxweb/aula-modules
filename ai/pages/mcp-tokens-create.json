@@ -1,0 +1,183 @@
+{
+  "root": "page",
+  "state": {
+    "created": false
+  },
+  "elements": {
+    "page": {
+      "type": "Page",
+      "props": {
+        "stack": true
+      },
+      "children": [
+        "form",
+        "result"
+      ]
+    },
+    "form": {
+      "type": "FormPage",
+      "props": {
+        "resource": "ai/mcp-tokens",
+        "title": {
+          "$t": "ai.page.mcpTokens.create.title"
+        },
+        "valuesPath": "/values",
+        "resultPath": "/result",
+        "initialValues": {
+          "allow_write": false,
+          "expires_at": null
+        }
+      },
+      "children": [
+        "name",
+        "allow_write",
+        "expires_at"
+      ],
+      "visible": {
+        "$state": "/created",
+        "eq": false
+      },
+      "on": {
+        "saved": {
+          "action": "setState",
+          "params": {
+            "statePath": "/created",
+            "value": true
+          }
+        }
+      }
+    },
+    "name": {
+      "type": "FormField",
+      "props": {
+        "name": "name",
+        "label": {
+          "$t": "ai.provider.name"
+        },
+        "value": {
+          "$bindState": "/values/name"
+        },
+        "checks": [
+          {
+            "type": "required",
+            "message": {
+              "$t": "ai.token.nameRequired"
+            }
+          }
+        ]
+      },
+      "children": []
+    },
+    "allow_write": {
+      "type": "FormField",
+      "props": {
+        "name": "allow_write",
+        "label": {
+          "$t": "ai.token.allowWrite"
+        },
+        "value": {
+          "$bindState": "/values/allow_write"
+        },
+        "widget": "Switch"
+      },
+      "children": []
+    },
+    "expires_at": {
+      "type": "FormField",
+      "props": {
+        "name": "expires_at",
+        "label": {
+          "$t": "ai.token.expiry"
+        },
+        "value": {
+          "$bindState": "/values/expires_at"
+        }
+      },
+      "children": [
+        "expiryPicker"
+      ]
+    },
+    "expiryPicker": {
+      "type": "DateTimePicker",
+      "props": {
+        "value": {
+          "$bindState": "/values/expires_at"
+        },
+        "valueFormat": "iso",
+        "placeholder": {
+          "$t": "ai.token.expiry"
+        },
+        "ariaLabel": {
+          "$t": "ai.token.expiry"
+        }
+      },
+      "children": []
+    },
+    "result": {
+      "type": "Form",
+      "props": {},
+      "children": [
+        "notice",
+        "token",
+        "close"
+      ],
+      "visible": {
+        "$state": "/created"
+      }
+    },
+    "notice": {
+      "type": "Alert",
+      "props": {
+        "tone": "success",
+        "title": {
+          "$t": "ai.token.created"
+        },
+        "message": {
+          "$t": "ai.token.copyNotice"
+        }
+      },
+      "children": []
+    },
+    "token": {
+      "type": "FormField",
+      "props": {
+        "name": "token",
+        "label": {
+          "$t": "ai.token.value"
+        }
+      },
+      "children": [
+        "tokenValue"
+      ]
+    },
+    "tokenValue": {
+      "type": "Textarea",
+      "props": {
+        "value": {
+          "$state": "/result/data/token"
+        },
+        "readonly": true,
+        "rows": 3,
+        "ariaLabel": {
+          "$t": "ai.token.value"
+        }
+      },
+      "children": []
+    },
+    "close": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "ai.token.done"
+        }
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "closeDrawer",
+          "params": {}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,194 @@
+{
+  "root": "form",
+  "elements": {
+    "form": {
+      "type": "FormPage",
+      "props": {
+        "resource": "ai/assistants",
+        "title": {
+          "$t": "ai.page.assistants.edit.title"
+        },
+        "valuesPath": "/values",
+        "id": {
+          "$state": "/drawer/id"
+        }
+      },
+      "children": [
+        "name",
+        "description",
+        "instruction",
+        "model",
+        "fallback",
+        "approval",
+        "iterations",
+        "enabled"
+      ],
+      "on": {
+        "saved": {
+          "action": "closeDrawer",
+          "params": {}
+        }
+      }
+    },
+    "name": {
+      "type": "FormField",
+      "props": {
+        "name": "name",
+        "label": {
+          "$t": "ai.provider.name"
+        },
+        "value": {
+          "$bindState": "/values/name"
+        }
+      },
+      "children": []
+    },
+    "description": {
+      "type": "FormField",
+      "props": {
+        "name": "description",
+        "label": {
+          "$t": "ai.label.description"
+        },
+        "value": {
+          "$bindState": "/values/description"
+        }
+      },
+      "children": []
+    },
+    "instruction": {
+      "type": "FormField",
+      "props": {
+        "name": "instruction",
+        "label": {
+          "$t": "ai.assistant.instruction"
+        },
+        "value": {
+          "$bindState": "/values/instruction"
+        },
+        "widget": "Textarea"
+      },
+      "children": []
+    },
+    "model": {
+      "type": "FormField",
+      "props": {
+        "name": "model_id",
+        "label": {
+          "$t": "ai.label.chatModel"
+        },
+        "value": {
+          "$bindState": "/values/model_id"
+        },
+        "fieldType": "custom"
+      },
+      "children": [
+        "modelControl"
+      ]
+    },
+    "fallback": {
+      "type": "FormField",
+      "props": {
+        "name": "fallback_model_id",
+        "label": {
+          "$t": "ai.label.fallbackModel"
+        },
+        "value": {
+          "$bindState": "/values/fallback_model_id"
+        },
+        "fieldType": "custom"
+      },
+      "children": [
+        "fallbackControl"
+      ]
+    },
+    "approval": {
+      "type": "FormField",
+      "props": {
+        "name": "approval_mode",
+        "label": {
+          "$t": "ai.assistant.approvalMode"
+        },
+        "value": {
+          "$bindState": "/values/approval_mode"
+        },
+        "widget": "Select",
+        "options": [
+          {
+            "label": {
+              "$t": "ai.label.ask"
+            },
+            "value": "ask"
+          },
+          {
+            "label": {
+              "$t": "ai.label.autoApproveWriteTools"
+            },
+            "value": "auto"
+          }
+        ]
+      },
+      "children": []
+    },
+    "iterations": {
+      "type": "FormField",
+      "props": {
+        "name": "max_iterations",
+        "label": {
+          "$t": "ai.label.maximumIterations"
+        },
+        "value": {
+          "$bindState": "/values/max_iterations"
+        },
+        "widget": "NumberInput",
+        "fieldType": "number"
+      },
+      "children": []
+    },
+    "enabled": {
+      "type": "FormField",
+      "props": {
+        "name": "enabled",
+        "label": {
+          "$t": "ai.provider.enabled"
+        },
+        "value": {
+          "$bindState": "/values/enabled"
+        },
+        "widget": "Switch",
+        "fieldType": "boolean"
+      },
+      "children": []
+    },
+    "modelControl": {
+      "type": "Select",
+      "props": {
+        "value": {
+          "$bindState": "/values/model_id"
+        },
+        "source": {
+          "resource": "ai/models",
+          "labelField": "name",
+          "valueField": "id"
+        },
+        "clearable": true
+      },
+      "children": []
+    },
+    "fallbackControl": {
+      "type": "Select",
+      "props": {
+        "value": {
+          "$bindState": "/values/fallback_model_id"
+        },
+        "source": {
+          "resource": "ai/models",
+          "labelField": "name",
+          "valueField": "id"
+        },
+        "clearable": true
+      },
+      "children": []
+    }
+  }
+}

@@ -1,0 +1,119 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"strconv"
+	"strings"
+
+	"github.com/cloudwego/eino/components/embedding"
+	einomodel "github.com/cloudwego/eino/components/model"
+	"github.com/duxweb/aula-modules/ai/internal/model"
+	runaai "github.com/duxweb/runa/ai"
+)
+
+func (state *Service) Assistant(ctx context.Context, id uint64) (*model.Assistant, error) {
+	query := state.Kit.DB().Use[model.Assistant]().Where("Enabled", true)
+	if id != 0 {
+		query = query.Where("ID", id)
+	}
+	value, err := query.First(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if value == nil {
+		return nil, errors.New("no enabled assistant is configured")
+	}
+	return value, nil
+}
+
+func (state *Service) ChatModel(ctx context.Context, id uint64) (einomodel.ToolCallingChatModel, *model.Model, *model.Provider, error) {
+	selected, err := state.Kit.DB().Use[model.Model]().Where("ID", id).First(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if selected == nil || !selected.Enabled || selected.Kind != "chat" {
+		return nil, nil, nil, errors.New("an enabled chat model is required")
+	}
+	provider, err := state.Kit.DB().Use[model.Provider]().SelectHidden("APIKeyCiphertext").Where("ID", selected.ProviderID).First(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if provider == nil || !provider.Enabled {
+		return nil, nil, nil, errors.New("the model provider is disabled")
+	}
+	apiKey, err := state.Secrets.Decrypt(provider.APIKeyCiphertext)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	config := runaai.ModelConfig{Protocol: provider.Protocol, Model: selected.ModelName, APIKey: apiKey, BaseURL: provider.BaseURL}
+	if selected.MaxTokens > 0 {
+		config.MaxTokens = &selected.MaxTokens
+	}
+	temperature := selected.Temperature
+	config.Temperature = &temperature
+	chatModel, err := state.Models.NewChatModel(ctx, config)
+	return chatModel, selected, provider, err
+}
+
+func (state *Service) EmbeddingModel(ctx context.Context, id uint64) (embedding.Embedder, error) {
+	selected, err := state.Kit.DB().Use[model.Model]().Where("ID", id).First(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if selected == nil || !selected.Enabled || selected.Kind != "embedding" {
+		return nil, errors.New("an enabled embedding model is required")
+	}
+	provider, err := state.Kit.DB().Use[model.Provider]().SelectHidden("APIKeyCiphertext").Where("ID", selected.ProviderID).First(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if provider == nil || !provider.Enabled {
+		return nil, errors.New("the model provider is disabled")
+	}
+	apiKey, err := state.Secrets.Decrypt(provider.APIKeyCiphertext)
+	if err != nil {
+		return nil, err
+	}
+	return state.Models.NewEmbedder(ctx, runaai.ModelConfig{Protocol: provider.Protocol, Model: selected.ModelName, APIKey: apiKey, BaseURL: provider.BaseURL})
+}
+
+func (state *Service) WriteAudit(ctx context.Context, value model.ToolAudit) error {
+	_, err := state.Kit.DB().Use[model.ToolAudit]().Create(ctx, &value)
+	return err
+}
+
+func parseAdminID(value string) (uint64, error) {
+	id, err := strconv.ParseUint(value, 10, 64)
+	if err != nil || id == 0 {
+		return 0, errors.New("MCP token administrator is invalid")
+	}
+	return id, nil
+}
+
+func randomID() (string, error) {
+	var value [16]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(value[:]), nil
+}
+
+func randomToken() (string, error) {
+	var value [32]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		return "", err
+	}
+	return "aula_mcp_" + hex.EncodeToString(value[:]), nil
+}
+
+func title(message string) string {
+	message = strings.Join(strings.Fields(message), " ")
+	runes := []rune(message)
+	if len(runes) > 64 {
+		return string(runes[:64])
+	}
+	return message
+}

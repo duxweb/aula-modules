@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>Setup · Aula</title>
+<style>
+:root{--bg:#f5f5f5;--panel:#fafafa;--field:#fff;--ink:#16161a;--soft:#52525b;--faint:#a1a1aa;--line:#e4e4e7;--accent:#16161a;--ok:#1f9d63;--bad:#d4382c;--grid:#16161a0d;--ring:color-mix(in srgb,var(--accent) 14%,transparent)}
+@media(prefers-color-scheme:dark){:root{--bg:#0d0d0f;--panel:#141417;--field:#0f0f12;--ink:#ededef;--soft:#a1a1aa;--faint:#64646d;--line:#26262b;--accent:#ededef;--ok:#3ccf8e;--bad:#ff6b5e;--grid:#ffffff0a}}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.shell{min-height:100%;display:grid;grid-template-columns:minmax(300px,380px) 1fr}
+aside{position:relative;padding:32px 36px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:40px;overflow:hidden}
+aside:before{content:"";position:absolute;inset:0;z-index:-1;background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:40px 40px;-webkit-mask-image:linear-gradient(180deg,#000,transparent 85%);mask-image:linear-gradient(180deg,#000,transparent 85%)}
+.top{display:flex;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600}
+.lang{display:flex;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--panel)}
+.lang button{all:unset;cursor:pointer;font-size:12px;padding:3px 8px;border-radius:6px;color:var(--faint)}
+.lang button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.lang button:focus-visible{outline:2px solid var(--accent)}
+.intro h1{margin:0 0 8px;font-size:28px;line-height:1.15;letter-spacing:-.03em;font-weight:650}
+.intro p{margin:0;color:var(--soft)}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.steps li{display:grid;grid-template-columns:28px 1fr;gap:14px;align-items:start;position:relative;padding-bottom:22px}
+.steps li:not(:last-child):after{content:"";position:absolute;left:13px;top:30px;bottom:2px;width:2px;background:var(--line);border-radius:2px}
+.steps li.done:not(:last-child):after{background:var(--ink)}
+.bullet{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--line);background:var(--panel);font:600 12px/1 ui-monospace,Menlo,monospace;color:var(--faint)}
+.steps li.now .bullet{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 4px var(--ring)}
+.steps li.done .bullet{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.steps b{display:block;font-weight:600;padding-top:3px}
+.steps div>span{display:block;font-size:13px;color:var(--faint)}
+.steps li.now b{color:var(--ink)}.steps li:not(.now):not(.done) b{color:var(--soft)}
+.env{margin-top:auto;border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:14px 16px}
+.env h2{margin:0 0 10px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);font-weight:600}
+.env ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.env li{display:flex;align-items:center;gap:10px;font-size:13px}
+.env li .v{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:auto;color:var(--faint);font-size:12px;text-align:right}
+.env li.bad .v{color:var(--bad)}
+.tick{width:16px;height:16px;flex:none;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.bad .tick{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
+.tick svg{width:10px;height:10px}
+main{display:flex;align-items:center;justify-content:center;padding:48px clamp(20px,6vw,80px)}
+.card{width:100%;max-width:520px}
+.card h2{margin:0 0 8px;font-size:32px;line-height:1.15;letter-spacing:-.035em;font-weight:650}
+html:lang(zh-CN) .env h2{letter-spacing:.04em}
+.card>p.sub{margin:0 0 32px;color:var(--soft);font-size:15px}
+form{display:grid;gap:20px}
+.field{display:grid;gap:8px}
+.field>span{font-size:13px;font-weight:550}
+.field small{color:var(--faint);font-size:12px}
+.row{display:grid;grid-template-columns:1fr 120px;gap:12px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+input{width:100%;height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:var(--ink);font:inherit;font-size:14px;transition:border-color .15s,box-shadow .15s}
+input::placeholder{color:var(--faint)}
+input:hover{border-color:color-mix(in srgb,var(--faint) 60%,var(--line))}
+input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--ring)}
+.pw{position:relative}.pw input{padding-right:64px}
+.pw button{all:unset;cursor:pointer;position:absolute;right:8px;top:8px;height:28px;padding:0 10px;border-radius:7px;font-size:12px;color:var(--soft)}
+.pw button:hover{background:var(--panel)}.pw button:focus-visible{outline:2px solid var(--accent)}
+.drivers{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.driver{position:relative;cursor:pointer;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--field);transition:border-color .15s,box-shadow .15s}
+.driver input{position:absolute;opacity:0;pointer-events:none}
+.driver b{display:block;font-size:14px;font-weight:600}
+.driver span{display:block;font-size:12px;color:var(--faint)}
+.driver:hover{border-color:var(--faint)}
+.driver:has(input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.driver:has(input:focus-visible){box-shadow:0 0 0 4px var(--ring)}
+.toggle{all:unset;cursor:pointer;justify-self:start;font-size:13px;color:var(--soft);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}
+.toggle:hover{color:var(--ink)}.toggle:focus-visible{outline:2px solid var(--accent)}
+details{border-top:1px solid var(--line);padding-top:16px}
+summary{cursor:pointer;font-size:13px;color:var(--soft);list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:before{content:"+";display:inline-block;width:16px;font-family:ui-monospace,Menlo,monospace}
+details[open] summary:before{content:"−"}
+details .field{margin-top:14px}
+.alert{display:flex;gap:10px;padding:12px 14px;border-radius:10px;font-size:13px;background:color-mix(in srgb,var(--bad) 10%,transparent);color:var(--bad);border:1px solid color-mix(in srgb,var(--bad) 25%,transparent);word-break:break-word}
+.submit{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:48px;border:0;border-radius:12px;background:var(--ink);color:var(--bg);font:inherit;font-size:15px;font-weight:600;cursor:pointer;transition:transform .15s,opacity .15s}
+.submit:hover:not(:disabled){transform:translateY(-1px)}
+.submit:disabled{opacity:.45;cursor:not-allowed}
+.submit:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.submit svg{width:16px;height:16px}
+.spin{width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.wait{display:grid;justify-items:start;gap:16px}
+.wait .big{width:44px;height:44px;border-width:3px;color:var(--accent)}
+.done-mark{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;background:var(--ink);color:var(--bg);margin-bottom:24px}
+.done-mark svg{width:26px;height:26px}
+a.submit{text-decoration:none;padding:0 24px}
+.hidden{display:none!important}
+@media(max-width:860px){
+.shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+aside{position:sticky;top:0;z-index:2;gap:14px;padding:14px 20px 0;border-right:0;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 88%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+aside:before,.intro{display:none}
+.steps{grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+.steps li{display:block;padding:0 0 12px;border-top:2px solid var(--line)}
+.steps li.done{border-color:var(--faint)}.steps li.now{border-color:var(--ink)}
+.steps li:after,.steps .bullet,.steps div>span{display:none}
+.steps b{padding-top:8px;font-size:12px;font-weight:550;color:var(--faint)}
+.steps li.now b{color:var(--ink)}.steps li.done b{color:var(--soft)}
+.env{display:none}.env-blocked .env:not(.hidden){display:block;margin:0 0 14px}
+main{align-items:flex-start;padding:28px 20px 48px}
+.card h2{font-size:26px}.card>p.sub{margin-bottom:24px}
+}
+@media(max-width:480px){.driver{padding:12px 10px;text-align:center}.driver span{display:none}.row,.row2{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:2s!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside>
+<div class="top">
+<span class="brand">Aula</span>
+<div class="lang" role="group" aria-label="Language"><button type="button" data-lang="en-US">EN</button><button type="button" data-lang="zh-CN">中文</button></div>
+</div>
+<div class="intro"><h1 data-t="install.page.title"></h1><p data-t="install.page.description"></p></div>
+<ol class="steps" id="steps">
+<li data-step="database"><span class="bullet">1</span><div><b data-t="install.step.database"></b><span data-t="install.step.databaseHint"></span></div></li>
+<li data-step="admin"><span class="bullet">2</span><div><b data-t="install.step.admin"></b><span data-t="install.step.adminHint"></span></div></li>
+<li data-step="done"><span class="bullet">3</span><div><b data-t="install.step.done"></b><span data-t="install.step.doneHint"></span></div></li>
+</ol>
+<section class="env" id="env" aria-labelledby="env-title"><h2 id="env-title" data-t="install.environment.title"></h2><ul id="env-list"></ul></section>
+</aside>
+
+<main>
+<!-- Step 1: database -->
+<section class="card hidden" id="view-database" aria-labelledby="db-title">
+<h2 id="db-title" data-t="install.database.title"></h2>
+<p class="sub" data-t="install.database.description"></p>
+<form id="form-database" novalidate>
+<div class="field"><span data-t="install.database.driver"></span>
+<div class="drivers" role="radiogroup">
+<label class="driver"><input type="radio" name="driver" value="sqlite" checked><b>SQLite</b><span data-t="install.database.sqliteHint"></span></label>
+<label class="driver"><input type="radio" name="driver" value="mysql"><b>MySQL</b><span data-t="install.database.mysqlHint"></span></label>
+<label class="driver"><input type="radio" name="driver" value="postgres"><b>PostgreSQL</b><span data-t="install.database.postgresHint"></span></label>
+</div></div>
+
+<label class="field" data-show="sqlite"><span data-t="install.database.file"></span><input class="mono" name="file" value="storage/aula.sqlite" autocomplete="off" spellcheck="false"><small data-t="install.database.fileHint"></small></label>
+
+<div data-show="server" class="hidden" style="display:grid;gap:20px">
+<div data-show="fields" style="display:grid;gap:20px">
+<div class="row"><label class="field"><span data-t="install.database.host"></span><input class="mono" name="host" value="127.0.0.1" autocomplete="off" spellcheck="false"></label><label class="field"><span data-t="install.database.port"></span><input class="mono" name="port" inputmode="numeric" autocomplete="off"></label></div>
+<label class="field"><span data-t="install.database.name"></span><input class="mono" name="database" value="aula" autocomplete="off" spellcheck="false"></label>
+<div class="row2"><label class="field"><span data-t="install.database.user"></span><input class="mono" name="user" autocomplete="off" spellcheck="false"></label><label class="field"><span data-t="install.database.password"></span><span class="pw"><input class="mono" type="password" name="password" autocomplete="new-password"><button type="button" data-reveal data-t="install.common.show"></button></span></label></div>
+</div>
+<label class="field hidden" data-show="dsn"><span data-t="install.database.dsn"></span><input class="mono" name="dsn" autocomplete="off" spellcheck="false"><small id="dsn-hint" class="mono"></small></label>
+<button type="button" class="toggle" id="dsn-toggle"></button>
+</div>
+
+<details><summary data-t="install.database.advanced"></summary>
+<label class="field"><span data-t="install.database.prefix"></span><input class="mono" name="prefix" placeholder="aula_" autocomplete="off" spellcheck="false"><small data-t="install.database.prefixHint"></small></label>
+</details>
+
+<div class="alert hidden" role="alert" data-error></div>
+<button class="submit" type="submit"><span data-t="install.database.submit"></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+</form>
+</section>
+
+<!-- Step 2: administrator -->
+<section class="card hidden" id="view-admin" aria-labelledby="admin-title">
+<h2 id="admin-title" data-t="install.admin.title"></h2>
+<p class="sub" data-t="install.admin.description"></p>
+<form id="form-admin" novalidate>
+<div class="row2">
+<label class="field"><span data-t="install.admin.username"></span><input name="username" autocomplete="username" spellcheck="false" required></label>
+<label class="field"><span data-t="install.admin.name"></span><input name="name" autocomplete="name"></label>
+</div>
+<label class="field"><span data-t="install.admin.password"></span><span class="pw"><input type="password" name="password" autocomplete="new-password" required minlength="8"><button type="button" data-reveal data-t="install.common.show"></button></span><small data-t="install.admin.passwordHint"></small></label>
+<label class="field"><span data-t="install.admin.confirm"></span><input type="password" name="confirm" autocomplete="new-password" required></label>
+<div class="alert hidden" role="alert" data-error></div>
+<button class="submit" type="submit"><span data-t="install.admin.submit"></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+</form>
+</section>
+
+<!-- Restarting -->
+<section class="card wait hidden" id="view-wait" role="status" aria-live="polite">
+<span class="spin big" aria-hidden="true"></span>
+<h2 id="wait-title"></h2>
+<p class="sub" id="wait-text" style="margin:0"></p>
+</section>
+
+<!-- Finished -->
+<section class="card hidden" id="view-done" aria-labelledby="done-title">
+<div class="done-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+<h2 id="done-title" data-t="install.done.title"></h2>
+<p class="sub" data-t="install.done.description"></p>
+<a class="submit" href="{{.AdminURL}}"><span data-t="install.done.submit"></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+</section>
+</main>
+</div>
+
+<script>
+(() => {
+  const boot = {{.Boot}}
+  const $ = (selector, root = document) => root.querySelector(selector)
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
+  const stored = (() => { try { return localStorage.getItem('aula.install.lang') } catch { return null } })()
+  let lang = boot.messages[stored] ? stored : (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
+  const t = (key, fallback) => boot.messages[lang]?.[key] ?? boot.messages['en-US']?.[key] ?? fallback ?? key
+
+  // ---- i18n ------------------------------------------------------------
+  function translate() {
+    document.documentElement.lang = lang
+    document.title = t('install.page.documentTitle')
+    $$('[data-t]').forEach(node => { node.textContent = t(node.dataset.t) })
+    $$('[data-lang]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.lang === lang)))
+    renderEnvironment()
+    renderDriver()
+  }
+  $$('[data-lang]').forEach(button => button.addEventListener('click', () => {
+    lang = button.dataset.lang
+    try { localStorage.setItem('aula.install.lang', lang) } catch {}
+    translate()
+  }))
+
+  // ---- steps -----------------------------------------------------------
+  const order = ['database', 'admin', 'done']
+  function show(view, step = view, focus = true) {
+    $$('main > section').forEach(section => section.classList.toggle('hidden', section.id !== 'view-' + view))
+    const index = order.indexOf(step)
+    $$('#steps li').forEach((item, i) => {
+      item.classList.toggle('done', i < index || step === 'done')
+      item.classList.toggle('now', i === index && step !== 'done')
+      item.toggleAttribute('aria-current', i === index)
+    })
+    $('#env').classList.toggle('hidden', step !== 'database')
+    if (focus) $('#view-' + view)?.querySelector('input:not([type=radio]), a')?.focus({ preventScroll: true })
+  }
+
+  // ---- environment -----------------------------------------------------
+  const blocked = () => boot.checks.some(check => !check.ok)
+  function renderEnvironment() {
+    const icon = ok => ok
+      ? '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.5 6.2l2.2 2.2L9.5 3.6"/></svg>'
+      : '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l6 6M9 3l-6 6"/></svg>'
+    const list = $('#env-list')
+    list.replaceChildren(...boot.checks.map(check => {
+      const item = document.createElement('li')
+      item.className = check.ok ? 'ok' : 'bad'
+      item.innerHTML = '<span class="tick">' + icon(check.ok) + '</span><span class="k"></span><span class="v mono"></span>'
+      item.querySelector('.k').textContent = t('install.environment.' + check.name, check.name)
+      item.querySelector('.v').textContent = check.name === 'runtime' ? check.detail : t(check.ok ? 'install.environment.writable' : 'install.environment.notWritable')
+      return item
+    }))
+    document.body.classList.toggle('env-blocked', blocked())
+    const submit = $('#form-database .submit')
+    submit.disabled = blocked()
+    submit.title = blocked() ? t('install.environment.blocked') : ''
+  }
+
+  // ---- database form ---------------------------------------------------
+  const db = $('#form-database')
+  const ports = { mysql: '3306', postgres: '5432' }
+  const users = { mysql: 'root', postgres: 'postgres' }
+  const samples = {
+    mysql: 'user:password@tcp(127.0.0.1:3306)/aula?charset=utf8mb4&parseTime=true',
+    postgres: 'postgres://user:password@127.0.0.1:5432/aula?sslmode=disable',
+  }
+  let rawDSN = false
+  const driver = () => db.elements.driver.value
+  function renderDriver() {
+    const current = driver()
+    const server = current !== 'sqlite'
+    $('[data-show=sqlite]', db).classList.toggle('hidden', server)
+    $('[data-show=server]', db).classList.toggle('hidden', !server)
+    $('[data-show=fields]', db).classList.toggle('hidden', rawDSN)
+    $('[data-show=dsn]', db).classList.toggle('hidden', !rawDSN)
+    $('#dsn-toggle').textContent = t(rawDSN ? 'install.database.useFields' : 'install.database.useDsn')
+    if (server) {
+      db.elements.dsn.placeholder = samples[current]
+      $('#dsn-hint').textContent = samples[current]
+    }
+  }
+  $$('input[name=driver]', db).forEach(radio => radio.addEventListener('change', () => {
+    const current = driver()
+    if (current !== 'sqlite') {
+      db.elements.port.value = ports[current]
+      if (!db.elements.user.value || Object.values(users).includes(db.elements.user.value))
+        db.elements.user.value = users[current]
+    }
+    renderDriver()
+  }))
+  $('#dsn-toggle').addEventListener('click', () => { rawDSN = !rawDSN; renderDriver() })
+
+  function buildDSN() {
+    const f = db.elements
+    const current = driver()
+    if (current === 'sqlite') return f.file.value.trim()
+    if (rawDSN) return f.dsn.value.trim()
+    const host = f.host.value.trim() || '127.0.0.1'
+    const port = f.port.value.trim() || ports[current]
+    const name = f.database.value.trim()
+    if (current === 'mysql')
+      return `${f.user.value}:${f.password.value}@tcp(${host}:${port})/${name}?charset=utf8mb4&parseTime=true`
+    const auth = encodeURIComponent(f.user.value) + (f.password.value ? ':' + encodeURIComponent(f.password.value) : '')
+    return `postgres://${auth}@${host}:${port}/${encodeURIComponent(name)}?sslmode=disable`
+  }
+  function validateDatabase() {
+    const f = db.elements
+    const current = driver()
+    if (current === 'sqlite') return f.file.value.trim() ? '' : t('install.database.fileRequired')
+    if (rawDSN) return f.dsn.value.trim() ? '' : t('install.database.dsnRequired')
+    if (!f.database.value.trim()) return t('install.database.nameRequired')
+    if (!f.user.value.trim()) return t('install.database.userRequired')
+    return ''
+  }
+
+  // ---- shared helpers --------------------------------------------------
+  function setError(form, message) {
+    const alert = $('[data-error]', form)
+    alert.textContent = message || ''
+    alert.classList.toggle('hidden', !message)
+  }
+  function setBusy(form, busy) {
+    const button = $('.submit', form)
+    button.disabled = busy || (form === db && blocked())
+    const label = button.querySelector('span')
+    const svg = button.querySelector('svg')
+    if (busy) {
+      button.dataset.label = label.dataset.t
+      label.textContent = t('install.common.checking')
+      svg?.classList.add('hidden')
+      button.insertAdjacentHTML('beforeend', '<span class="spin" aria-hidden="true"></span>')
+    } else {
+      label.textContent = t(button.dataset.label || label.dataset.t)
+      svg?.classList.remove('hidden')
+      button.querySelector('.spin')?.remove()
+    }
+  }
+  async function post(url, body) {
+    const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
+    const result = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(result.message ?? result.error?.message ?? t('install.common.failed'))
+    return result
+  }
+  async function waitFor(expected) {
+    for (let attempt = 0; attempt < 90; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      try {
+        const response = await fetch(boot.statusURL, { cache: 'no-store', headers: { Accept: 'application/json' } })
+        if (response.ok && (await response.json()).data.state === expected) return true
+      } catch {}
+    }
+    return false
+  }
+  function waiting(titleKey, textKey, step) {
+    $('#wait-title').textContent = t(titleKey)
+    $('#wait-text').textContent = t(textKey)
+    show('wait', step)
+  }
+  $$('[data-reveal]').forEach(button => button.addEventListener('click', () => {
+    const input = button.previousElementSibling
+    const reveal = input.type === 'password'
+    input.type = reveal ? 'text' : 'password'
+    button.dataset.t = reveal ? 'install.common.hide' : 'install.common.show'
+    button.textContent = t(button.dataset.t)
+  }))
+
+  db.addEventListener('submit', async event => {
+    event.preventDefault()
+    const invalid = validateDatabase()
+    setError(db, invalid)
+    if (invalid || blocked()) return
+    setBusy(db, true)
+    try {
+      await post(boot.databaseURL, { driver: driver(), dsn: buildDSN(), table_prefix: db.elements.prefix.value.trim() })
+    } catch (error) {
+      setBusy(db, false)
+      setError(db, error.message)
+      return
+    }
+    waiting('install.database.restartTitle', 'install.database.restart', 'admin')
+    if (await waitFor('installing')) { setBusy(db, false); show('admin') }
+    else { setBusy(db, false); show('database'); setError(db, t('install.common.timeout')) }
+  })
+
+  // ---- administrator form ----------------------------------------------
+  const admin = $('#form-admin')
+  admin.addEventListener('submit', async event => {
+    event.preventDefault()
+    const f = admin.elements
+    let invalid = ''
+    if (!f.username.value.trim()) invalid = t('install.admin.usernameRequired')
+    else if (f.password.value.length < 8) invalid = t('install.admin.passwordShort')
+    else if (f.password.value !== f.confirm.value) invalid = t('install.admin.passwordMismatch')
+    setError(admin, invalid)
+    if (invalid) return
+    setBusy(admin, true)
+    try {
+      await post(boot.completeURL, { username: f.username.value.trim(), name: f.name.value.trim(), password: f.password.value })
+    } catch (error) {
+      setBusy(admin, false)
+      setError(admin, error.message)
+      return
+    }
+    waiting('install.admin.restartTitle', 'install.admin.restart', 'done')
+    if (await waitFor('ready')) show('done')
+    else { setBusy(admin, false); show('admin'); setError(admin, t('install.common.timeout')) }
+  })
+
+  translate()
+  show(boot.state === 'installing' ? 'admin' : 'database', undefined, false)
+})()
+</script>
+</body>
+</html>

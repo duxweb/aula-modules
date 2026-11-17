@@ -1,0 +1,43 @@
+{
+  "root": "list",
+  "elements": {
+    "list": {
+      "type": "ListPage",
+      "props": {
+        "resource": "ai/approvals",
+        "title": {
+          "$t": "ai.approvals"
+        },
+        "statePath": "/list",
+        "columns": [
+          {
+            "field": "id",
+            "label": {
+              "$t": "ai.label.id"
+            }
+          },
+          {
+            "field": "tool_name",
+            "label": {
+              "$t": "ai.approval.tool"
+            }
+          },
+          {
+            "field": "risk",
+            "label": {
+              "$t": "ai.label.risk"
+            }
+          },
+          {
+            "field": "status",
+            "label": {
+              "$t": "ai.approval.status"
+            }
+          }
+        ]
+      },
+      "children": [],
+      "slots": {}
+    }
+  }
+}

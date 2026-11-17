@@ -1,0 +1,254 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/duxweb/aula-modules/system/internal/model"
+	"github.com/duxweb/oro"
+	"github.com/duxweb/runa/storage"
+	"github.com/duxweb/runa/storage/s3"
+)
+
+const UploadSettingKey = "system.upload"
+
+type UploadSettings struct {
+	Storage    string `json:"storage"`
+	Mode       string `json:"mode"`
+	MaxSize    int64  `json:"max_size"`
+	Extensions string `json:"extensions"`
+}
+
+func DefaultUploadSettings() UploadSettings {
+	return UploadSettings{Storage: "public", Mode: "backend", MaxSize: 10, Extensions: "jpg,jpeg,png,gif,webp,pdf,txt,csv,docx,xlsx,pptx,zip,bin"}
+}
+
+type StorageInput struct {
+	Title        string `json:"title"`
+	Name         string `json:"name"`
+	Driver       string `json:"driver"`
+	Root         string `json:"root"`
+	Prefix       string `json:"prefix"`
+	URL          string `json:"url"`
+	Bucket       string `json:"bucket"`
+	Region       string `json:"region"`
+	Endpoint     string `json:"endpoint"`
+	PathStyle    bool   `json:"path_style"`
+	Enabled      *bool  `json:"enabled"`
+	AccessKey    string `json:"access_key"`
+	SecretKey    string `json:"secret_key"`
+	SessionToken string `json:"session_token"`
+}
+
+type StorageService struct {
+	DB       *oro.DB
+	Registry *storage.Registry
+	Root     string
+}
+
+var storageName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+var fileExtension = regexp.MustCompile(`^[a-z0-9]{1,12}$`)
+
+func (svc *StorageService) Settings(ctx context.Context) (UploadSettings, error) {
+	value := DefaultUploadSettings()
+	row, err := svc.DB.Use[model.Setting]().Where("Key", UploadSettingKey).First(ctx)
+	if err != nil {
+		return value, err
+	}
+	if row != nil {
+		if err := json.Unmarshal([]byte(row.Value), &value); err != nil {
+			return value, fmt.Errorf("invalid upload settings: %w", err)
+		}
+	}
+	return value, nil
+}
+
+func (svc *StorageService) ValidateSettings(ctx context.Context, value *UploadSettings) error {
+	if value.Mode != "backend" && value.Mode != "direct" {
+		return errors.New("upload mode must be backend or direct")
+	}
+	if value.MaxSize < 1 || value.MaxSize > 100 {
+		return errors.New("upload size must be between 1 and 100 MiB")
+	}
+	extensions := strings.Split(strings.ToLower(value.Extensions), ",")
+	seen := map[string]bool{}
+	cleaned := make([]string, 0, len(extensions))
+	for _, extension := range extensions {
+		extension = strings.TrimPrefix(strings.TrimSpace(extension), ".")
+		if !fileExtension.MatchString(extension) {
+			return errors.New("upload extensions must be a comma-separated list of file extensions")
+		}
+		if !seen[extension] {
+			cleaned = append(cleaned, extension)
+			seen[extension] = true
+		}
+	}
+	value.Extensions = strings.Join(cleaned, ",")
+	_, item, err := svc.Disk(ctx, value.Storage, true)
+	if err != nil {
+		return err
+	}
+	if value.Mode == "direct" && (item == nil || item.Driver != "s3") {
+		return errors.New("direct uploads require an enabled S3 storage")
+	}
+	return nil
+}
+
+func (svc *StorageService) SaveSettings(ctx context.Context, value UploadSettings) error {
+	if err := svc.ValidateSettings(ctx, &value); err != nil {
+		return err
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	_, err = svc.DB.Use[model.Setting]().Upsert(ctx, &model.Setting{Key: UploadSettingKey, Value: string(data)}, oro.ConflictBy("Key").Update("Value"))
+	return err
+}
+
+func (svc *StorageService) Save(ctx context.Context, id uint64, input StorageInput) (*model.Storage, error) {
+	item := &model.Storage{Enabled: true}
+	if id != 0 {
+		var err error
+		item, err = svc.DB.Use[model.Storage]().Where("ID", id).First(ctx)
+		if err != nil || item == nil {
+			return nil, errors.Join(err, errors.New("storage not found"))
+		}
+	}
+	previous := *item
+	item.Title, item.Name, item.Driver = strings.TrimSpace(input.Title), strings.TrimSpace(input.Name), input.Driver
+	item.Root, item.Prefix, item.URL = strings.TrimSpace(input.Root), strings.Trim(input.Prefix, "/"), strings.TrimRight(input.URL, "/")
+	item.Bucket, item.Region, item.Endpoint, item.PathStyle = input.Bucket, input.Region, strings.TrimRight(input.Endpoint, "/"), input.PathStyle
+	if input.Enabled != nil {
+		item.Enabled = *input.Enabled
+	}
+	if item.Title == "" || len(item.Title) > 128 || !storageName.MatchString(item.Name) {
+		return nil, errors.New("storage requires a title and a lowercase name of at most 64 characters")
+	}
+	for _, reserved := range []string{"public", "private", "local", "cloud"} {
+		if item.Name == reserved {
+			return nil, errors.New("storage name is reserved by the application")
+		}
+	}
+	if item.Driver != "local" && item.Driver != "s3" {
+		return nil, errors.New("storage driver must be local or s3")
+	}
+	if item.Prefix != "" && (!fs.ValidPath(item.Prefix) || strings.Contains(item.Prefix, `\`)) {
+		return nil, errors.New("storage prefix must be a relative object path")
+	}
+	if err := httpURL(item.URL); err != nil {
+		return nil, err
+	}
+	if err := httpURL(item.Endpoint); err != nil {
+		return nil, err
+	}
+	if item.Driver == "local" {
+		if item.Root == "" {
+			item.Root = "storage/disks/" + item.Name
+		}
+		item.Root = filepath.Clean(item.Root)
+		item.Bucket, item.Region, item.Endpoint, item.PathStyle = "", "", "", false
+		item.AccessKey, item.SecretKey, item.SessionToken = "", "", ""
+	} else {
+		item.Root = ""
+		if item.Bucket == "" || (item.Region == "" && item.Endpoint == "") {
+			return nil, errors.New("S3 storage requires a bucket and a region or endpoint")
+		}
+		item.AccessKey, item.SecretKey, item.SessionToken = input.AccessKey, input.SecretKey, input.SessionToken
+		if item.AccessKey == "" || item.SecretKey == "" {
+			return nil, errors.New("S3 access key and secret key are required")
+		}
+	}
+	if id == 0 {
+		return svc.DB.Use[model.Storage]().Create(ctx, item)
+	}
+	if previous.Name != item.Name || previous.Driver != item.Driver || previous.Root != item.Root || previous.Prefix != item.Prefix || previous.Bucket != item.Bucket || previous.Endpoint != item.Endpoint || previous.Region != item.Region || previous.PathStyle != item.PathStyle {
+		return nil, errors.New("storage name, driver and object location cannot change; create another storage instead")
+	}
+	settings, err := svc.Settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !item.Enabled && settings.Storage == item.Name {
+		return nil, errors.New("select another default storage before disabling this storage")
+	}
+	_, err = svc.DB.Use[model.Storage]().Where("ID", id).Update(ctx, oro.Map{"Title": item.Title, "URL": item.URL, "Region": item.Region, "Endpoint": item.Endpoint, "PathStyle": item.PathStyle, "Enabled": item.Enabled, "AccessKey": item.AccessKey, "SecretKey": item.SecretKey, "SessionToken": item.SessionToken})
+	return item, err
+}
+
+func (svc *StorageService) Delete(ctx context.Context, id uint64) error {
+	item, err := svc.DB.Use[model.Storage]().Where("ID", id).First(ctx)
+	if err != nil || item == nil {
+		return errors.Join(err, errors.New("storage not found"))
+	}
+	settings, err := svc.Settings(ctx)
+	if err != nil {
+		return err
+	}
+	if settings.Storage == item.Name {
+		return errors.New("select another default storage before deleting this storage")
+	}
+	completed, err := svc.DB.Use[model.UploadedFile]().Where("Storage", item.Name).Where("Completed", true).Count(ctx)
+	if err != nil {
+		return err
+	}
+	active, err := svc.DB.Use[model.UploadedFile]().Where("Storage", item.Name).Where("Completed", false).Where("ExpiresAt", ">=", time.Now().Unix()).Count(ctx)
+	if err != nil {
+		return err
+	}
+	if completed > 0 || active > 0 {
+		return errors.New("storage is referenced by uploaded files or active upload tickets")
+	}
+	_, err = svc.DB.Use[model.Storage]().Where("ID", id).Delete(ctx)
+	return err
+}
+
+// Disk resolves current database settings for each operation, including other instances.
+// The built-in public disk preserves existing project storage customization.
+func (svc *StorageService) Disk(ctx context.Context, name string, writing bool) (storage.Disk, *model.Storage, error) {
+	if name == "public" {
+		disk, err := svc.Registry.Of(storage.DiskPublic)
+		return disk, nil, err
+	}
+	item, err := svc.DB.Use[model.Storage]().Where("Name", name).First(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if item == nil || (writing && !item.Enabled) {
+		return nil, nil, errors.New("storage not found or disabled")
+	}
+	var driver storage.Driver
+	if item.Driver == "local" {
+		root := item.Root
+		if !filepath.IsAbs(root) {
+			root = filepath.Join(svc.Root, root)
+		}
+		driver = storage.LocalDriver(storage.Root(root))
+	} else {
+		driver = s3.Driver(s3.Bucket(item.Bucket), s3.Region(item.Region), s3.Endpoint(item.Endpoint), s3.PathStyle(item.PathStyle), s3.Credentials(item.AccessKey, item.SecretKey, item.SessionToken))
+	}
+	registry := storage.New()
+	registry.RegisterDriver("configured", driver)
+	registry.Disk("configured", storage.Use("configured"), storage.Prefix(item.Prefix), storage.Public())
+	disk, err := registry.Of("configured")
+	return disk, item, err
+}
+
+func httpURL(value string) error {
+	if value == "" {
+		return nil
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return errors.New("storage URLs must be absolute HTTP(S) URLs without credentials, query or fragment")
+	}
+	return nil
+}

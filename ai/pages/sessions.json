@@ -1,0 +1,43 @@
+{
+  "root": "list",
+  "elements": {
+    "list": {
+      "type": "ListPage",
+      "props": {
+        "resource": "agent-sessions",
+        "title": {
+          "$t": "ai.sessions"
+        },
+        "statePath": "/list",
+        "columns": [
+          {
+            "field": "id",
+            "label": {
+              "$t": "ai.label.id"
+            }
+          },
+          {
+            "field": "title",
+            "label": {
+              "$t": "ai.session.title"
+            }
+          },
+          {
+            "field": "model",
+            "label": {
+              "$t": "ai.label.model"
+            }
+          },
+          {
+            "field": "updated_at",
+            "label": {
+              "$t": "ai.session.updated"
+            }
+          }
+        ]
+      },
+      "children": [],
+      "slots": {}
+    }
+  }
+}

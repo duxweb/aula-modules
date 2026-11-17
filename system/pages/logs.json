@@ -1,0 +1,54 @@
+{
+  "root": "list",
+  "elements": {
+    "list": {
+      "type": "ListPage",
+      "props": {
+        "resource": "logs",
+        "title": {
+          "$t": "system.page.logs.title"
+        },
+        "statePath": "/list",
+        "columns": [
+          {
+            "field": "id",
+            "label": {
+              "$t": "system.field.id"
+            }
+          },
+          {
+            "field": "kind",
+            "label": {
+              "$t": "system.field.kind"
+            }
+          },
+          {
+            "field": "admin_id",
+            "label": {
+              "$t": "system.field.admin_id"
+            }
+          },
+          {
+            "field": "action",
+            "label": {
+              "$t": "system.field.action"
+            }
+          },
+          {
+            "field": "ip",
+            "label": {
+              "$t": "system.field.ip"
+            }
+          },
+          {
+            "field": "success",
+            "label": {
+              "$t": "system.field.success"
+            }
+          }
+        ]
+      },
+      "children": []
+    }
+  }
+}

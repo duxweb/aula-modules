@@ -1,0 +1,120 @@
+{
+  "root": "form",
+  "elements": {
+    "form": {
+      "type": "FormPage",
+      "props": {
+        "resource": "administrators",
+        "title": {
+          "$t": "system.page.administrators.create.title"
+        },
+        "valuesPath": "/values",
+        "initialValues": {
+          "enabled": true,
+          "role_id": 0,
+          "department_id": 0
+        }
+      },
+      "children": [
+        "username",
+        "name",
+        "role_id",
+        "department_id",
+        "enabled",
+        "password"
+      ],
+      "on": {
+        "saved": {
+          "action": "closeDrawer",
+          "params": {}
+        }
+      }
+    },
+    "username": {
+      "type": "FormField",
+      "props": {
+        "name": "username",
+        "label": {
+          "$t": "system.field.username"
+        },
+        "value": {
+          "$bindState": "/values/username"
+        }
+      },
+      "children": []
+    },
+    "name": {
+      "type": "FormField",
+      "props": {
+        "name": "name",
+        "label": {
+          "$t": "system.field.name"
+        },
+        "value": {
+          "$bindState": "/values/name"
+        }
+      },
+      "children": []
+    },
+    "role_id": {
+      "type": "FormField",
+      "props": {
+        "name": "role_id",
+        "label": {
+          "$t": "system.field.role_id"
+        },
+        "value": {
+          "$bindState": "/values/role_id"
+        },
+        "fieldType": "number",
+        "widget": "NumberInput"
+      },
+      "children": []
+    },
+    "department_id": {
+      "type": "FormField",
+      "props": {
+        "name": "department_id",
+        "label": {
+          "$t": "system.field.department_id"
+        },
+        "value": {
+          "$bindState": "/values/department_id"
+        },
+        "fieldType": "number",
+        "widget": "NumberInput"
+      },
+      "children": []
+    },
+    "enabled": {
+      "type": "FormField",
+      "props": {
+        "name": "enabled",
+        "label": {
+          "$t": "system.field.enabled"
+        },
+        "value": {
+          "$bindState": "/values/enabled"
+        },
+        "fieldType": "boolean",
+        "widget": "Switch"
+      },
+      "children": []
+    },
+    "password": {
+      "type": "FormField",
+      "props": {
+        "name": "password",
+        "label": {
+          "$t": "system.field.password"
+        },
+        "value": {
+          "$bindState": "/values/password"
+        },
+        "widget": "Input",
+        "type": "password"
+      },
+      "children": []
+    }
+  }
+}

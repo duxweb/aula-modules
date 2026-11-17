@@ -1,0 +1,124 @@
+{
+  "root": "page",
+  "elements": {
+    "page": {
+      "type": "Page",
+      "props": {
+        "stack": true
+      },
+      "children": [
+        "form"
+      ]
+    },
+    "form": {
+      "type": "Form",
+      "props": {},
+      "children": [
+        "base",
+        "document"
+      ]
+    },
+    "base": {
+      "type": "FormField",
+      "props": {
+        "name": "knowledge_base_id",
+        "label": {
+          "$t": "knowledge.base"
+        },
+        "value": {
+          "$bindState": "/values/knowledge_base_id"
+        },
+        "help": {
+          "$t": "knowledge.uploadHint"
+        }
+      },
+      "children": [
+        "baseChoice"
+      ]
+    },
+    "baseChoice": {
+      "type": "Select",
+      "props": {
+        "value": {
+          "$bindState": "/values/knowledge_base_id"
+        },
+        "placeholder": {
+          "$t": "knowledge.chooseBase"
+        },
+        "source": {
+          "resource": "knowledge-bases",
+          "labelField": "name",
+          "valueField": "id",
+          "filters": [
+            {
+              "field": "enabled",
+              "operator": "eq",
+              "value": true
+            }
+          ]
+        },
+        "ariaLabel": {
+          "$t": "knowledge.base"
+        }
+      },
+      "children": []
+    },
+    "document": {
+      "type": "FormField",
+      "props": {
+        "name": "files",
+        "label": {
+          "$t": "knowledge.file"
+        }
+      },
+      "children": [
+        "file"
+      ],
+      "visible": {
+        "$state": "/values/knowledge_base_id"
+      }
+    },
+    "file": {
+      "type": "Upload",
+      "props": {
+        "value": {
+          "$bindState": "/values/files"
+        },
+        "maxFiles": 1,
+        "maxSize": 20971520,
+        "accept": ".txt,.md,.markdown,.csv,.json,.yaml,.yml,.log,.pdf,.docx,.pptx,.xlsx",
+        "preview": false,
+        "upload": {
+          "url": "/knowledge/documents",
+          "method": "POST",
+          "data": {
+            "knowledge_base_id": {
+              "$state": "/values/knowledge_base_id"
+            }
+          }
+        },
+        "ariaLabel": {
+          "$t": "knowledge.file"
+        }
+      },
+      "children": [],
+      "visible": {
+        "$state": "/values/knowledge_base_id"
+      },
+      "on": {
+        "change": [
+          {
+            "action": "invalidate",
+            "params": {
+              "resource": "knowledge/documents"
+            }
+          },
+          {
+            "action": "closeDrawer",
+            "params": {}
+          }
+        ]
+      }
+    }
+  }
+}

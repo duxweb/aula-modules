@@ -1,0 +1,84 @@
+{
+  "root": "form",
+  "elements": {
+    "form": {
+      "type": "FormPage",
+      "props": {
+        "resource": "dictionaries",
+        "title": {
+          "$t": "system.page.dictionaries.edit.title"
+        },
+        "valuesPath": "/values",
+        "id": {
+          "$state": "/drawer/id"
+        }
+      },
+      "children": [
+        "key",
+        "label",
+        "value",
+        "sort"
+      ],
+      "on": {
+        "saved": {
+          "action": "closeDrawer",
+          "params": {}
+        }
+      }
+    },
+    "key": {
+      "type": "FormField",
+      "props": {
+        "name": "key",
+        "label": {
+          "$t": "system.field.key"
+        },
+        "value": {
+          "$bindState": "/values/key"
+        }
+      },
+      "children": []
+    },
+    "label": {
+      "type": "FormField",
+      "props": {
+        "name": "label",
+        "label": {
+          "$t": "system.field.label"
+        },
+        "value": {
+          "$bindState": "/values/label"
+        }
+      },
+      "children": []
+    },
+    "value": {
+      "type": "FormField",
+      "props": {
+        "name": "value",
+        "label": {
+          "$t": "system.field.value"
+        },
+        "value": {
+          "$bindState": "/values/value"
+        }
+      },
+      "children": []
+    },
+    "sort": {
+      "type": "FormField",
+      "props": {
+        "name": "sort",
+        "label": {
+          "$t": "system.field.sort"
+        },
+        "value": {
+          "$bindState": "/values/sort"
+        },
+        "fieldType": "number",
+        "widget": "NumberInput"
+      },
+      "children": []
+    }
+  }
+}

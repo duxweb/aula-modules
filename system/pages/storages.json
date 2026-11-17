@@ -1,0 +1,121 @@
+{
+  "root": "list",
+  "elements": {
+    "list": {
+      "type": "ListPage",
+      "props": {
+        "resource": "storages",
+        "title": {
+          "$t": "system.page.storages.title"
+        },
+        "statePath": "/list",
+        "columns": [
+          {
+            "field": "title",
+            "label": {
+              "$t": "system.storage.title"
+            }
+          },
+          {
+            "field": "name",
+            "label": {
+              "$t": "system.storage.name"
+            }
+          },
+          {
+            "field": "driver",
+            "label": {
+              "$t": "system.storage.driver"
+            }
+          },
+          {
+            "field": "enabled",
+            "label": {
+              "$t": "system.storage.enabled"
+            }
+          },
+          {
+            "field": "actions",
+            "kind": "actions",
+            "label": {
+              "$t": "system.storage.actions"
+            }
+          }
+        ],
+        "activeRow": {
+          "$bindState": "/list/row"
+        }
+      },
+      "children": [],
+      "slots": {
+        "actions": [
+          "create"
+        ],
+        "rowActions": [
+          "edit",
+          "delete"
+        ]
+      }
+    },
+    "create": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.create"
+        }
+      },
+      "on": {
+        "press": {
+          "action": "openDrawer",
+          "params": {
+            "src": "/admin/assets/system/pages/storages-create.json",
+            "mode": "drawer",
+            "size": "lg"
+          }
+        }
+      },
+      "children": []
+    },
+    "edit": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.edit"
+        }
+      },
+      "on": {
+        "press": {
+          "action": "openDrawer",
+          "params": {
+            "src": "/admin/assets/system/pages/storages-edit.json",
+            "id": {
+              "$state": "/list/row/id"
+            },
+            "mode": "drawer",
+            "size": "lg"
+          }
+        }
+      },
+      "children": []
+    },
+    "delete": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.storage.delete"
+        }
+      },
+      "on": {
+        "press": {
+          "action": "delete",
+          "params": {
+            "resource": "storages",
+            "id": {
+              "$state": "/list/row/id"
+            }
+          }
+        }
+      }
+    }
+  }
+}

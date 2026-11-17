@@ -1,0 +1,107 @@
+{
+  "root": "list",
+  "elements": {
+    "list": {
+      "type": "ListPage",
+      "props": {
+        "resource": "ai/models",
+        "title": {
+          "$t": "ai.models"
+        },
+        "statePath": "/list",
+        "columns": [
+          {
+            "field": "id",
+            "label": {
+              "$t": "ai.label.id"
+            }
+          },
+          {
+            "field": "name",
+            "label": {
+              "$t": "ai.provider.name"
+            }
+          },
+          {
+            "field": "provider_id",
+            "label": {
+              "$t": "ai.model.provider"
+            }
+          },
+          {
+            "field": "model",
+            "label": {
+              "$t": "ai.model.model"
+            }
+          },
+          {
+            "field": "kind",
+            "label": {
+              "$t": "ai.model.kind"
+            }
+          },
+          {
+            "field": "actions",
+            "kind": "actions",
+            "label": {
+              "$t": "ai.label.actions"
+            }
+          }
+        ],
+        "activeRow": {
+          "$bindState": "/list/row"
+        }
+      },
+      "children": [],
+      "slots": {
+        "actions": [
+          "create"
+        ],
+        "rowActions": [
+          "edit"
+        ]
+      }
+    },
+    "create": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "ai.create"
+        }
+      },
+      "on": {
+        "press": {
+          "action": "openDrawer",
+          "params": {
+            "src": "/admin/assets/ai/pages/models-create.json",
+            "mode": "drawer",
+            "size": "md"
+          }
+        }
+      },
+      "children": []
+    },
+    "edit": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "ai.edit"
+        }
+      },
+      "on": {
+        "press": {
+          "action": "openDrawer",
+          "params": {
+            "src": "/admin/assets/ai/pages/models-edit.json",
+            "id": {
+              "$state": "/list/row/id"
+            },
+            "mode": "drawer",
+            "size": "md"
+          }
+        }
+      },
+      "children": []
+    }
+  }
+}

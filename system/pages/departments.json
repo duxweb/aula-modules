@@ -1,0 +1,101 @@
+{
+  "root": "list",
+  "elements": {
+    "list": {
+      "type": "ListPage",
+      "props": {
+        "resource": "departments",
+        "title": {
+          "$t": "system.page.departments.title"
+        },
+        "statePath": "/list",
+        "columns": [
+          {
+            "field": "id",
+            "label": {
+              "$t": "system.field.id"
+            }
+          },
+          {
+            "field": "name",
+            "label": {
+              "$t": "system.field.name"
+            }
+          },
+          {
+            "field": "parent_id",
+            "label": {
+              "$t": "system.field.parent_id"
+            }
+          },
+          {
+            "field": "sort",
+            "label": {
+              "$t": "system.field.sort"
+            }
+          },
+          {
+            "field": "actions",
+            "kind": "actions",
+            "label": {
+              "$t": "system.label.actions"
+            }
+          }
+        ],
+        "activeRow": {
+          "$bindState": "/list/row"
+        }
+      },
+      "children": [],
+      "slots": {
+        "actions": [
+          "create"
+        ],
+        "rowActions": [
+          "edit"
+        ]
+      }
+    },
+    "create": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.create"
+        }
+      },
+      "on": {
+        "press": {
+          "action": "openDrawer",
+          "params": {
+            "src": "/admin/assets/system/pages/departments-create.json",
+            "mode": "modal",
+            "size": "md"
+          }
+        }
+      },
+      "children": []
+    },
+    "edit": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.edit"
+        }
+      },
+      "on": {
+        "press": {
+          "action": "openDrawer",
+          "params": {
+            "src": "/admin/assets/system/pages/departments-edit.json",
+            "id": {
+              "$state": "/list/row/id"
+            },
+            "mode": "modal",
+            "size": "md"
+          }
+        }
+      },
+      "children": []
+    }
+  }
+}

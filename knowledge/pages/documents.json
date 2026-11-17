@@ -1,0 +1,123 @@
+{
+  "root": "list",
+  "elements": {
+    "list": {
+      "type": "ListPage",
+      "props": {
+        "resource": "knowledge/documents",
+        "title": {
+          "$t": "knowledge.documents"
+        },
+        "statePath": "/list",
+        "columns": [
+          {
+            "field": "id",
+            "label": {
+              "$t": "knowledge.label.id"
+            }
+          },
+          {
+            "field": "knowledge_base_id",
+            "label": {
+              "$t": "knowledge.base"
+            }
+          },
+          {
+            "field": "filename",
+            "label": {
+              "$t": "knowledge.label.filename"
+            }
+          },
+          {
+            "field": "status",
+            "label": {
+              "$t": "knowledge.status"
+            }
+          },
+          {
+            "field": "chunk_count",
+            "label": {
+              "$t": "knowledge.chunks"
+            }
+          },
+          {
+            "field": "actions",
+            "kind": "actions",
+            "label": {
+              "$t": "knowledge.label.actions"
+            }
+          }
+        ],
+        "activeRow": {
+          "$bindState": "/list/row"
+        }
+      },
+      "children": [],
+      "slots": {
+        "actions": [
+          "upload"
+        ],
+        "rowActions": [
+          "confirmDelete"
+        ]
+      }
+    },
+    "upload": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "knowledge.upload"
+        }
+      },
+      "on": {
+        "press": {
+          "action": "openDrawer",
+          "params": {
+            "src": "/admin/assets/knowledge/pages/documents-upload.json",
+            "mode": "drawer",
+            "size": "md",
+            "title": {
+              "$t": "knowledge.upload"
+            }
+          }
+        }
+      },
+      "children": []
+    },
+    "delete": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "knowledge.label.delete"
+        },
+        "appearance": "ghost"
+      },
+      "children": []
+    },
+    "confirmDelete": {
+      "type": "Popconfirm",
+      "props": {
+        "title": {
+          "$t": "knowledge.deleteDocument"
+        },
+        "description": {
+          "$t": "knowledge.deleteDocumentNotice"
+        }
+      },
+      "children": [
+        "delete"
+      ],
+      "on": {
+        "confirm": {
+          "action": "delete",
+          "params": {
+            "resource": "knowledge/documents",
+            "id": {
+              "$state": "/list/row/id"
+            }
+          }
+        }
+      }
+    }
+  }
+}

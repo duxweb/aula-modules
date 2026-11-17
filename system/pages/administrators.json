@@ -1,0 +1,129 @@
+{
+  "root": "list",
+  "elements": {
+    "list": {
+      "type": "ListPage",
+      "props": {
+        "resource": "administrators",
+        "title": {
+          "$t": "system.page.administrators.title"
+        },
+        "statePath": "/list",
+        "columns": [
+          {
+            "field": "id",
+            "label": {
+              "$t": "system.field.id"
+            }
+          },
+          {
+            "field": "username",
+            "label": {
+              "$t": "system.field.username"
+            },
+            "kind": "code"
+          },
+          {
+            "field": "name",
+            "label": {
+              "$t": "system.field.name"
+            }
+          },
+          {
+            "field": "role_id",
+            "labelField": "role_name",
+            "label": {
+              "$t": "system.field.role_id"
+            }
+          },
+          {
+            "field": "department_id",
+            "labelField": "department_name",
+            "label": {
+              "$t": "system.field.department_id"
+            }
+          },
+          {
+            "field": "enabled",
+            "kind": "badge",
+            "label": {
+              "$t": "system.field.enabled"
+            },
+            "valueMap": {
+              "true": {
+                "$t": "system.status.enabled"
+              },
+              "false": {
+                "$t": "system.status.disabled"
+              }
+            },
+            "toneMap": {
+              "true": "success",
+              "false": "neutral"
+            }
+          },
+          {
+            "field": "actions",
+            "kind": "actions",
+            "label": {
+              "$t": "system.label.actions"
+            }
+          }
+        ],
+        "activeRow": {
+          "$bindState": "/list/row"
+        }
+      },
+      "children": [],
+      "slots": {
+        "actions": [
+          "create"
+        ],
+        "rowActions": [
+          "edit"
+        ]
+      }
+    },
+    "create": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.create"
+        }
+      },
+      "on": {
+        "press": {
+          "action": "openDrawer",
+          "params": {
+            "src": "/admin/assets/system/pages/administrators-create.json",
+            "mode": "drawer",
+            "size": "md"
+          }
+        }
+      },
+      "children": []
+    },
+    "edit": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.edit"
+        }
+      },
+      "on": {
+        "press": {
+          "action": "openDrawer",
+          "params": {
+            "src": "/admin/assets/system/pages/administrators-edit.json",
+            "id": {
+              "$state": "/list/row/id"
+            },
+            "mode": "drawer",
+            "size": "md"
+          }
+        }
+      },
+      "children": []
+    }
+  }
+}

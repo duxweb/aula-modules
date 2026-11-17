@@ -1,0 +1,114 @@
+{
+  "root": "form",
+  "elements": {
+    "form": {
+      "type": "FormPage",
+      "props": {
+        "resource": "ai/providers",
+        "title": {
+          "$t": "ai.page.providers.create.title"
+        },
+        "valuesPath": "/values",
+        "initialValues": {
+          "enabled": true,
+          "protocol": "openai"
+        }
+      },
+      "children": [
+        "name",
+        "protocol",
+        "baseUrl",
+        "apiKey",
+        "enabled"
+      ],
+      "on": {
+        "saved": {
+          "action": "closeDrawer",
+          "params": {}
+        }
+      }
+    },
+    "name": {
+      "type": "FormField",
+      "props": {
+        "name": "name",
+        "label": {
+          "$t": "ai.provider.name"
+        },
+        "value": {
+          "$bindState": "/values/name"
+        }
+      },
+      "children": []
+    },
+    "protocol": {
+      "type": "FormField",
+      "props": {
+        "name": "protocol",
+        "label": {
+          "$t": "ai.provider.protocol"
+        },
+        "fieldType": "custom"
+      },
+      "children": [
+        "protocolSelect"
+      ]
+    },
+    "baseUrl": {
+      "type": "FormField",
+      "props": {
+        "name": "base_url",
+        "label": {
+          "$t": "ai.provider.baseUrl"
+        },
+        "value": {
+          "$bindState": "/values/base_url"
+        }
+      },
+      "children": []
+    },
+    "apiKey": {
+      "type": "FormField",
+      "props": {
+        "name": "api_key",
+        "label": {
+          "$t": "ai.provider.apiKey"
+        },
+        "value": {
+          "$bindState": "/values/api_key"
+        },
+        "widget": "Input",
+        "type": "password"
+      },
+      "children": []
+    },
+    "enabled": {
+      "type": "FormField",
+      "props": {
+        "name": "enabled",
+        "label": {
+          "$t": "ai.provider.enabled"
+        },
+        "value": {
+          "$bindState": "/values/enabled"
+        },
+        "widget": "Switch",
+        "fieldType": "boolean"
+      },
+      "children": []
+    },
+    "protocolSelect": {
+      "type": "Select",
+      "props": {
+        "value": {
+          "$bindState": "/values/protocol"
+        },
+        "source": {
+          "resource": "ai/protocols",
+          "valueField": "name",
+          "labelField": "name"
+        }
+      }
+    }
+  }
+}

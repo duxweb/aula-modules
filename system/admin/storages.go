@@ -1,0 +1,130 @@
+package admin
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/duxweb/aula"
+	"github.com/duxweb/aula-modules/system/internal/model"
+	"github.com/duxweb/aula-modules/system/internal/service"
+	"github.com/duxweb/oro"
+	"github.com/duxweb/runa/crud"
+	"github.com/duxweb/runa/crud/orostore"
+	"github.com/duxweb/runa/lock"
+	"github.com/duxweb/runa/route"
+)
+
+type storageState struct {
+	kit     *aula.Kit
+	service *service.StorageService
+}
+
+type storageOutput struct {
+	Data *model.Storage `json:"data"`
+}
+type uploadSettingsOutput struct {
+	Data service.UploadSettings `json:"data"`
+}
+
+func registerStorages(kit *aula.Kit) error {
+	state := newStorageState(kit)
+	admin := kit.Admin()
+	if err := aula.Resource[model.Storage](kit, "system.storage", "/storages").
+		Summary("Storage").
+		Label("Storage", "system.storages").
+		Parent("system.config").
+		FrontendPath("/system/storages").
+		Page("pages/storages.json").
+		Group(auditResource(kit)).
+		CRUD(func(builder *crud.Builder[model.Storage, *oro.ModelQuery[model.Storage]]) {
+			configureCRUDDocs(builder, "storage", "storages")
+			builder.Actions(crud.ListAction, crud.ShowAction)
+		}).Register(); err != nil {
+		return err
+	}
+	admin.Get("/storages/options", func(ctx *route.Context) error {
+		rows, err := kit.DB().Use[model.Storage]().Where("Enabled", true).OrderBy("Title").Get(ctx.Context())
+		if err != nil {
+			return err
+		}
+		builtin := "Built-in local storage"
+		messages, err := kit.AssetRegistry().Messages(kit.Locale(ctx.Request().Header.Get("Accept-Language")))
+		if err != nil {
+			return err
+		}
+		if translated := messages["system.config.builtin"]; translated != "" {
+			builtin = translated
+		}
+		// label/value let a Select use the list as options directly.
+		items := []map[string]any{{"name": "public", "title": builtin, "driver": "local", "label": builtin, "value": "public"}}
+		for _, row := range rows {
+			items = append(items, map[string]any{"name": row.Name, "title": row.Title, "driver": row.Driver, "label": row.Title, "value": row.Name})
+		}
+		return ctx.JSON(map[string]any{"data": items})
+	}).Name("system.storage.options").Summary("List enabled upload storage choices").SkipPermission()
+	route.Post[service.StorageInput, storageOutput](admin, "/storages", func(ctx *route.Context, input *service.StorageInput) (*storageOutput, error) {
+		var item *model.Storage
+		err := state.configure(ctx, func() error { var err error; item, err = state.service.Save(ctx.Context(), 0, *input); return err })
+		if err != nil {
+			return nil, ctx.Error(http.StatusBadRequest, err)
+		}
+		return &storageOutput{Data: item}, nil
+	}).Name("system.storage.create").Summary("Create a local or S3 storage configuration")
+	route.Put[service.StorageInput, storageOutput](admin, "/storages/{id}", func(ctx *route.Context, input *service.StorageInput) (*storageOutput, error) {
+		if ctx.Param[uint64]("id") == 0 {
+			return nil, ctx.Error(http.StatusBadRequest, "A valid storage identifier is required")
+		}
+		var item *model.Storage
+		err := state.configure(ctx, func() error {
+			var err error
+			item, err = state.service.Save(ctx.Context(), ctx.Param[uint64]("id"), *input)
+			return err
+		})
+		if err != nil {
+			return nil, ctx.Error(http.StatusBadRequest, err)
+		}
+		return &storageOutput{Data: item}, nil
+	}).Name("system.storage.edit").Summary("Update a storage configuration")
+	admin.Delete("/storages/{id}", func(ctx *route.Context) error {
+		if err := state.configure(ctx, func() error { return state.service.Delete(ctx.Context(), ctx.Param[uint64]("id")) }); err != nil {
+			return ctx.Error(http.StatusBadRequest, err)
+		}
+		return ctx.JSON(map[string]any{"data": map[string]bool{"ok": true}})
+	}).Name("system.storage.delete").Summary("Delete an unused storage configuration")
+
+	return nil
+}
+
+func (state *storageState) configure(ctx *route.Context, fn func() error) error {
+	original := ctx.Context()
+	defer ctx.SetContext(original)
+	return state.kit.Locker().With(ctx.Context(), "aula:system:storage-config", func(callCtx context.Context) error { ctx.SetContext(callCtx); return fn() }, lock.AutoRenew(true))
+}
+
+func protectUploadSettings(db *oro.DB) crud.BeforeFunc[model.Setting] {
+	return func(ctx *crud.Context[model.Setting]) error {
+		if ctx.Model.Key == service.UploadSettingKey {
+			return ctx.Context.Error(http.StatusBadRequest, "Use system upload settings to change this value")
+		}
+		if ctx.Action != crud.CreateAction {
+			current := orostore.Database(ctx, db)
+			previous, err := current.Use[model.Setting]().Where("ID", ctx.Model.ID).First(ctx.Context.Context())
+			if err != nil {
+				return err
+			}
+			if previous != nil && previous.Key == service.UploadSettingKey {
+				return ctx.Context.Error(http.StatusBadRequest, "Use system upload settings to change this value")
+			}
+		}
+		return nil
+	}
+}
+
+func newStorageState(kit *aula.Kit) *storageState {
+	root := ""
+	if kit.Setup() != nil {
+		root = kit.Setup().Root()
+	}
+
+	return &storageState{kit: kit, service: &service.StorageService{DB: kit.DB(), Registry: kit.Storage(), Root: root}}
+}
