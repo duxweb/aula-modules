@@ -24,13 +24,34 @@ func registerSessions(kit *aula.Kit) error {
 	if err := state.registerSessionRoutes(); err != nil {
 		return err
 	}
-	return kit.Menus().AddTo("ai.agents", menu.Page("ai.session.list", "Sessions").LabelKey("ai.sessions").Path("/ai/sessions").Page("pages/sessions.json"))
+	if err := kit.Permissions().Resource("ai.session", "Sessions", "ai.sessions"); err != nil {
+		return err
+	}
+	if err := state.registerConversationRoutes(); err != nil {
+		return err
+	}
+	// Every administrator's conversations, for those who look after AI use; a
+	// reader's own conversations stay in the assistant panel's history.
+	if err := kit.Pages().Add(aula.PageRoute{Name: "ai.session.all", Path: "/ai/sessions", Module: "pages/sessions.js", Title: "Sessions", TitleKey: "ai.sessions"}); err != nil {
+		return err
+	}
+	return kit.Menus().Add(menu.Preset("ai.session.all").Icon("bubble-chat").Parent("ai.agents"))
+}
+
+type sessionIDInput struct {
+	ID string `param:"id" desc:"Session ID"`
+}
+
+type sessionUpdateInput struct {
+	ID      string  `param:"id" desc:"Session ID"`
+	Title   *string `json:"title" desc:"New session title (1-255 characters)"`
+	ModelID uint64  `json:"modelId" desc:"Chat model ID to bind to the session"`
 }
 
 func (state *controller) registerSessionRoutes() error {
 	admin := state.Kit.Admin().Group
 	admin.Get("/agent-sessions", func(ctx *route.Context) error {
-		ownerID, err := ownerID(ctx)
+		ownerID, err := aula.OwnerID(ctx)
 		if err != nil {
 			return err
 		}
@@ -39,9 +60,9 @@ func (state *controller) registerSessionRoutes() error {
 			return err
 		}
 		return ctx.JSON(map[string]any{"data": items, "meta": map[string]int{"total": len(items)}})
-	}).Name("ai.session.list").Summary("List assistant sessions")
+	}).Name("ai.session.list").Summary("List assistant sessions").Schema(route.TypedSchema[struct{}, map[string]any]())
 	admin.Get("/agent-sessions/{id}/messages", func(ctx *route.Context) error {
-		ownerID, err := ownerID(ctx)
+		ownerID, err := aula.OwnerID(ctx)
 		if err != nil {
 			return err
 		}
@@ -54,14 +75,14 @@ func (state *controller) registerSessionRoutes() error {
 			messages = append(messages, item.Value)
 		}
 		return ctx.JSON(map[string]any{"data": uistream.Messages(messages)})
-	}).Name("ai.session.messages").Summary("Read assistant session messages")
+	}).Name("ai.session.messages").Meta("labelKey", "ai.action.messages").Summary("Read assistant session messages").Schema(route.TypedSchema[sessionIDInput, map[string]any]())
 	return state.registerSessionExtras()
 }
 
 func (state *controller) registerSessionExtras() error {
 	admin := state.Kit.Admin().Group
 	admin.Get("/agent-sessions/{id}", func(ctx *route.Context) error {
-		owner, err := ownerID(ctx)
+		owner, err := aula.OwnerID(ctx)
 		if err != nil {
 			return err
 		}
@@ -78,9 +99,9 @@ func (state *controller) registerSessionExtras() error {
 			messages = append(messages, message.Value)
 		}
 		return ctx.JSON(map[string]any{"data": map[string]any{"id": value.ID, "title": value.Title, "model": value.Model, "assistant_id": value.AssistantID, "messages": uistream.Messages(messages)}})
-	}).Name("ai.session.show").Summary("Read a conversation and its messages")
+	}).Name("ai.session.show").Summary("Read a conversation and its messages").Schema(route.TypedSchema[sessionIDInput, map[string]any]())
 	admin.Put("/agent-sessions/{id}", func(ctx *route.Context) error {
-		owner, err := ownerID(ctx)
+		owner, err := aula.OwnerID(ctx)
 		if err != nil {
 			return err
 		}
@@ -133,9 +154,9 @@ func (state *controller) registerSessionExtras() error {
 			}
 			return ctx.JSON(map[string]any{"data": value})
 		}, lock.AutoRenew(true))
-	}).Name("ai.session.edit").Summary("Rename a conversation or select its model")
+	}).Name("ai.session.edit").Summary("Rename a conversation or select its model").Schema(route.TypedSchema[sessionUpdateInput, map[string]any]())
 	admin.Delete("/agent-sessions/{id}", func(ctx *route.Context) error {
-		owner, err := ownerID(ctx)
+		owner, err := aula.OwnerID(ctx)
 		if err != nil {
 			return err
 		}
@@ -150,8 +171,9 @@ func (state *controller) registerSessionExtras() error {
 			if _, err := state.Kit.DB().Use[model.PendingTool]().Where("OwnerID", owner).Where("SessionID", id).Update(callCtx, oro.Map{"Status": "cancelled"}); err != nil {
 				return err
 			}
+			_ = state.Kit.ResolveNotice(callCtx, "ai.approval:"+id, owner)
 			return ctx.JSON(map[string]any{"data": map[string]bool{"ok": true}})
 		}, lock.AutoRenew(true))
-	}).Name("ai.session.delete").Summary("Delete an owned conversation")
+	}).Name("ai.session.delete").Summary("Delete an owned conversation").Schema(route.TypedSchema[sessionIDInput, map[string]any]())
 	return nil
 }

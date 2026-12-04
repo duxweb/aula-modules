@@ -13,5 +13,5 @@ func Register(kit *aula.Kit) error {
 	if err := registerChat(kit, state); err != nil {
 		return err
 	}
-	return registerMCP(kit, state)
+	return registerExternal(kit, state)
 }

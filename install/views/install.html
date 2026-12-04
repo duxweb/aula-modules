@@ -167,7 +167,7 @@ main{align-items:flex-start;padding:28px 20px 48px}
 <label class="field"><span data-t="install.admin.username"></span><input name="username" autocomplete="username" spellcheck="false" required></label>
 <label class="field"><span data-t="install.admin.name"></span><input name="name" autocomplete="name"></label>
 </div>
-<label class="field"><span data-t="install.admin.password"></span><span class="pw"><input type="password" name="password" autocomplete="new-password" required minlength="8"><button type="button" data-reveal data-t="install.common.show"></button></span><small data-t="install.admin.passwordHint"></small></label>
+<label class="field"><span data-t="install.admin.password"></span><span class="pw"><input type="password" name="password" autocomplete="new-password" required minlength="6"><button type="button" data-reveal data-t="install.common.show"></button></span><small data-t="install.admin.passwordHint"></small></label>
 <label class="field"><span data-t="install.admin.confirm"></span><input type="password" name="confirm" autocomplete="new-password" required></label>
 <div class="alert hidden" role="alert" data-error></div>
 <button class="submit" type="submit"><span data-t="install.admin.submit"></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
@@ -383,7 +383,7 @@ main{align-items:flex-start;padding:28px 20px 48px}
     const f = admin.elements
     let invalid = ''
     if (!f.username.value.trim()) invalid = t('install.admin.usernameRequired')
-    else if (f.password.value.length < 8) invalid = t('install.admin.passwordShort')
+    else if (f.password.value.length < 6) invalid = t('install.admin.passwordShort')
     else if (f.password.value !== f.confirm.value) invalid = t('install.admin.passwordMismatch')
     setError(admin, invalid)
     if (invalid) return

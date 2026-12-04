@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/knowledge/internal/model"
@@ -29,7 +30,8 @@ func New(kit *aula.Kit, extra map[string]rag.Parser) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	store := &database.Store{DB: sqlDB, Dialect: database.Dialect(dialect.Name()), HNSW: dialect.Name() == "postgres"}
+	tablePrefix := strings.TrimSuffix(kit.DB().TableName("x"), "x")
+	store := &database.Store{DB: sqlDB, Dialect: database.Dialect(dialect.Name()), HNSW: dialect.Name() == "postgres", TablePrefix: tablePrefix}
 	parsers := rag.NewDefaultParserRegistry()
 	for extension, parser := range extra {
 		if err := parsers.Replace(extension, parser); err != nil {

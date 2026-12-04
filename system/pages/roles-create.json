@@ -10,12 +10,14 @@
         },
         "valuesPath": "/values",
         "initialValues": {
-          "permissions": []
+          "permissions": [],
+          "data_scopes": []
         }
       },
       "children": [
         "name",
-        "permissions"
+        "permissions",
+        "dataScopes"
       ],
       "on": {
         "saved": {
@@ -77,6 +79,205 @@
         },
         "ariaLabel": {
           "$t": "system.field.permissions"
+        }
+      },
+      "children": []
+    },
+    "dataScopes": {
+      "type": "FormField",
+      "props": {
+        "name": "data_scopes",
+        "label": {
+          "$t": "system.field.data_scopes"
+        },
+        "value": {
+          "$bindState": "/values/data_scopes"
+        },
+        "help": {
+          "$t": "system.role.dataScopesHelp"
+        }
+      },
+      "children": [
+        "dataScopeRows"
+      ]
+    },
+    "dataScopeRows": {
+      "type": "Repeater",
+      "props": {
+        "value": {
+          "$bindState": "/values/data_scopes"
+        },
+        "name": "data_scopes",
+        "layout": "table",
+        "newRow": {
+          "resource": null,
+          "read": "none",
+          "write": "none"
+        },
+        "columns": [
+          {
+            "key": "resource",
+            "label": {
+              "$t": "system.role.dataScopeResource"
+            },
+            "required": true
+          },
+          {
+            "key": "read",
+            "label": {
+              "$t": "system.role.dataScopeRead"
+            },
+            "width": 180
+          },
+          {
+            "key": "write",
+            "label": {
+              "$t": "system.role.dataScopeWrite"
+            },
+            "width": 180
+          }
+        ],
+        "sortable": false,
+        "duplicable": false,
+        "addLabel": {
+          "$t": "system.role.dataScopeAdd"
+        },
+        "emptyText": {
+          "$t": "system.role.dataScopeEmpty"
+        },
+        "ariaLabel": {
+          "$t": "system.field.data_scopes"
+        }
+      },
+      "repeat": {
+        "statePath": "/values/data_scopes"
+      },
+      "children": [
+        "dataScopeRow"
+      ]
+    },
+    "dataScopeRow": {
+      "type": "RepeaterRow",
+      "props": {},
+      "children": [
+        "dataScopeResource",
+        "dataScopeRead",
+        "dataScopeWrite"
+      ]
+    },
+    "dataScopeResource": {
+      "type": "Select",
+      "props": {
+        "value": {
+          "$bindItem": "resource"
+        },
+        "filterable": true,
+        "placeholder": {
+          "$t": "system.role.dataScopeChooseResource"
+        },
+        "source": {
+          "resource": "system/roles/data-scope-options",
+          "labelField": "label",
+          "valueField": "value"
+        },
+        "ariaLabel": {
+          "$t": "system.role.dataScopeResource"
+        },
+        "checks": [
+          {
+            "type": "required",
+            "message": {
+              "$t": "system.role.dataScopeResourceRequired"
+            }
+          }
+        ]
+      },
+      "children": []
+    },
+    "dataScopeRead": {
+      "type": "Select",
+      "props": {
+        "value": {
+          "$bindItem": "read"
+        },
+        "options": [
+          {
+            "value": "none",
+            "label": {
+              "$t": "system.dataScope.none"
+            }
+          },
+          {
+            "value": "self",
+            "label": {
+              "$t": "system.dataScope.self"
+            }
+          },
+          {
+            "value": "department",
+            "label": {
+              "$t": "system.dataScope.department"
+            }
+          },
+          {
+            "value": "department_tree",
+            "label": {
+              "$t": "system.dataScope.department_tree"
+            }
+          },
+          {
+            "value": "all",
+            "label": {
+              "$t": "system.dataScope.all"
+            }
+          }
+        ],
+        "ariaLabel": {
+          "$t": "system.role.dataScopeRead"
+        }
+      },
+      "children": []
+    },
+    "dataScopeWrite": {
+      "type": "Select",
+      "props": {
+        "value": {
+          "$bindItem": "write"
+        },
+        "options": [
+          {
+            "value": "none",
+            "label": {
+              "$t": "system.dataScope.none"
+            }
+          },
+          {
+            "value": "self",
+            "label": {
+              "$t": "system.dataScope.self"
+            }
+          },
+          {
+            "value": "department",
+            "label": {
+              "$t": "system.dataScope.department"
+            }
+          },
+          {
+            "value": "department_tree",
+            "label": {
+              "$t": "system.dataScope.department_tree"
+            }
+          },
+          {
+            "value": "all",
+            "label": {
+              "$t": "system.dataScope.all"
+            }
+          }
+        ],
+        "ariaLabel": {
+          "$t": "system.role.dataScopeWrite"
         }
       },
       "children": []

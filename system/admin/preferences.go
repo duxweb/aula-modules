@@ -2,8 +2,9 @@ package admin
 
 import (
 	"context"
+	"math"
 	"net/http"
-	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/duxweb/aula"
@@ -12,47 +13,84 @@ import (
 	"github.com/duxweb/runa/route"
 )
 
-// preferenceGroups lists the keys the settings page edits, per section. Each
-// value is stored as a system setting named "<group>.<field>".
-var preferenceGroups = map[string][]string{
-	"site":  {"title", "copyright"},
-	"login": {"badge", "hero_title", "hero_description"},
-}
-
-// PreferenceKeys are the persisted setting keys behind the settings page.
-func PreferenceKeys() []aula.SettingDefinition {
-	return []aula.SettingDefinition{
-		{Key: "site.title", Label: "Site name", Default: "Aula"},
-		{Key: "site.copyright", Label: "Copyright"},
-		{Key: "login.badge", Label: "Sign-in badge"},
-		{Key: "login.hero_title", Label: "Sign-in headline"},
-		{Key: "login.hero_description", Label: "Sign-in description"},
+// systemSections are the system's own sections of the settings page. They
+// are added like any module's, through kit.AddSettingsSection.
+func systemSections() []aula.SettingsSection {
+	return []aula.SettingsSection{
+		{
+			Name: "site", Label: "Site", LabelKey: "system.preferences.site", DescriptionKey: "system.preferences.siteSection",
+			Icon: "global", Sort: 0, Page: "settings/site.json",
+			Settings: []aula.SettingDefinition{
+				{Key: "site.title", Label: "Site name", Default: "Aula"},
+				{Key: "site.logo", Label: "Logo", Type: aula.SettingImage},
+				{Key: "site.copyright", Label: "Copyright"},
+				{Key: "login.badge", Label: "Sign-in badge"},
+				{Key: "login.hero_title", Label: "Sign-in headline"},
+				{Key: "login.hero_description", Label: "Sign-in description"},
+			},
+		},
+		// Uploads edit the storage configuration through system/config.
+		{Name: "upload", Label: "Uploads", LabelKey: "system.preferences.upload", DescriptionKey: "system.preferences.uploadSection", Icon: "cloud-upload", Sort: 10, Page: "settings/upload.json"},
+		{
+			Name: "notice", Label: "Notices", LabelKey: "system.preferences.notice", DescriptionKey: "system.preferences.noticeSection",
+			Icon: "bell", Sort: 20, Page: "settings/notice.json",
+			Settings: []aula.SettingDefinition{
+				{Key: service.NoticeRetentionKey, Label: "Days notices are kept", Default: strconv.Itoa(service.DefaultNoticeRetention), Type: aula.SettingNumber},
+			},
+		},
 	}
 }
 
-// registerPreferences mounts the per-section endpoints the settings page reads
-// and saves (GET/PUT /system/preferences/{group}) and returns its menu entry.
+// registerPreferences adds the system's sections and mounts the shared
+// endpoints every section's forms read and save (GET/PUT
+// /system/preferences/{group}).
 func registerPreferences(kit *aula.Kit) error {
-	if err := kit.Settings().Register(PreferenceKeys()...); err != nil {
-		return err
+	for _, section := range systemSections() {
+		if err := kit.AddSettingsSection(section); err != nil {
+			return err
+		}
 	}
+	kit.ValidateSettings("site", func(_ context.Context, values map[string]string) map[string]string {
+		if title, present := values["site.title"]; present && title == "" {
+			return map[string]string{"title": "Site name is required"}
+		}
+		return nil
+	})
+	kit.ValidateSettings("notice", func(_ context.Context, values map[string]string) map[string]string {
+		if value, present := values[service.NoticeRetentionKey]; present {
+			if days, err := strconv.Atoi(value); err != nil || days < 1 || days > 365 {
+				return map[string]string{"retention_days": "Enter a number of days from 1 to 365"}
+			}
+		}
+		return nil
+	})
+type preferenceGroupInput struct {
+	Group string `param:"group" desc:"Settings group name"`
+}
+
+type preferenceUpdateInput struct {
+	Group  string         `param:"group" desc:"Settings group name"`
+	Values map[string]any `body:"json" desc:"Key-value map of preference fields to save"`
+}
+
 	admin := kit.Admin()
 	admin.Get("/system/preferences/{group}", func(ctx *route.Context) error {
-		fields, ok := preferenceGroups[ctx.Param[string]("group")]
-		if !ok {
-			return ctx.Error(http.StatusNotFound, "Unknown settings group")
+		group := ctx.Param[string]("group")
+		fields, err := preferenceGroup(ctx, kit, group)
+		if err != nil {
+			return err
 		}
-		values, err := readPreferences(ctx.Context(), kit, ctx.Param[string]("group"), fields)
+		values, err := readPreferences(ctx.Context(), kit, fields)
 		if err != nil {
 			return err
 		}
 		return ctx.JSON(map[string]any{"data": values})
-	}).Name("system.preference.show").Summary("Read a settings group")
+	}).Name("system.preference.show").Summary("Read a settings group").Meta("module", "system").Schema(route.TypedSchema[preferenceGroupInput, map[string]any]())
 	admin.Put("/system/preferences/{group}", func(ctx *route.Context) error {
 		group := ctx.Param[string]("group")
-		fields, ok := preferenceGroups[group]
-		if !ok {
-			return ctx.Error(http.StatusNotFound, "Unknown settings group")
+		fields, err := preferenceGroup(ctx, kit, group)
+		if err != nil {
+			return err
 		}
 		var request struct {
 			Values map[string]any `body:"json"`
@@ -60,69 +98,177 @@ func registerPreferences(kit *aula.Kit) error {
 		if err := ctx.Bind(&request); err != nil {
 			return ctx.Error(http.StatusBadRequest, err)
 		}
-		input := request.Values
-		if group == "site" {
-			title, ok := input["title"].(string)
-			if !ok || strings.TrimSpace(title) == "" {
-				return &preferenceFieldError{fields: map[string]string{"title": "Site name is required"}}
-			}
-		}
-		updates := make([]service.PreferenceValue, 0, len(fields))
-		for _, field := range fields {
-			value, present := input[field]
+		values := map[string]string{}
+		for _, setting := range fields {
+			_, field := aula.SettingGroup(setting.Key)
+			value, present := request.Values[field]
 			if !present {
 				continue
 			}
-			text, ok := value.(string)
+			text, ok := encodePreference(setting.Type, value)
 			if !ok {
-				return &preferenceFieldError{fields: map[string]string{field: "A text value is required"}}
+				return aula.FieldErrors("Invalid settings", map[string]string{field: "This value has the wrong type"})
 			}
-			updates = append(updates, service.PreferenceValue{Key: group + "." + field, Value: strings.TrimSpace(text)})
+			values[setting.Key] = text
+		}
+		problems, err := kit.CheckSettings(ctx.Context(), group, values)
+		if err != nil {
+			return err
+		}
+		if len(problems) > 0 {
+			return aula.FieldErrors("Invalid settings", problems)
+		}
+		updates := make([]service.PreferenceValue, 0, len(values))
+		for key, value := range values {
+			updates = append(updates, service.PreferenceValue{Key: key, Value: value})
 		}
 		if err := service.SavePreferences(ctx.Context(), kit.DB(), updates); err != nil {
 			return err
 		}
 		kit.InvalidateBranding()
-		values, err := readPreferences(ctx.Context(), kit, group, fields)
+		saved, err := readPreferences(ctx.Context(), kit, fields)
 		if err != nil {
 			return err
 		}
-		return ctx.JSON(map[string]any{"data": values})
-	}).Name("system.preference.edit").Summary("Save a settings group")
+		return ctx.JSON(map[string]any{"data": saved})
+	}).Name("system.preference.edit").Summary("Save a settings group").Meta("module", "system").Schema(route.TypedSchema[preferenceUpdateInput, map[string]any]())
 
-	return kit.Menus().AddTo("system.config", menu.Page("system.preference.show", "Settings").LabelKey("system.settings").Sort(-10).Path("/system/settings").Page("pages/settings.json"))
+	if err := kit.Permissions().Resource("system.preference", "Settings", "system.settings"); err != nil {
+		return err
+	}
+	if err := kit.Pages().Add(aula.PageRoute{Name: "system.preference.show", Path: "/system/settings", Page: "pages/settings.json", Title: "Settings", TitleKey: "system.settings"}); err != nil {
+		return err
+	}
+	return kit.Menus().Add(menu.Preset("system.preference.show").Icon("settings-02").Parent("system.config").Sort(-10))
 }
 
-func readPreferences(ctx context.Context, kit *aula.Kit, group string, fields []string) (map[string]string, error) {
-	keys := make([]string, len(fields))
-	for i, field := range fields {
-		keys[i] = group + "." + field
-	}
-	saved, err := kit.Settings().Get(ctx, keys...)
+// preferenceGroup finds the settings a section declares for group, refusing
+// a group no section declares or whose section the reader may not see.
+func preferenceGroup(ctx *route.Context, kit *aula.Kit, group string) ([]aula.SettingDefinition, error) {
+	sections, err := kit.CollectSettingsSections(ctx.Context())
 	if err != nil {
 		return nil, err
 	}
-	values := make(map[string]string, len(fields))
-	for _, field := range fields {
-		values[field] = saved[group+"."+field]
+	var fields []aula.SettingDefinition
+	for _, section := range sections {
+		for _, setting := range section.Settings {
+			if name, _ := aula.SettingGroup(setting.Key); name != group {
+				continue
+			}
+			if section.Permission != "" && !aula.Allowed(kit, ctx, section.Permission) {
+				return nil, ctx.Error(http.StatusForbidden, "You may not change these settings")
+			}
+			fields = append(fields, setting)
+		}
 	}
-	return values, nil
+	if len(fields) == 0 {
+		return nil, ctx.Error(http.StatusNotFound, "Unknown settings group")
+	}
+	return fields, nil
 }
 
-type preferenceFieldError struct{ fields map[string]string }
+// encodePreference turns a form value into its stored text by the setting's type.
+func encodePreference(kind string, value any) (string, bool) {
+	switch kind {
+	case aula.SettingBool:
+		switch value := value.(type) {
+		case bool:
+			return strconv.FormatBool(value), true
+		case nil:
+			return "false", true
+		}
+		return "", false
+	case aula.SettingNumber:
+		switch value := value.(type) {
+		case nil:
+			return "", true
+		case float64:
+			if math.IsNaN(value) || math.IsInf(value, 0) {
+				return "", false
+			}
+			return strconv.FormatFloat(value, 'f', -1, 64), true
+		case string:
+			trimmed := strings.TrimSpace(value)
+			if trimmed == "" {
+				return "", true
+			}
+			parsed, err := strconv.ParseFloat(trimmed, 64)
+			if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+				return "", false
+			}
+			return trimmed, true
+		}
+		return "", false
+	case aula.SettingImage:
+		text, ok := firstImage(value)
+		return strings.TrimSpace(text), ok
+	}
+	switch value := value.(type) {
+	case nil:
+		return "", true
+	case string:
+		return strings.TrimSpace(value), true
+	case float64:
+		return strconv.FormatFloat(value, 'f', -1, 64), true
+	}
+	return "", false
+}
 
-func (err *preferenceFieldError) Error() string     { return "Invalid settings" }
-func (err *preferenceFieldError) ErrorStatus() int  { return http.StatusUnprocessableEntity }
-func (err *preferenceFieldError) ErrorCode() string { return "validation_error" }
-func (err *preferenceFieldError) ErrorFields() any {
-	keys := make([]string, 0, len(err.fields))
-	for key := range err.fields {
-		keys = append(keys, key)
+// firstImage reads an image preference: a list of URLs (the first is kept), a
+// bare URL, or nothing.
+func firstImage(value any) (string, bool) {
+	switch value := value.(type) {
+	case nil:
+		return "", true
+	case string:
+		return value, true
+	case []any:
+		if len(value) == 0 {
+			return "", true
+		}
+		text, ok := value[0].(string)
+		return text, ok
 	}
-	sort.Strings(keys)
-	fields := make([]map[string]string, 0, len(keys))
-	for _, key := range keys {
-		fields = append(fields, map[string]string{"path": key, "message": err.fields[key]})
+	return "", false
+}
+
+// readPreferences returns a group's values by field, typed for its form.
+// Defaults come from the declaring section, so a plugin's settings have them
+// in this process too.
+func readPreferences(ctx context.Context, kit *aula.Kit, fields []aula.SettingDefinition) (map[string]any, error) {
+	keys := make([]string, len(fields))
+	for i, setting := range fields {
+		keys[i] = setting.Key
 	}
-	return fields
+	saved, err := aula.Request(ctx, kit, aula.SettingsGet, aula.SettingValuesInput{Keys: keys})
+	if err != nil {
+		return nil, err
+	}
+	values := make(map[string]any, len(fields))
+	for _, setting := range fields {
+		_, field := aula.SettingGroup(setting.Key)
+		value, stored := saved[setting.Key]
+		if !stored {
+			value = setting.Default
+		}
+		switch setting.Type {
+		case aula.SettingImage:
+			images := []string{}
+			if value != "" {
+				images = append(images, value)
+			}
+			values[field] = images
+		case aula.SettingBool:
+			values[field] = value == "true"
+		case aula.SettingNumber:
+			if number, err := strconv.ParseFloat(value, 64); err == nil {
+				values[field] = number
+			} else {
+				values[field] = nil
+			}
+		default:
+			values[field] = value
+		}
+	}
+	return values, nil
 }

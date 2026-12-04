@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/system/internal/model"
 )
 
@@ -73,4 +74,75 @@ func TestBrandingRefreshesAfterGroupedAndCRUDSettingsCommits(t *testing.T) {
 	if title() != "Aula" {
 		t.Fatal("CRUD deletion left stale branding")
 	}
+}
+
+// extraSettingsModule adds its own section, as a plugin would: an inline
+// fragment, typed settings and a check that runs through the save event.
+type extraSettingsModule struct{}
+
+func (extraSettingsModule) Name() string { return "extra" }
+
+func (extraSettingsModule) Register(_ context.Context, kit *aula.Kit) error {
+	if err := kit.AddSettingsSection(aula.SettingsSection{
+		Name: "extra", Label: "Extra", Sort: 500,
+		Fragment: json.RawMessage(`{"state":{"extra":{}},"elements":{"extra-form":{"type":"SettingsForm","props":{"resource":"system/preferences","id":"extra"},"children":[]}},"children":["extra-form"]}`),
+		Settings: []aula.SettingDefinition{
+			{Key: "extra.on", Default: "true", Type: aula.SettingBool},
+			{Key: "extra.limit", Default: "5", Type: aula.SettingNumber},
+		},
+	}); err != nil {
+		return err
+	}
+	kit.ValidateSettings("extra", func(_ context.Context, values map[string]string) map[string]string {
+		if values["extra.limit"] == "13" {
+			return map[string]string{"limit": "Not that one"}
+		}
+		return nil
+	})
+	return nil
+}
+
+func TestModulesAddSettingsSectionsAndSaveThroughTheSharedEndpoint(t *testing.T) {
+	test := newUploadTest(t, extraSettingsModule{})
+	// The page frame holds nothing of its own; every section is added.
+	w := test.request(http.MethodGet, "/admin/assets/system/pages/settings.json", nil, "", "valid")
+	test.expect(w, http.StatusOK)
+	var page struct {
+		State    map[string]any
+		Elements map[string]map[string]any
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	sections := []string{}
+	for _, item := range page.Elements["page"]["props"].(map[string]any)["sections"].([]any) {
+		sections = append(sections, item.(map[string]any)["value"].(string))
+	}
+	if fmt.Sprint(sections) != "[site upload notice extra]" || page.State["section"] != "site" {
+		t.Fatalf("sections = %v, opened = %v", sections, page.State["section"])
+	}
+	if visible := fmt.Sprint(page.Elements["extra-form"]["visible"]); visible != "map[$state:/section eq:extra]" {
+		t.Fatalf("extra card visibility = %s", visible)
+	}
+
+	read := func() map[string]any {
+		w := test.request(http.MethodGet, "/api/admin/system/preferences/extra", nil, "", "valid")
+		test.expect(w, http.StatusOK)
+		var response struct{ Data map[string]any }
+		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+			t.Fatal(err)
+		}
+		return response.Data
+	}
+	if values := read(); values["on"] != true || values["limit"] != float64(5) {
+		t.Fatalf("defaults = %#v", values)
+	}
+	test.expect(test.json(http.MethodPut, "/system/preferences/extra", map[string]any{"on": false, "limit": 13}, "valid"), http.StatusUnprocessableEntity)
+	test.expect(test.json(http.MethodPut, "/system/preferences/extra", map[string]any{"on": "yes"}, "valid"), http.StatusUnprocessableEntity)
+	test.expect(test.json(http.MethodPut, "/system/preferences/extra", map[string]any{"on": false, "limit": 8}, "valid"), http.StatusOK)
+	if values := read(); values["on"] != false || values["limit"] != float64(8) {
+		t.Fatalf("saved = %#v", values)
+	}
+	// Only groups a section declares can be read or written.
+	test.expect(test.request(http.MethodGet, "/api/admin/system/preferences/storage", nil, "", "valid"), http.StatusNotFound)
 }

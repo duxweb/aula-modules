@@ -14,12 +14,16 @@
             "field": "id",
             "label": {
               "$t": "system.field.id"
-            }
+            },
+            "hidden": true
           },
           {
             "field": "name",
             "label": {
               "$t": "system.field.name"
+            },
+            "editable": {
+              "$can": "system.role.edit"
             }
           },
           {
@@ -46,7 +50,8 @@
           "create"
         ],
         "rowActions": [
-          "edit"
+          "edit",
+          "confirmDelete"
         ]
       }
     },
@@ -55,7 +60,11 @@
       "props": {
         "label": {
           "$t": "system.action.create"
-        }
+        },
+        "icon": "plus"
+      },
+      "visible": {
+        "$can": "system.role.create"
       },
       "on": {
         "press": {
@@ -74,7 +83,11 @@
       "props": {
         "label": {
           "$t": "system.action.edit"
-        }
+        },
+        "icon": "edit"
+      },
+      "visible": {
+        "$can": "system.role.edit"
       },
       "on": {
         "press": {
@@ -90,6 +103,41 @@
         }
       },
       "children": []
+    },
+    "delete": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.delete"
+        },
+        "icon": "delete-02"
+      },
+      "children": []
+    },
+    "confirmDelete": {
+      "type": "Popconfirm",
+      "props": {
+        "title": {
+          "$t": "system.role.deleteTitle"
+        }
+      },
+      "visible": {
+        "$can": "system.role.delete"
+      },
+      "children": [
+        "delete"
+      ],
+      "on": {
+        "confirm": {
+          "action": "delete",
+          "params": {
+            "resource": "roles",
+            "id": {
+              "$state": "/list/row/id"
+            }
+          }
+        }
+      }
     }
   }
 }

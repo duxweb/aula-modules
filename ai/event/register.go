@@ -8,26 +8,58 @@ import (
 	aiContract "github.com/duxweb/aula-modules/ai/contract"
 	"github.com/duxweb/aula-modules/ai/internal/service"
 	runaai "github.com/duxweb/runa/ai"
+	aisearch "github.com/duxweb/runa/ai/search"
+	"github.com/duxweb/runa/ai/model/ark"
 	"github.com/duxweb/runa/ai/model/claude"
+	"github.com/duxweb/runa/ai/model/deepseek"
 	"github.com/duxweb/runa/ai/model/gemini"
+	"github.com/duxweb/runa/ai/model/ollama"
 	"github.com/duxweb/runa/ai/model/openai"
+	"github.com/duxweb/runa/ai/model/qwen"
 	"github.com/duxweb/runa/event"
 )
 
 func Register(kit *aula.Kit, state *service.Service) error {
 	kit.Events().On(aiContract.ModelDrivers, func(_ context.Context, item *event.EventOf[*aiContract.Drivers]) error {
-		for _, driver := range []runaai.ChatModelDriver{openai.Driver{}, claude.Driver{}, gemini.Driver{}} {
+		for _, driver := range []runaai.ChatModelDriver{
+			openai.Driver{},
+			openai.ResponsesDriver{},
+			claude.Driver{},
+			gemini.Driver{},
+			deepseek.Driver{},
+			ark.Driver{},
+			qwen.Driver{},
+			ollama.Driver{},
+		} {
 			if err := item.Payload.Registry.RegisterDriver(driver); err != nil {
 				return err
 			}
 		}
-		for _, driver := range []runaai.EmbeddingDriver{openai.Driver{}, gemini.Driver{}} {
+		for _, driver := range []runaai.EmbeddingDriver{
+			openai.Driver{},
+			openai.ResponsesDriver{},
+			gemini.Driver{},
+			ark.Driver{},
+			qwen.Driver{},
+			ollama.Driver{},
+		} {
 			if err := item.Payload.Registry.RegisterEmbeddingDriver(driver); err != nil {
 				return err
 			}
 		}
 		return nil
 	}, event.ListenerName("ai.builtin.model.drivers"), event.Priority(100), event.Isolate(false), event.Meta("aula.source_only", true))
+	kit.Events().On(aiContract.SearchDrivers, func(_ context.Context, item *event.EventOf[*aiContract.SearchDriversPayload]) error {
+		if item.Payload == nil || item.Payload.Registry == nil {
+			return nil
+		}
+		for _, driver := range aisearch.BuiltinDrivers() {
+			if err := item.Payload.Registry.Register(driver); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, event.ListenerName("ai.builtin.search.drivers"), event.Priority(100), event.Isolate(false), event.Meta("aula.source_only", true))
 	if err := aula.Handle(kit, aiContract.EmbeddingModel, func(ctx context.Context, input aiContract.EmbeddingModelInput) (aiContract.EmbeddingModelInfo, error) {
 		result := aiContract.EmbeddingModelInfo{ModelID: input.ModelID}
 		embedder, err := state.EmbeddingModel(ctx, input.ModelID)
@@ -62,6 +94,11 @@ func Register(kit *aula.Kit, state *service.Service) error {
 			return nil, err
 		}
 		return embedder.EmbedStrings(ctx, input.Texts, runaai.WithEmbeddingTask(runaai.EmbeddingTask(input.Task)))
+	}); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, aiContract.ModelNames, func(ctx context.Context, input aiContract.ModelNamesInput) (map[string]string, error) {
+		return state.ModelNames(ctx, input.IDs)
 	}); err != nil {
 		return err
 	}

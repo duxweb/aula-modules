@@ -7,6 +7,7 @@ import (
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/ai"
+	"github.com/duxweb/aula-modules/system"
 	"github.com/duxweb/aula/aulatest"
 	"github.com/duxweb/aula/setup"
 )
@@ -19,7 +20,8 @@ func TestModulePages(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close(ctx)
-	app := aula.New().Database(db).Use(ai.Module{})
+	// The system module serves the settings page the AI section joins.
+	app := aula.New().Database(db).Use(system.Module{}, ai.Module{})
 	if err := app.Freeze(ctx); err != nil {
 		t.Fatal(err)
 	}

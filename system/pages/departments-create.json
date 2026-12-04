@@ -45,10 +45,11 @@
         "value": {
           "$bindState": "/values/parent_id"
         },
-        "fieldType": "number",
-        "widget": "NumberInput"
+        "fieldType": "custom"
       },
-      "children": []
+      "children": [
+        "parent_idControl"
+      ]
     },
     "sort": {
       "type": "FormField",
@@ -62,6 +63,25 @@
         },
         "fieldType": "number",
         "widget": "NumberInput"
+      },
+      "children": []
+    },
+    "parent_idControl": {
+      "type": "TreeSelect",
+      "props": {
+        "value": {
+          "$bindState": "/values/parent_id"
+        },
+        "source": {
+          "resource": "departments",
+          "labelField": "name",
+          "valueField": "id",
+          "childrenField": "children"
+        },
+        "clearable": true,
+        "placeholder": {
+          "$t": "system.label.none"
+        }
       },
       "children": []
     }

@@ -32,6 +32,19 @@
             "field": "enabled",
             "label": {
               "$t": "system.storage.enabled"
+            },
+            "kind": "badge",
+            "valueMap": {
+              "true": {
+                "$t": "system.status.enabled"
+              },
+              "false": {
+                "$t": "system.status.disabled"
+              }
+            },
+            "toneMap": {
+              "true": "success",
+              "false": "neutral"
             }
           },
           {
@@ -44,7 +57,35 @@
         ],
         "activeRow": {
           "$bindState": "/list/row"
-        }
+        },
+        "views": [
+          {
+            "name": "enabled",
+            "label": {
+              "$t": "system.status.enabled"
+            },
+            "filters": [
+              {
+                "field": "enabled",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          {
+            "name": "disabled",
+            "label": {
+              "$t": "system.status.disabled"
+            },
+            "filters": [
+              {
+                "field": "enabled",
+                "operator": "eq",
+                "value": false
+              }
+            ]
+          }
+        ]
       },
       "children": [],
       "slots": {
@@ -53,7 +94,7 @@
         ],
         "rowActions": [
           "edit",
-          "delete"
+          "confirmDelete"
         ]
       }
     },
@@ -62,7 +103,11 @@
       "props": {
         "label": {
           "$t": "system.action.create"
-        }
+        },
+        "icon": "plus"
+      },
+      "visible": {
+        "$can": "system.storage.create"
       },
       "on": {
         "press": {
@@ -81,7 +126,11 @@
       "props": {
         "label": {
           "$t": "system.action.edit"
-        }
+        },
+        "icon": "edit"
+      },
+      "visible": {
+        "$can": "system.storage.edit"
       },
       "on": {
         "press": {
@@ -103,10 +152,26 @@
       "props": {
         "label": {
           "$t": "system.storage.delete"
+        },
+        "icon": "delete-02"
+      },
+      "children": []
+    },
+    "confirmDelete": {
+      "type": "Popconfirm",
+      "props": {
+        "title": {
+          "$t": "system.storage.deleteTitle"
         }
       },
+      "visible": {
+        "$can": "system.storage.delete"
+      },
+      "children": [
+        "delete"
+      ],
       "on": {
-        "press": {
+        "confirm": {
           "action": "delete",
           "params": {
             "resource": "storages",

@@ -18,9 +18,19 @@ import (
 	"github.com/duxweb/aula-modules/knowledge"
 	"github.com/duxweb/aula-modules/knowledge/internal/model"
 	"github.com/duxweb/aula/setup"
+	"github.com/duxweb/runa/ai/rag"
 	"github.com/duxweb/runa/auth"
 	"github.com/duxweb/runa/storage"
 )
+
+type countingParser struct {
+	calls int
+}
+
+func (p *countingParser) Parse(_ context.Context, _ string, data []byte) (string, error) {
+	p.calls++
+	return string(data), nil
+}
 
 type embeddingModule struct{}
 
@@ -52,7 +62,8 @@ func TestKnowledgeDocumentLifecycleAndCollectionIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close(ctx)
-	app := aula.New().Database(db).Use(embeddingModule{}, knowledge.Module{})
+	parser := &countingParser{}
+	app := aula.New().Database(db).Use(embeddingModule{}, knowledge.Module{Parsers: map[string]rag.Parser{"parseonce": parser}})
 	app.Kit().Storage().RegisterDriver("local", storage.LocalDriver(storage.Root(filepath.Join(root, "storage"))))
 	app.Kit().Auth().Auth("default", auth.AuthFunc(func(any) (*auth.Info, error) {
 		return &auth.Info{Data: map[string]any{"id": 1, "permissions": []string{"*"}}}, nil
@@ -157,5 +168,19 @@ func TestKnowledgeDocumentLifecycleAndCollectionIsolation(t *testing.T) {
 	}
 	if result := search(second); !strings.Contains(result, "dogs live") {
 		t.Fatal("deleting one collection removed another")
+	}
+
+	// Verify documents are parsed once during HTTP upload + ingest.
+	var parseBody bytes.Buffer
+	parseForm := multipart.NewWriter(&parseBody)
+	_ = parseForm.WriteField("knowledge_base_id", fmt.Sprint(second))
+	pf, _ := parseForm.CreateFormFile("file", "single.parseonce")
+	_, _ = io.WriteString(pf, "dogs parsed once")
+	_ = parseForm.Close()
+	if w := request("POST", "/knowledge/documents", &parseBody, parseForm.FormDataContentType()); w.Code != 201 {
+		t.Fatalf("parseonce upload=%d %s", w.Code, w.Body)
+	}
+	if parser.calls != 1 {
+		t.Fatalf("parser calls = %d, want 1", parser.calls)
 	}
 }

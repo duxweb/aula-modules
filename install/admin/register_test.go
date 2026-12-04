@@ -13,6 +13,7 @@ import (
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/install"
 	"github.com/duxweb/aula-modules/system"
+	"github.com/duxweb/aula/menu"
 	"github.com/duxweb/aula/setup"
 )
 
@@ -65,6 +66,9 @@ func TestInstallCreatesFirstAdministratorAndStartsSession(t *testing.T) {
 	if len(setupManifest.Menu) != 1 || setupManifest.Menu[0].Name != "install.status" {
 		t.Fatalf("unconfigured menu = %#v", setupManifest.Menu)
 	}
+	if bad := serve(setupApp, http.MethodPost, "/api/admin/install/database", `{"driver":"sqlite","dsn":"storage/aula.sqlite","table_prefix":"bad;prefix"}`, ""); bad.Code != http.StatusBadRequest {
+		t.Fatalf("invalid table_prefix status = %d, want 400", bad.Code)
+	}
 	response = serve(setupApp, http.MethodPost, "/api/admin/install/database", `{"driver":"sqlite","dsn":"storage/aula.sqlite"}`, "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("database setup status = %d, body = %s", response.Code, response.Body.String())
@@ -92,17 +96,29 @@ func TestInstallCreatesFirstAdministratorAndStartsSession(t *testing.T) {
 	if settings["site.title"] != "Aula" || settings["site.locale"] != "en-US" {
 		t.Fatalf("default settings = %#v", settings)
 	}
-	menuOverrides, err := aula.Request(ctx, app.Kit(), aula.MenuOverrides, struct{}{})
+	// Installing seeds each module's preset menus into the stored tree. A
+	// seeded menu stores no title or icon of its own; it inherits its page's.
+	menus, err := aula.Request(ctx, app.Kit(), aula.MenuTree, struct{}{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(menuOverrides) < 10 {
-		t.Fatalf("registered menus were not seeded: %#v", menuOverrides)
-	}
-	for _, override := range menuOverrides {
-		if override.Alias == "system.administrator.list" && (override.Title != nil || override.Icon != nil || override.Sort != nil || override.Hidden != nil) {
-			t.Fatalf("default menu values were emitted as overrides: %#v", override)
+	seeded := 0
+	var walk func([]*menu.Node)
+	walk = func(nodes []*menu.Node) {
+		for _, node := range nodes {
+			seeded++
+			if node.Route == "system.administrator.list" && (len(node.Titles) != 0 || node.Icon != "" || node.Hidden || node.Source != "system") {
+				t.Fatalf("a seeded menu stored values of its own: %#v", node)
+			}
+			if node.Route == "install.status" {
+				t.Fatal("the installer was stored as a menu")
+			}
+			walk(node.Children)
 		}
+	}
+	walk(menus)
+	if seeded < 10 {
+		t.Fatalf("preset menus were not seeded: %d", seeded)
 	}
 	response = serve(app, http.MethodPost, "/api/admin/install/complete", `{"username":"admin","name":"Administrator","password":"long-and-secure-password"}`, "")
 	if response.Code != http.StatusOK {

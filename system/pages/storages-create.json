@@ -242,7 +242,7 @@
           "$bindState": "/values/secret_key"
         },
         "widget": "Input",
-        "type": "text"
+        "type": "password"
       },
       "children": [],
       "visible": {
@@ -261,7 +261,7 @@
           "$bindState": "/values/session_token"
         },
         "widget": "Input",
-        "type": "text"
+        "type": "password"
       },
       "children": [],
       "visible": {

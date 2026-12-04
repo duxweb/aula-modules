@@ -21,14 +21,37 @@ import (
 const UploadSettingKey = "system.upload"
 
 type UploadSettings struct {
-	Storage    string `json:"storage"`
-	Mode       string `json:"mode"`
-	MaxSize    int64  `json:"max_size"`
-	Extensions string `json:"extensions"`
+	Storage    string        `json:"storage"`
+	Mode       string        `json:"mode"`
+	MaxSize    int64         `json:"max_size"`
+	Extensions ExtensionList `json:"extensions"`
+}
+
+// ExtensionList is the file extensions uploads accept, written as a JSON list.
+// It also reads the comma-separated text older settings were saved as.
+type ExtensionList []string
+
+func (list *ExtensionList) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err == nil {
+		*list = nil
+		for _, part := range strings.Split(text, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				*list = append(*list, part)
+			}
+		}
+		return nil
+	}
+	var items []string
+	if err := json.Unmarshal(data, &items); err != nil {
+		return err
+	}
+	*list = items
+	return nil
 }
 
 func DefaultUploadSettings() UploadSettings {
-	return UploadSettings{Storage: "public", Mode: "backend", MaxSize: 10, Extensions: "jpg,jpeg,png,gif,webp,pdf,txt,csv,docx,xlsx,pptx,zip,bin"}
+	return UploadSettings{Storage: "public", Mode: "backend", MaxSize: 10, Extensions: ExtensionList{"jpg", "jpeg", "png", "gif", "webp", "pdf", "txt", "csv", "docx", "xlsx", "pptx", "zip", "bin"}}
 }
 
 type StorageInput struct {
@@ -58,7 +81,16 @@ var storageName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 var fileExtension = regexp.MustCompile(`^[a-z0-9]{1,12}$`)
 
 func (svc *StorageService) Settings(ctx context.Context) (UploadSettings, error) {
+	return svc.settings(ctx, DefaultUploadSettings())
+}
+
+func (svc *StorageService) PrivateFileSettings(ctx context.Context) (UploadSettings, error) {
 	value := DefaultUploadSettings()
+	value.Extensions = append(value.Extensions, "mp4", "webm", "mp3", "wav")
+	return svc.settings(ctx, value)
+}
+
+func (svc *StorageService) settings(ctx context.Context, value UploadSettings) (UploadSettings, error) {
 	row, err := svc.DB.Use[model.Setting]().Where("Key", UploadSettingKey).First(ctx)
 	if err != nil {
 		return value, err
@@ -78,20 +110,22 @@ func (svc *StorageService) ValidateSettings(ctx context.Context, value *UploadSe
 	if value.MaxSize < 1 || value.MaxSize > 100 {
 		return errors.New("upload size must be between 1 and 100 MiB")
 	}
-	extensions := strings.Split(strings.ToLower(value.Extensions), ",")
 	seen := map[string]bool{}
-	cleaned := make([]string, 0, len(extensions))
-	for _, extension := range extensions {
-		extension = strings.TrimPrefix(strings.TrimSpace(extension), ".")
+	cleaned := make(ExtensionList, 0, len(value.Extensions))
+	for _, extension := range value.Extensions {
+		extension = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(extension)), ".")
 		if !fileExtension.MatchString(extension) {
-			return errors.New("upload extensions must be a comma-separated list of file extensions")
+			return errors.New("upload extensions must be file extensions such as jpg or pdf")
 		}
 		if !seen[extension] {
 			cleaned = append(cleaned, extension)
 			seen[extension] = true
 		}
 	}
-	value.Extensions = strings.Join(cleaned, ",")
+	if len(cleaned) == 0 {
+		return errors.New("add at least one upload extension")
+	}
+	value.Extensions = cleaned
 	_, item, err := svc.Disk(ctx, value.Storage, true)
 	if err != nil {
 		return err

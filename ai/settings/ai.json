@@ -1,0 +1,191 @@
+{
+  "state": {
+    "assistantOptions": {
+      "data": []
+    },
+    "aiGeneral": {
+      "enabled": true,
+      "assistant": null
+    },
+    "aiRuntime": {
+      "defaultMaxIterations": 20,
+      "summaryThreshold": 80,
+      "failoverCooldown": 30,
+      "mcpTimeout": 30
+    },
+    "aiExternal": {
+      "externalApiEnabled": true,
+      "defaultRpm": 60
+    }
+  },
+  "elements": {
+    "assistant-options": {
+      "type": "Query",
+      "props": {
+        "resource": "ai/assistants",
+        "operation": "custom",
+        "url": "ai/assistants/options",
+        "resultPath": "/assistantOptions"
+      },
+      "children": []
+    },
+    "ai-general": {
+      "type": "SettingsForm",
+      "props": {
+        "resource": "system/preferences",
+        "id": "ai",
+        "fields": ["enabled", "assistant"],
+        "title": { "$t": "ai.settings.card" },
+        "description": { "$t": "ai.settings.sectionDescription" },
+        "icon": "sparkles",
+        "valuesPath": "/aiGeneral"
+      },
+      "children": ["ai-enabled", "ai-assistant"]
+    },
+    "ai-runtime": {
+      "type": "SettingsForm",
+      "props": {
+        "resource": "system/preferences",
+        "id": "ai",
+        "fields": ["defaultMaxIterations", "summaryThreshold", "failoverCooldown", "mcpTimeout"],
+        "title": { "$t": "ai.settings.runtimeCard" },
+        "description": { "$t": "ai.settings.runtimeDesc" },
+        "icon": "sliders",
+        "valuesPath": "/aiRuntime"
+      },
+      "children": ["ai-max-iter", "ai-summary-tokens", "ai-failover-cooldown", "ai-mcp-timeout"]
+    },
+    "ai-external": {
+      "type": "SettingsForm",
+      "props": {
+        "resource": "system/preferences",
+        "id": "ai",
+        "fields": ["externalApiEnabled", "defaultRpm"],
+        "title": { "$t": "ai.settings.externalCard" },
+        "description": { "$t": "ai.settings.externalDesc" },
+        "icon": "key-01",
+        "valuesPath": "/aiExternal"
+      },
+      "children": ["ai-external-enabled", "ai-default-rpm"]
+    },
+    "ai-enabled": {
+      "type": "FormField",
+      "props": {
+        "name": "enabled",
+        "label": { "$t": "ai.settings.enabled" },
+        "help": { "$t": "ai.settings.enabledHelp" },
+        "value": { "$bindState": "/aiGeneral/enabled" },
+        "fieldType": "custom"
+      },
+      "children": ["ai-enabled-control"]
+    },
+    "ai-enabled-control": {
+      "type": "Switch",
+      "props": { "value": { "$bindState": "/aiGeneral/enabled" } },
+      "children": []
+    },
+    "ai-assistant": {
+      "type": "FormField",
+      "props": {
+        "name": "assistant",
+        "label": { "$t": "ai.settings.assistant" },
+        "help": { "$t": "ai.settings.assistantHelp" },
+        "value": { "$bindState": "/aiGeneral/assistant" },
+        "fieldType": "custom"
+      },
+      "children": ["ai-assistant-control"]
+    },
+    "ai-assistant-control": {
+      "type": "Select",
+      "props": {
+        "value": { "$bindState": "/aiGeneral/assistant" },
+        "options": { "$state": "/assistantOptions/data" },
+        "clearable": true,
+        "placeholder": { "$t": "ai.settings.assistantPlaceholder" }
+      },
+      "children": []
+    },
+    "ai-max-iter": {
+      "type": "FormField",
+      "props": {
+        "name": "defaultMaxIterations",
+        "label": { "$t": "ai.settings.defaultMaxIterations" },
+        "value": { "$bindState": "/aiRuntime/defaultMaxIterations" },
+        "widget": "NumberInput",
+        "fieldType": "number"
+      },
+      "children": []
+    },
+    "ai-summary-tokens": {
+      "type": "FormField",
+      "props": {
+        "name": "summaryThreshold",
+        "label": { "$t": "ai.settings.summaryThreshold" },
+        "value": { "$bindState": "/aiRuntime/summaryThreshold" },
+        "fieldType": "custom"
+      },
+      "children": ["ai-summary-threshold-control"]
+    },
+    "ai-summary-threshold-control": {
+      "type": "NumberInput",
+      "props": {
+        "value": { "$bindState": "/aiRuntime/summaryThreshold" },
+        "min": 10,
+        "max": 95,
+        "step": 5,
+        "suffix": "%"
+      },
+      "children": []
+    },
+    "ai-failover-cooldown": {
+      "type": "FormField",
+      "props": {
+        "name": "failoverCooldown",
+        "label": { "$t": "ai.settings.failoverCooldown" },
+        "value": { "$bindState": "/aiRuntime/failoverCooldown" },
+        "widget": "NumberInput",
+        "fieldType": "number"
+      },
+      "children": []
+    },
+    "ai-mcp-timeout": {
+      "type": "FormField",
+      "props": {
+        "name": "mcpTimeout",
+        "label": { "$t": "ai.settings.mcpTimeout" },
+        "value": { "$bindState": "/aiRuntime/mcpTimeout" },
+        "widget": "NumberInput",
+        "fieldType": "number"
+      },
+      "children": []
+    },
+    "ai-external-enabled": {
+      "type": "FormField",
+      "props": {
+        "name": "externalApiEnabled",
+        "label": { "$t": "ai.settings.externalEnabled" },
+        "help": { "$t": "ai.settings.externalEnabledHelp" },
+        "value": { "$bindState": "/aiExternal/externalApiEnabled" },
+        "fieldType": "custom"
+      },
+      "children": ["ai-external-enabled-control"]
+    },
+    "ai-external-enabled-control": {
+      "type": "Switch",
+      "props": { "value": { "$bindState": "/aiExternal/externalApiEnabled" } },
+      "children": []
+    },
+    "ai-default-rpm": {
+      "type": "FormField",
+      "props": {
+        "name": "defaultRpm",
+        "label": { "$t": "ai.settings.defaultRpm" },
+        "value": { "$bindState": "/aiExternal/defaultRpm" },
+        "widget": "NumberInput",
+        "fieldType": "number"
+      },
+      "children": []
+    }
+  },
+  "children": ["assistant-options", "ai-general", "ai-runtime", "ai-external"]
+}

@@ -36,7 +36,13 @@ type meOutput struct {
 
 func registerAuthentication(kit *aula.Kit) error {
 	svc := &service.Service{DB: kit.DB()}
+	if err := kit.SetDataScopeResolver(svc.ResolveDataScope); err != nil {
+		return err
+	}
 	kit.Auth().Auth("default", svc)
+	if err := aula.Handle(kit, aula.ReportAdminIdentity, svc.ReportAdministrator); err != nil {
+		return err
+	}
 	if err := aula.Handle(kit, contract.CreateAdmin, svc.CreateFirstAdmin); err != nil {
 		return err
 	}
@@ -44,6 +50,9 @@ func registerAuthentication(kit *aula.Kit) error {
 		permissions, err := svc.PermissionsFor(ctx, input.AdminID)
 		return contract.AdminPermissionsOutput{Permissions: permissions}, err
 	}); err != nil {
+		return err
+	}
+	if err := kit.Permissions().Resource("system.permission", "Permission names", "system.permissions"); err != nil {
 		return err
 	}
 	admin := kit.Admin()
@@ -56,8 +65,8 @@ func registerAuthentication(kit *aula.Kit) error {
 		return &loginOutput{Data: result}, nil
 	}).Name("system.auth.login").Summary("Sign in").SkipAuth().SkipPermission()
 	route.Get[emptyInput, meOutput](admin, "/me", func(ctx *route.Context, _ *emptyInput) (*meOutput, error) {
-		info, _ := ctx.Locals("runa.auth").(*auth.Info)
-		return &meOutput{Data: core.Map{"user": core.Map{"id": info.Data["id"], "name": info.Data["name"], "username": info.Data["username"]}, "permissions": info.Data["permissions"]}}, nil
+		info := aula.AuthInfo(ctx)
+		return &meOutput{Data: core.Map{"user": core.Map{"id": info.Data["id"], "name": info.Data["name"], "avatar": info.Data["avatar"], "username": info.Data["username"]}, "permissions": info.Data["permissions"]}}, nil
 	}).Name("system.auth.me").Summary("Current administrator").SkipPermission()
 	route.Post[emptyInput, successOutput](admin, "/logout", func(ctx *route.Context, _ *emptyInput) (*successOutput, error) {
 		_, err := kit.DB().Use[model.Session]().Where("TokenHash", service.TokenHash(auth.Header("Authorization").Token(ctx))).Delete(ctx.Context())
@@ -65,7 +74,7 @@ func registerAuthentication(kit *aula.Kit) error {
 	}).Name("system.auth.logout").Summary("Sign out").SkipPermission()
 	admin.Get("/permissions", func(ctx *route.Context) error {
 		return ctx.JSON(core.Map{"data": authmiddleware.PermissionInfo(kit.RouteRegistry().Routes())})
-	}).Name("system.permission.list").Summary("List route permissions")
+	}).Name("system.permission.list").Summary("List route permissions").Schema(route.TypedSchema[emptyInput, core.Map]())
 
 	return nil
 }

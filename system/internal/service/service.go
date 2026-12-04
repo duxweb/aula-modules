@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/system/contract"
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/oro"
@@ -22,9 +24,17 @@ import (
 
 type Service struct{ DB *oro.DB }
 
+var dummyPasswordHash = func() []byte {
+	hash, _ := bcrypt.GenerateFromPassword([]byte("aula-dummy-password-check"), bcrypt.DefaultCost)
+	return hash
+}()
+
 func HashPassword(password string) (string, error) {
-	if len(password) < 10 || len(password) > 72 {
-		return "", fmt.Errorf("password must contain between 10 and 72 bytes")
+	if utf8.RuneCountInString(password) < 6 {
+		return "", fmt.Errorf("password must be at least 6 characters")
+	}
+	if len(password) > 72 {
+		return "", fmt.Errorf("password must be at most 72 bytes")
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	return string(hash), err
@@ -63,7 +73,13 @@ func (svc *Service) Login(ctx context.Context, username, password string, rememb
 	if err != nil {
 		return LoginResult{}, err
 	}
-	if admin == nil || !admin.Enabled || bcrypt.CompareHashAndPassword([]byte(admin.PasswordHash), []byte(password)) != nil {
+	hashBytes := dummyPasswordHash
+	validAdmin := admin != nil && admin.Enabled
+	if validAdmin && admin.PasswordHash != "" {
+		hashBytes = []byte(admin.PasswordHash)
+	}
+	passwordMatch := bcrypt.CompareHashAndPassword(hashBytes, []byte(password)) == nil
+	if !validAdmin || !passwordMatch {
 		return LoginResult{}, errors.New("invalid username or password")
 	}
 	permissions, err := svc.Permissions(ctx, admin)
@@ -94,7 +110,7 @@ func (svc *Service) Permissions(ctx context.Context, admin *model.Administrator)
 	if admin.Superuser {
 		return []string{"*"}, nil
 	}
-	role, err := svc.DB.Use[model.Role]().Where("ID", admin.RoleID).First(ctx)
+	role, err := svc.DB.Use[model.Role]().UsePrimary().Where("ID", admin.RoleID).First(ctx)
 	if err != nil || role == nil {
 		return []string{}, err
 	}
@@ -106,7 +122,7 @@ func (svc *Service) Permissions(ctx context.Context, admin *model.Administrator)
 }
 
 func (svc *Service) PermissionsFor(ctx context.Context, adminID uint64) ([]string, error) {
-	admin, err := svc.DB.Use[model.Administrator]().Where("ID", adminID).First(ctx)
+	admin, err := svc.DB.Use[model.Administrator]().UsePrimary().Where("ID", adminID).First(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -116,35 +132,74 @@ func (svc *Service) PermissionsFor(ctx context.Context, adminID uint64) ([]strin
 	return svc.Permissions(ctx, admin)
 }
 
-func (svc *Service) Authenticate(value any) (*auth.Info, error) {
-	request, ok := value.(interface {
-		Request() *http.Request
-		Context() context.Context
-	})
-	if !ok {
-		return nil, auth.ErrNoCredentials{}
+func (svc *Service) ReportAdministrator(ctx context.Context, id uint64) (*aula.ReportAdministrator, error) {
+	admin, err := svc.DB.Use[model.Administrator]().UsePrimary().Where("ID", id).Where("Enabled", true).First(ctx)
+	if err != nil || admin == nil {
+		return nil, err
 	}
-	token := auth.Header("Authorization").Token(value)
-	if token == "" {
-		return nil, auth.ErrNoCredentials{}
-	}
-	session, err := svc.DB.Use[model.Session]().Where("TokenHash", TokenHash(token)).First(request.Context())
+	permissions, err := svc.Permissions(ctx, admin)
 	if err != nil {
 		return nil, err
 	}
-	if session == nil || session.Expires <= time.Now().Unix() {
-		return nil, errors.New("session is expired or revoked")
+	return &aula.ReportAdministrator{ID: admin.ID, RoleID: admin.RoleID, DepartmentID: admin.DepartmentID, Super: admin.Superuser, Permissions: permissions}, nil
+}
+
+func (svc *Service) Authenticate(value any) (*auth.Info, error) {
+	ctx, session, err := svc.authenticatedSession(value)
+	if err != nil {
+		return nil, err
 	}
-	admin, err := svc.DB.Use[model.Administrator]().Where("ID", session.AdminID).First(request.Context())
+	admin, err := svc.DB.Use[model.Administrator]().UsePrimary().Where("ID", session.AdminID).First(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if admin == nil || !admin.Enabled {
 		return nil, errors.New("administrator is disabled")
 	}
-	permissions, err := svc.Permissions(request.Context(), admin)
+	permissions, err := svc.Permissions(ctx, admin)
 	if err != nil {
 		return nil, err
 	}
-	return &auth.Info{Method: "bearer", Data: core.Map{"id": admin.ID, "username": admin.Username, "name": admin.Name, "permissions": permissions}}, nil
+	return &auth.Info{Method: "bearer", Data: core.Map{
+		"id": admin.ID, "username": admin.Username, "name": admin.Name, "avatar": admin.Avatar,
+		"superuser": admin.Superuser, "role_id": admin.RoleID, "department_id": admin.DepartmentID, "permissions": permissions,
+	}}, nil
+}
+
+func (svc *Service) ValidateSession(value any) error {
+	ctx, session, err := svc.authenticatedSession(value)
+	if err != nil {
+		return err
+	}
+	admin, err := svc.DB.Use[model.Administrator]().Select("Enabled").Where("ID", session.AdminID).UsePrimary().First(ctx)
+	if err != nil {
+		return err
+	}
+	if admin == nil || !admin.Enabled {
+		return errors.New("administrator is disabled")
+	}
+	return nil
+}
+
+func (svc *Service) authenticatedSession(value any) (context.Context, *model.Session, error) {
+	request, ok := value.(interface {
+		Request() *http.Request
+		Context() context.Context
+	})
+	if !ok {
+		return nil, nil, auth.ErrNoCredentials{}
+	}
+	token := auth.Header("Authorization").Token(request)
+	if token == "" {
+		return nil, nil, auth.ErrNoCredentials{}
+	}
+	ctx := request.Context()
+	session, err := svc.DB.Use[model.Session]().UsePrimary().Where("TokenHash", TokenHash(token)).First(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if session == nil || session.Expires <= time.Now().Unix() {
+		return nil, nil, errors.New("session is expired or revoked")
+	}
+	return ctx, session, nil
 }

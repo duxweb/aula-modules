@@ -19,7 +19,7 @@ import (
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/aula-modules/system/internal/service"
 	"github.com/duxweb/oro"
-	"github.com/duxweb/runa/auth"
+	"github.com/duxweb/runa/core"
 	"github.com/duxweb/runa/lock"
 	"github.com/duxweb/runa/route"
 	"github.com/duxweb/runa/storage"
@@ -52,7 +52,7 @@ type uploadedFile struct {
 }
 
 func uploadOwner(ctx *route.Context) string {
-	info, _ := ctx.Locals("runa.auth").(*auth.Info)
+	info := aula.AuthInfo(ctx)
 	if info == nil || info.Data["id"] == nil {
 		return ""
 	}
@@ -63,25 +63,41 @@ func isInlineImage(value string) bool {
 	return value == "image/png" || value == "image/jpeg" || value == "image/gif" || value == "image/webp"
 }
 
-func (state *storageState) prepare(ctx *route.Context, input uploadInput, backend bool) (*model.UploadedFile, storage.Disk, *model.Storage, error) {
-	settings, err := state.service.Settings(ctx.Context())
-	if err != nil {
-		return nil, nil, nil, err
-	}
+func prepareUploadRecord(input uploadInput, settings service.UploadSettings, owner string) (*model.UploadedFile, error) {
 	name := path.Base(strings.ReplaceAll(input.Name, `\`, "/"))
 	if name == "." || name == "/" || len(name) > 255 || input.Size <= 0 || input.Size > settings.MaxSize<<20 {
-		return nil, nil, nil, errors.New("invalid filename or file size exceeds the upload limit")
+		return nil, errors.New("invalid filename or file size exceeds the upload limit")
 	}
 	extension := strings.TrimPrefix(safeExtension(name), ".")
 	allowed := false
-	for _, value := range strings.Split(settings.Extensions, ",") {
+	for _, value := range settings.Extensions {
 		if extension == value {
 			allowed = true
 			break
 		}
 	}
 	if !allowed {
-		return nil, nil, nil, errors.New("file extension is not allowed")
+		return nil, errors.New("file extension is not allowed")
+	}
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return nil, err
+	}
+	id := hex.EncodeToString(random[:])
+	contentType, _, _ := mime.ParseMediaType(input.Type)
+	if !isInlineImage(contentType) {
+		contentType = "application/octet-stream"
+	}
+	if owner == "" {
+		return nil, errors.New("an administrator identity is required")
+	}
+	return &model.UploadedFile{ID: id, Name: name, Size: input.Size, Type: contentType, OwnerID: owner}, nil
+}
+
+func (state *storageState) prepare(ctx *route.Context, input uploadInput, settings service.UploadSettings, backend bool) (*model.UploadedFile, storage.Disk, *model.Storage, error) {
+	record, err := prepareUploadRecord(input, settings, uploadOwner(ctx))
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	if input.Storage == "" {
 		input.Storage = settings.Storage
@@ -93,20 +109,11 @@ func (state *storageState) prepare(ctx *route.Context, input uploadInput, backen
 	if !backend && settings.Mode == "direct" && (configured == nil || configured.Driver != "s3") {
 		return nil, nil, nil, errors.New("direct uploads require an enabled S3 storage")
 	}
-	var random [16]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return nil, nil, nil, err
-	}
-	id := hex.EncodeToString(random[:])
-	contentType, _, _ := mime.ParseMediaType(input.Type)
-	if !isInlineImage(contentType) {
-		contentType = "application/octet-stream"
-	}
-	owner := uploadOwner(ctx)
-	if owner == "" {
-		return nil, nil, nil, errors.New("an administrator identity is required")
-	}
-	record := &model.UploadedFile{ID: id, Storage: input.Storage, Path: "uploads/" + time.Now().UTC().Format("2006/01") + "/" + id + "." + extension, Name: name, Size: input.Size, Type: contentType, OwnerID: owner, ExpiresAt: time.Now().Add(15 * time.Minute).Unix(), Backend: backend || settings.Mode == "backend"}
+	now := time.Now()
+	record.Storage = input.Storage
+	record.Path = "uploads/" + now.UTC().Format("2006/01") + "/" + record.ID + safeExtension(record.Name)
+	record.ExpiresAt = now.Add(15 * time.Minute).Unix()
+	record.Backend = backend || settings.Mode == "backend"
 	return record, disk, configured, nil
 }
 
@@ -117,7 +124,11 @@ func stagingPath(record *model.UploadedFile) string {
 func (state *storageState) signUpload(ctx *route.Context, input *uploadInput) (*struct {
 	Data uploadTicket `json:"data"`
 }, error) {
-	record, disk, _, err := state.prepare(ctx, *input, false)
+	settings, err := state.service.Settings(ctx.Context())
+	if err != nil {
+		return nil, ctx.Error(http.StatusBadRequest, err)
+	}
+	record, disk, _, err := state.prepare(ctx, *input, settings, false)
 	if err != nil {
 		return nil, ctx.Error(http.StatusBadRequest, err)
 	}
@@ -157,7 +168,7 @@ func (state *storageState) receiveUpload(ctx *route.Context) error {
 	}
 	id := ctx.Param[string]("ticket")
 	return state.ticketLock(ctx, id, func() error {
-		record, err := state.kit.DB().Use[model.UploadedFile]().Where("ID", id).First(ctx.Context())
+		record, err := state.kit.DB().Use[model.UploadedFile]().Where("ID", id).Where("Private", false).First(ctx.Context())
 		if err != nil {
 			return err
 		}
@@ -189,7 +200,7 @@ func (state *storageState) completeUpload(ctx *route.Context, input *uploadInput
 }, error) {
 	var result uploadedFile
 	err := state.ticketLock(ctx, input.Ticket, func() error {
-		record, err := state.kit.DB().Use[model.UploadedFile]().Where("ID", input.Ticket).First(ctx.Context())
+		record, err := state.kit.DB().Use[model.UploadedFile]().Where("ID", input.Ticket).Where("Private", false).First(ctx.Context())
 		if err != nil {
 			return err
 		}
@@ -264,11 +275,7 @@ func fileResult(record *model.UploadedFile, configured *model.Storage) uploadedF
 	return uploadedFile{ID: record.ID, Name: record.Name, Path: record.Path, Storage: record.Storage, URL: fileURL, Size: record.Size, Type: record.Type, ContentType: record.Type}
 }
 
-func (state *storageState) upload(ctx *route.Context) error {
-	settings, err := state.service.Settings(ctx.Context())
-	if err != nil {
-		return err
-	}
+func withMultipartUpload(ctx *route.Context, settings service.UploadSettings, handle func(uploadInput, io.Reader) error) error {
 	ctx.Request().Body = http.MaxBytesReader(ctx.Response(), ctx.Request().Body, (settings.MaxSize<<20)+(1<<20))
 	file, header, err := ctx.Request().FormFile("file")
 	if ctx.Request().MultipartForm != nil {
@@ -278,33 +285,52 @@ func (state *storageState) upload(ctx *route.Context) error {
 		return ctx.Error(http.StatusBadRequest, "A file within the upload limit is required")
 	}
 	defer file.Close()
-	record, disk, configured, err := state.prepare(ctx, uploadInput{Name: header.Filename, Size: header.Size, Type: header.Header.Get("Content-Type"), Storage: ctx.Request().FormValue("storage")}, true)
-	if err != nil {
-		return ctx.Error(http.StatusBadRequest, err)
-	}
+	return handle(uploadInput{Name: header.Filename, Size: header.Size, Type: header.Header.Get("Content-Type")}, file)
+}
+
+func readUpload(ctx *route.Context, record *model.UploadedFile, file io.Reader) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(file, record.Size+1))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if int64(len(data)) != record.Size || (isInlineImage(record.Type) && http.DetectContentType(data) != record.Type) {
-		return ctx.Error(http.StatusBadRequest, "Uploaded content does not match its metadata")
+		return nil, ctx.Error(http.StatusBadRequest, "Uploaded content does not match its metadata")
 	}
-	if err := disk.PutBytes(ctx.Context(), record.Path, data, storage.ContentType(record.Type)); err != nil {
+	return data, nil
+}
+
+func (state *storageState) upload(ctx *route.Context) error {
+	settings, err := state.service.Settings(ctx.Context())
+	if err != nil {
 		return err
 	}
-	record.Completed = true
-	if _, err := state.kit.DB().Use[model.UploadedFile]().Create(ctx.Context(), record); err != nil {
-		_ = disk.Delete(ctx.Context(), record.Path)
-		return err
-	}
-	return ctx.JSON(map[string]any{"data": fileResult(record, configured)})
+	return withMultipartUpload(ctx, settings, func(input uploadInput, file io.Reader) error {
+		input.Storage = ctx.Request().FormValue("storage")
+		record, disk, configured, err := state.prepare(ctx, input, settings, true)
+		if err != nil {
+			return ctx.Error(http.StatusBadRequest, err)
+		}
+		data, err := readUpload(ctx, record, file)
+		if err != nil {
+			return err
+		}
+		if err := disk.PutBytes(ctx.Context(), record.Path, data, storage.ContentType(record.Type)); err != nil {
+			return err
+		}
+		record.Completed = true
+		if _, err := state.kit.DB().Use[model.UploadedFile]().Create(ctx.Context(), record); err != nil {
+			_ = disk.Delete(ctx.Context(), record.Path)
+			return err
+		}
+		return ctx.JSON(map[string]any{"data": fileResult(record, configured)})
+	})
 }
 
 func (state *storageState) download(ctx *route.Context) error {
 	if state.service.DB == nil {
 		return ctx.Error(http.StatusNotFound, "File not found")
 	}
-	record, err := state.kit.DB().Use[model.UploadedFile]().Where("ID", ctx.Param[string]("id")).Where("Completed", true).First(ctx.Context())
+	record, err := state.kit.DB().Use[model.UploadedFile]().Where("ID", ctx.Param[string]("id")).Where("Completed", true).Where("Private", false).First(ctx.Context())
 	if err != nil {
 		return err
 	}
@@ -350,6 +376,14 @@ func safeExtension(filename string) string {
 
 func registerUploads(kit *aula.Kit) error {
 	state := newStorageState(kit)
+	for _, resource := range [][3]string{
+		{"system.config", "Upload settings", "system.config.title"},
+		{"system.upload", "File uploads", "system.uploads"},
+	} {
+		if err := kit.Permissions().Resource(resource[0], resource[1], resource[2]); err != nil {
+			return err
+		}
+	}
 	admin := kit.Admin()
 	route.Get[emptyInput, uploadSettingsOutput](admin, "/system/config", func(ctx *route.Context, _ *emptyInput) (*uploadSettingsOutput, error) {
 		settings, err := state.service.Settings(ctx.Context())
@@ -362,13 +396,16 @@ func registerUploads(kit *aula.Kit) error {
 		settings, err := state.service.Settings(ctx.Context())
 		return &uploadSettingsOutput{Data: settings}, err
 	}).Name("system.config.edit").Summary("Select default storage, upload mode and file limits")
-	admin.Post("/upload", state.upload).Name("system.upload.create").Summary("Upload a file through the backend")
+	admin.Post("/upload", state.upload).Name("system.upload.create").Summary("Upload a file through the backend").
+		Schema(route.TypedSchema[struct {
+			File core.UploadFile `file:"file" required:"true" desc:"File to upload"`
+		}, map[string]any]())
 	route.Post[uploadInput, struct {
 		Data uploadTicket `json:"data"`
-	}](admin, "/upload/sign", state.signUpload).Name("system.upload.sign").Summary("Authorize an upload and issue a Lumi upload ticket")
+	}](admin, "/upload/sign", state.signUpload).Name("system.upload.sign").Meta("labelKey", "system.action.uploadSign").Summary("Authorize an upload and issue a Lumi upload ticket")
 	route.Post[uploadInput, struct {
 		Data uploadedFile `json:"data"`
-	}](admin, "/upload/complete", state.completeUpload).Name("system.upload.complete").Summary("Verify and publish an owned upload")
+	}](admin, "/upload/complete", state.completeUpload).Name("system.upload.complete").Meta("labelKey", "system.action.uploadComplete").Summary("Verify and publish an owned upload")
 	public := kit.RouteRegistry().Group("/api/system").SkipDoc()
 	public.Put("/uploads/{ticket}", state.receiveUpload).Name("system.upload.receive").SkipAuth().SkipPermission()
 	public.Get("/files/{id}/{name}", state.download).Name("system.upload.download").SkipAuth().SkipPermission()

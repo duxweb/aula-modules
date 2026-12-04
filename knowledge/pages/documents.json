@@ -14,13 +14,15 @@
             "field": "id",
             "label": {
               "$t": "knowledge.label.id"
-            }
+            },
+            "hidden": true
           },
           {
             "field": "knowledge_base_id",
             "label": {
               "$t": "knowledge.base"
-            }
+            },
+            "labelField": "knowledge_base_name"
           },
           {
             "field": "filename",
@@ -50,7 +52,8 @@
         ],
         "activeRow": {
           "$bindState": "/list/row"
-        }
+        },
+        "search": false
       },
       "children": [],
       "slots": {
@@ -67,7 +70,11 @@
       "props": {
         "label": {
           "$t": "knowledge.upload"
-        }
+        },
+        "icon": "upload"
+      },
+      "visible": {
+        "$can": "knowledge.document.upload"
       },
       "on": {
         "press": {
@@ -77,7 +84,7 @@
             "mode": "drawer",
             "size": "md",
             "title": {
-              "$t": "knowledge.upload"
+              "$t": "knowledge.uploadTitle"
             }
           }
         }
@@ -90,7 +97,7 @@
         "label": {
           "$t": "knowledge.label.delete"
         },
-        "appearance": "ghost"
+        "icon": "delete-02"
       },
       "children": []
     },
@@ -103,6 +110,9 @@
         "description": {
           "$t": "knowledge.deleteDocumentNotice"
         }
+      },
+      "visible": {
+        "$can": "knowledge.document.delete"
       },
       "children": [
         "delete"

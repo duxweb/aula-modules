@@ -20,6 +20,7 @@ var ErrBaseNotFound = errors.New("knowledge base not found")
 type DocumentSource struct {
 	Filename, ContentType string
 	Data                  []byte
+	Text                  string
 }
 
 // IngestDocument coordinates private storage, SQL and vector indexing.
@@ -50,7 +51,12 @@ func (state *Service) IngestDocument(ctx context.Context, base *model.KnowledgeB
 		return nil, state.failDocument(ctx, record, err)
 	}
 	service := &rag.Service{Parsers: state.Parsers, Embedder: embedder, Vectors: vectors, ChunkSize: base.ChunkSize, Overlap: base.ChunkOverlap}
-	chunks, err := service.Ingest(ctx, state.Collection(base.ID), documentID, source.Filename, source.Data)
+	var chunks int
+	if source.Text != "" {
+		chunks, err = service.IngestText(ctx, state.Collection(base.ID), documentID, source.Filename, source.Text)
+	} else {
+		chunks, err = service.Ingest(ctx, state.Collection(base.ID), documentID, source.Filename, source.Data)
+	}
 	if err != nil {
 		return nil, state.failDocument(ctx, record, err)
 	}

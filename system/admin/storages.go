@@ -9,6 +9,7 @@ import (
 	"github.com/duxweb/aula-modules/system/internal/service"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/crud"
+	"github.com/duxweb/runa/crud/filter"
 	"github.com/duxweb/runa/crud/orostore"
 	"github.com/duxweb/runa/lock"
 	"github.com/duxweb/runa/route"
@@ -32,9 +33,11 @@ func registerStorages(kit *aula.Kit) error {
 	if err := aula.Resource[model.Storage](kit, "system.storage", "/storages").
 		Summary("Storage").
 		Label("Storage", "system.storages").
-		Parent("system.config").
+		Parent("system.config").Icon("hard-drive").
 		FrontendPath("/system/storages").
 		Page("pages/storages.json").
+		Search("Title", "Name").
+		Filters(filter.Eq[bool]("enabled")).
 		Group(auditResource(kit)).
 		CRUD(func(builder *crud.Builder[model.Storage, *oro.ModelQuery[model.Storage]]) {
 			configureCRUDDocs(builder, "storage", "storages")
@@ -47,21 +50,15 @@ func registerStorages(kit *aula.Kit) error {
 		if err != nil {
 			return err
 		}
-		builtin := "Built-in local storage"
-		messages, err := kit.AssetRegistry().Messages(kit.Locale(ctx.Request().Header.Get("Accept-Language")))
-		if err != nil {
-			return err
-		}
-		if translated := messages["system.config.builtin"]; translated != "" {
-			builtin = translated
-		}
+		builtin := kit.Translator(ctx)("system.config.builtin", "Built-in local storage")
 		// label/value let a Select use the list as options directly.
 		items := []map[string]any{{"name": "public", "title": builtin, "driver": "local", "label": builtin, "value": "public"}}
 		for _, row := range rows {
 			items = append(items, map[string]any{"name": row.Name, "title": row.Title, "driver": row.Driver, "label": row.Title, "value": row.Name})
 		}
 		return ctx.JSON(map[string]any{"data": items})
-	}).Name("system.storage.options").Summary("List enabled upload storage choices").SkipPermission()
+	}).Name("system.storage.options").Summary("List enabled upload storage choices").SkipPermission().Schema(route.TypedSchema[emptyInput, map[string]any]())
+	audit := audited(kit)
 	route.Post[service.StorageInput, storageOutput](admin, "/storages", func(ctx *route.Context, input *service.StorageInput) (*storageOutput, error) {
 		var item *model.Storage
 		err := state.configure(ctx, func() error { var err error; item, err = state.service.Save(ctx.Context(), 0, *input); return err })
@@ -69,7 +66,7 @@ func registerStorages(kit *aula.Kit) error {
 			return nil, ctx.Error(http.StatusBadRequest, err)
 		}
 		return &storageOutput{Data: item}, nil
-	}).Name("system.storage.create").Summary("Create a local or S3 storage configuration")
+	}).Name("system.storage.create").Use(audit).Summary("Create a local or S3 storage configuration")
 	route.Put[service.StorageInput, storageOutput](admin, "/storages/{id}", func(ctx *route.Context, input *service.StorageInput) (*storageOutput, error) {
 		if ctx.Param[uint64]("id") == 0 {
 			return nil, ctx.Error(http.StatusBadRequest, "A valid storage identifier is required")
@@ -84,13 +81,16 @@ func registerStorages(kit *aula.Kit) error {
 			return nil, ctx.Error(http.StatusBadRequest, err)
 		}
 		return &storageOutput{Data: item}, nil
-	}).Name("system.storage.edit").Summary("Update a storage configuration")
+	}).Name("system.storage.edit").Use(audit).Summary("Update a storage configuration")
 	admin.Delete("/storages/{id}", func(ctx *route.Context) error {
 		if err := state.configure(ctx, func() error { return state.service.Delete(ctx.Context(), ctx.Param[uint64]("id")) }); err != nil {
 			return ctx.Error(http.StatusBadRequest, err)
 		}
 		return ctx.JSON(map[string]any{"data": map[string]bool{"ok": true}})
-	}).Name("system.storage.delete").Summary("Delete an unused storage configuration")
+	}).Name("system.storage.delete").Use(audit).Summary("Delete an unused storage configuration").
+		Schema(route.TypedSchema[struct {
+			ID uint64 `param:"id" desc:"Storage configuration ID"`
+		}, map[string]any]())
 
 	return nil
 }

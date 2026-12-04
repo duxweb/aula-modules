@@ -14,19 +14,34 @@
             "field": "id",
             "label": {
               "$t": "system.field.id"
-            }
+            },
+            "hidden": true
           },
           {
             "field": "kind",
             "label": {
               "$t": "system.field.kind"
+            },
+            "kind": "badge",
+            "valueMap": {
+              "login": {
+                "$t": "system.log.kind.login"
+              },
+              "operation": {
+                "$t": "system.log.kind.operation"
+              }
+            },
+            "toneMap": {
+              "login": "info",
+              "operation": "neutral"
             }
           },
           {
             "field": "admin_id",
             "label": {
               "$t": "system.field.admin_id"
-            }
+            },
+            "labelField": "admin_name"
           },
           {
             "field": "action",
@@ -43,8 +58,79 @@
           {
             "field": "success",
             "label": {
-              "$t": "system.field.success"
+              "$t": "system.field.result"
+            },
+            "kind": "badge",
+            "valueMap": {
+              "true": {
+                "$t": "system.status.succeeded"
+              },
+              "false": {
+                "$t": "system.status.failed"
+              }
+            },
+            "toneMap": {
+              "true": "success",
+              "false": "danger"
             }
+          },
+          {
+            "field": "created_at",
+            "kind": "datetime",
+            "label": {
+              "$t": "system.field.created_at"
+            }
+          }
+        ],
+        "filterFields": [
+          {
+            "field": "kind",
+            "label": {
+              "$t": "system.field.kind"
+            },
+            "widget": "chips",
+            "options": [
+              {
+                "label": {
+                  "$t": "system.log.kind.login"
+                },
+                "value": "login"
+              },
+              {
+                "label": {
+                  "$t": "system.log.kind.operation"
+                },
+                "value": "operation"
+              }
+            ]
+          },
+          {
+            "field": "success",
+            "label": {
+              "$t": "system.field.result"
+            },
+            "widget": "chips",
+            "options": [
+              {
+                "label": {
+                  "$t": "system.status.succeeded"
+                },
+                "value": true
+              },
+              {
+                "label": {
+                  "$t": "system.status.failed"
+                },
+                "value": false
+              }
+            ]
+          },
+          {
+            "field": "created_at",
+            "label": {
+              "$t": "system.field.created_at"
+            },
+            "widget": "dateRange"
           }
         ]
       },

@@ -5,12 +5,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/cloudwego/eino/components/embedding"
 	einomodel "github.com/cloudwego/eino/components/model"
 	"github.com/duxweb/aula-modules/ai/internal/model"
+	"github.com/duxweb/oro"
 	runaai "github.com/duxweb/runa/ai"
 )
 
@@ -24,7 +26,7 @@ func (state *Service) Assistant(ctx context.Context, id uint64) (*model.Assistan
 		return nil, err
 	}
 	if value == nil {
-		return nil, errors.New("no enabled assistant is configured")
+		return nil, &InputError{Status: http.StatusNotFound, Code: "no_assistant", Message: "No enabled agent is configured"}
 	}
 	return value, nil
 }
@@ -35,14 +37,14 @@ func (state *Service) ChatModel(ctx context.Context, id uint64) (einomodel.ToolC
 		return nil, nil, nil, err
 	}
 	if selected == nil || !selected.Enabled || selected.Kind != "chat" {
-		return nil, nil, nil, errors.New("an enabled chat model is required")
+		return nil, nil, nil, &InputError{Status: http.StatusConflict, Code: "no_model", Message: "The agent's chat model is missing or disabled"}
 	}
 	provider, err := state.Kit.DB().Use[model.Provider]().SelectHidden("APIKeyCiphertext").Where("ID", selected.ProviderID).First(ctx)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	if provider == nil || !provider.Enabled {
-		return nil, nil, nil, errors.New("the model provider is disabled")
+		return nil, nil, nil, &InputError{Status: http.StatusConflict, Code: "provider_disabled", Message: "The model provider is disabled"}
 	}
 	apiKey, err := state.Secrets.Decrypt(provider.APIKeyCiphertext)
 	if err != nil {
@@ -85,28 +87,12 @@ func (state *Service) WriteAudit(ctx context.Context, value model.ToolAudit) err
 	return err
 }
 
-func parseAdminID(value string) (uint64, error) {
-	id, err := strconv.ParseUint(value, 10, 64)
-	if err != nil || id == 0 {
-		return 0, errors.New("MCP token administrator is invalid")
-	}
-	return id, nil
-}
-
 func randomID() (string, error) {
 	var value [16]byte
 	if _, err := rand.Read(value[:]); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(value[:]), nil
-}
-
-func randomToken() (string, error) {
-	var value [32]byte
-	if _, err := rand.Read(value[:]); err != nil {
-		return "", err
-	}
-	return "aula_mcp_" + hex.EncodeToString(value[:]), nil
 }
 
 func title(message string) string {
@@ -116,4 +102,26 @@ func title(message string) string {
 		return string(runes[:64])
 	}
 	return message
+}
+
+func (state *Service) ModelNames(ctx context.Context, ids []uint64) (map[string]string, error) {
+	query := state.Kit.DB().Use[model.Model]().Select("ID", "Name")
+	if len(ids) > 0 {
+		raw := make([]any, len(ids))
+		for i, id := range ids {
+			raw[i] = id
+		}
+		query = query.Where(oro.Field("ID").In(raw...))
+	}
+	rows, err := query.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]string, len(rows))
+	for _, row := range rows {
+		if row.Name != "" {
+			names[strconv.FormatUint(row.ID, 10)] = row.Name
+		}
+	}
+	return names, nil
 }

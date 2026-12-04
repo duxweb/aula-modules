@@ -5,6 +5,7 @@ import "github.com/duxweb/aula"
 // CreateAdmin is used by the installer to create the first administrator.
 var CreateAdmin = aula.RequestOf[CreateAdminInput, Admin]("system.admin.create")
 var AdminPermissions = aula.RequestOf[AdminPermissionsInput, AdminPermissionsOutput]("system.admin.permissions")
+var AdminNames = aula.RequestOf[AdminNamesInput, map[string]string]("system.admin.names")
 
 type CreateAdminInput struct {
 	Username string `json:"username"`
@@ -24,4 +25,8 @@ type AdminPermissionsInput struct {
 
 type AdminPermissionsOutput struct {
 	Permissions []string `json:"permissions"`
+}
+
+type AdminNamesInput struct {
+	IDs []uint64 `json:"ids"`
 }

@@ -9,10 +9,12 @@ import (
 	"strings"
 
 	"github.com/duxweb/aula"
+	aiContract "github.com/duxweb/aula-modules/ai/contract"
 	"github.com/duxweb/aula-modules/knowledge/internal/model"
 	"github.com/duxweb/aula-modules/knowledge/internal/service"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/crud"
+	"github.com/duxweb/runa/crud/filter"
 	"github.com/duxweb/runa/crud/orostore"
 	"github.com/duxweb/runa/lock"
 	"github.com/duxweb/runa/resource"
@@ -82,9 +84,18 @@ func registerBases(kit *aula.Kit) error {
 	return aula.Resource[model.KnowledgeBase](state.Kit, "knowledge.base", "/knowledge-bases").
 		Summary("Knowledge base").
 		Label("Knowledge bases", "knowledge.bases").
+		Names("embedding_model_id", "embedding_model_name", func(ctx context.Context) (map[string]string, error) {
+			names, err := aula.Request(ctx, state.Kit, aiContract.ModelNames, aiContract.ModelNamesInput{})
+			if errors.Is(err, aula.ErrNoHandler) {
+				return map[string]string{}, nil
+			}
+			return names, err
+		}).
 		Parent("knowledge.content").
 		FrontendPath("/knowledge/bases").
 		Page("pages/bases.json").
+		Search("Name", "Description").
+		Filters(filter.Eq[bool]("enabled")).
 		Store(store).
 		Group(func(group *resource.Resource) {
 			group.Use(func(next route.Handler) route.Handler {

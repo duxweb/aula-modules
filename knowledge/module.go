@@ -36,7 +36,10 @@ func (module Module) Register(_ context.Context, kit *aula.Kit) error {
 	if err := admin.Register(kit); err != nil {
 		return err
 	}
-	if err := kit.Tools().Register(tool.Define[service.SearchInput, []vector.Result]{Name: "knowledge.search", Description: "Search indexed knowledge documents and return source snippets", Permission: "knowledge.search", Handler: state.SearchResults}); err != nil {
+	if err := kit.RegisterTool(
+		tool.Define[service.SearchInput, []vector.Result]{Name: "knowledge.search", Description: "Search indexed knowledge documents and return source snippets", Permission: "knowledge.search", Handler: state.SearchResults},
+		aula.ToolMeta{Audience: aula.ToolAudienceBoth, Group: "knowledge", Label: "Search knowledge base", LabelKey: "knowledge.tool.search"},
+	); err != nil {
 		return err
 	}
 	return kit.Assets(assets)

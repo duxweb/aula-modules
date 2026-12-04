@@ -6,7 +6,6 @@ import (
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/install/admin"
 	"github.com/duxweb/aula-modules/install/web"
-	"github.com/duxweb/aula/menu"
 )
 
 type Module struct{}
@@ -20,7 +19,8 @@ func (Module) Register(_ context.Context, kit *aula.Kit) error {
 		return err
 	}
 	// The admin shell only forwards to the standalone installer.
-	if err := kit.Menus().Add(menu.Page("install.status", "Installation").LabelKey("install.title").Icon("database").Path("/").Module("pages/redirect.js")); err != nil {
+	// It is the whole admin until installation completes, and has no stored menu.
+	if err := kit.Pages().Add(aula.PageRoute{Name: "install.status", Path: "/", Module: "pages/redirect.js", Title: "Installation", TitleKey: "install.title", Icon: "database"}); err != nil {
 		return err
 	}
 	return kit.Assets(assets)

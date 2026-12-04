@@ -9,7 +9,6 @@ import (
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/audit"
-	"github.com/duxweb/runa/auth"
 	"github.com/duxweb/runa/core"
 	"github.com/duxweb/runa/crud"
 	"github.com/duxweb/runa/resource"
@@ -18,21 +17,24 @@ import (
 )
 
 func auditResource(kit *aula.Kit) func(*resource.Resource) {
-	return func(res *resource.Resource) {
-		res.Use(func(next route.Handler) route.Handler {
-			return func(ctx *route.Context) error {
-				err := next(ctx)
-				if ctx.Request().Method != http.MethodGet {
-					info, _ := ctx.Locals("runa.auth").(*auth.Info)
-					var id uint64
-					if info != nil {
-						id = core.Cast[uint64](info.Data["id"])
-					}
-					_ = writeLog(ctx, kit.DB(), "operation", id, err == nil)
+	return func(res *resource.Resource) { res.Use(audited(kit)) }
+}
+
+// audited records every write a route handles in the operation log.
+func audited(kit *aula.Kit) route.Middleware {
+	return func(next route.Handler) route.Handler {
+		return func(ctx *route.Context) error {
+			err := next(ctx)
+			if ctx.Request().Method != http.MethodGet {
+				info := aula.AuthInfo(ctx)
+				var id uint64
+				if info != nil {
+					id = core.Cast[uint64](info.Data["id"])
 				}
-				return err
+				_ = writeLog(ctx, kit.DB(), "operation", id, err == nil)
 			}
-		})
+			return err
+		}
 	}
 }
 

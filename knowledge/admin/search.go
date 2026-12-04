@@ -27,5 +27,11 @@ func registerSearch(kit *aula.Kit) error {
 		return err
 	}
 	kit.Admin().Group.Post("/knowledge/search", state.search).Name("knowledge.search").Summary("Search a knowledge base")
-	return kit.Menus().AddTo("knowledge.tools", menu.Page("knowledge.search", "Search test").LabelKey("knowledge.searchTest").Path("/knowledge/search").Module("pages/search.js"))
+	if err := kit.Permissions().Resource("knowledge.search", "Search test", "knowledge.searchTest"); err != nil {
+		return err
+	}
+	if err := kit.Pages().Add(aula.PageRoute{Name: "knowledge.search", Path: "/knowledge/search", Module: "pages/search.js", Title: "Search test", TitleKey: "knowledge.searchTest"}); err != nil {
+		return err
+	}
+	return kit.Menus().Add(menu.Preset("knowledge.search").Parent("knowledge.tools"))
 }

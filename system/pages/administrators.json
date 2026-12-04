@@ -14,20 +14,18 @@
             "field": "id",
             "label": {
               "$t": "system.field.id"
-            }
-          },
-          {
-            "field": "username",
-            "label": {
-              "$t": "system.field.username"
             },
-            "kind": "code"
+            "hidden": true
           },
           {
             "field": "name",
             "label": {
               "$t": "system.field.name"
-            }
+            },
+            "kind": "entity",
+            "descriptionField": "username",
+            "avatar": true,
+            "imageField": "avatar"
           },
           {
             "field": "role_id",
@@ -45,21 +43,20 @@
           },
           {
             "field": "enabled",
-            "kind": "badge",
+            "kind": "switch",
             "label": {
-              "$t": "system.field.enabled"
+              "$t": "system.field.status"
             },
-            "valueMap": {
-              "true": {
-                "$t": "system.status.enabled"
-              },
-              "false": {
-                "$t": "system.status.disabled"
-              }
+            "editable": {
+              "$can": "system.administrator.edit"
             },
-            "toneMap": {
-              "true": "success",
-              "false": "neutral"
+            "lockedField": "locked"
+          },
+          {
+            "field": "created_at",
+            "kind": "datetime",
+            "label": {
+              "$t": "system.field.created_at"
             }
           },
           {
@@ -72,7 +69,67 @@
         ],
         "activeRow": {
           "$bindState": "/list/row"
-        }
+        },
+        "views": [
+          {
+            "name": "enabled",
+            "label": {
+              "$t": "system.status.enabled"
+            },
+            "filters": [
+              {
+                "field": "enabled",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          {
+            "name": "disabled",
+            "label": {
+              "$t": "system.status.disabled"
+            },
+            "filters": [
+              {
+                "field": "enabled",
+                "operator": "eq",
+                "value": false
+              }
+            ]
+          }
+        ],
+        "filterFields": [
+          {
+            "field": "role_id",
+            "label": {
+              "$t": "system.field.role_id"
+            },
+            "widget": "select",
+            "source": {
+              "resource": "roles",
+              "labelField": "name"
+            }
+          },
+          {
+            "field": "department_id",
+            "label": {
+              "$t": "system.field.department_id"
+            },
+            "widget": "select",
+            "source": {
+              "resource": "departments",
+              "labelField": "name",
+              "childrenField": "children"
+            }
+          },
+          {
+            "field": "created_at",
+            "label": {
+              "$t": "system.field.created_at"
+            },
+            "widget": "dateRange"
+          }
+        ]
       },
       "children": [],
       "slots": {
@@ -80,7 +137,9 @@
           "create"
         ],
         "rowActions": [
-          "edit"
+          "edit",
+          "confirmRevokeSessions",
+          "confirmDelete"
         ]
       }
     },
@@ -89,7 +148,11 @@
       "props": {
         "label": {
           "$t": "system.action.create"
-        }
+        },
+        "icon": "plus"
+      },
+      "visible": {
+        "$can": "system.administrator.create"
       },
       "on": {
         "press": {
@@ -108,7 +171,11 @@
       "props": {
         "label": {
           "$t": "system.action.edit"
-        }
+        },
+        "icon": "edit"
+      },
+      "visible": {
+        "$can": "system.administrator.edit"
       },
       "on": {
         "press": {
@@ -124,6 +191,132 @@
         }
       },
       "children": []
+    },
+    "revokeSessions": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.revoke_sessions"
+        },
+        "icon": "logout-03"
+      },
+      "children": []
+    },
+    "confirmRevokeSessions": {
+      "type": "Popconfirm",
+      "props": {
+        "title": {
+          "$t": "system.administrator.revokeSessionsTitle"
+        },
+        "description": {
+          "$t": "system.administrator.revokeSessionsDescription"
+        },
+        "confirmText": {
+          "$t": "system.administrator.revokeSessionsConfirm"
+        },
+        "tone": "warning"
+      },
+      "visible": [
+        {
+          "$can": "system.administrator.revoke_sessions"
+        },
+        {
+          "$item": "can_revoke_sessions",
+          "eq": true
+        }
+      ],
+      "children": [
+        "revokeSessions"
+      ],
+      "on": {
+        "confirm": [
+          {
+            "action": "toast",
+            "params": {
+              "key": "system-administrator-revoke-sessions",
+              "tone": "info",
+              "message": {
+                "$t": "system.administrator.revokeSessionsPending"
+              }
+            }
+          },
+          {
+            "action": "request",
+            "params": {
+              "url": {
+                "$template": "administrators/${/list/row/id}/revoke-sessions"
+              },
+              "method": "POST",
+              "resultPath": "/revokeSessions"
+            }
+          },
+          {
+            "action": "toast",
+            "params": {
+              "key": "system-administrator-revoke-sessions",
+              "tone": "success",
+              "message": {
+                "$cond": {
+                  "$state": "/revokeSessions/data/revoked",
+                  "eq": 0
+                },
+                "$then": {
+                  "$t": "system.administrator.revokeSessionsNone"
+                },
+                "$else": {
+                  "$t": "system.administrator.revokeSessionsDone",
+                  "params": {
+                    "count": {
+                      "$state": "/revokeSessions/data/revoked"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "delete": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.delete"
+        },
+        "icon": "delete-02"
+      },
+      "children": []
+    },
+    "confirmDelete": {
+      "type": "Popconfirm",
+      "props": {
+        "title": {
+          "$t": "system.administrator.deleteTitle"
+        }
+      },
+      "visible": [
+        {
+          "$can": "system.administrator.delete"
+        },
+        {
+          "$item": "locked",
+          "not": true
+        }
+      ],
+      "children": [
+        "delete"
+      ],
+      "on": {
+        "confirm": {
+          "action": "delete",
+          "params": {
+            "resource": "administrators",
+            "id": {
+              "$state": "/list/row/id"
+            }
+          }
+        }
+      }
     }
   }
 }

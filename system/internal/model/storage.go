@@ -39,16 +39,23 @@ func (Storage) Define(s *oro.SchemaBuilder) {
 }
 
 type UploadedFile struct {
-	ID        string `json:"id"`
-	Storage   string `json:"storage"`
-	Path      string `json:"path"`
-	Name      string `json:"name"`
-	Size      int64  `json:"size"`
-	Type      string `json:"type"`
-	OwnerID   string `json:"-"`
-	ExpiresAt int64  `json:"-"`
-	Completed bool   `json:"-"`
-	Backend   bool   `json:"-"`
+	ID           string `json:"id"`
+	Storage      string `json:"-"`
+	Path         string `json:"-"`
+	Name         string `json:"name"`
+	Size         int64  `json:"size"`
+	Type         string `json:"type"`
+	MediaType    string `json:"-"`
+	OwnerID      string `json:"-"`
+	DepartmentID uint64 `json:"department_id"`
+	FolderID     uint64 `json:"folder_id"`
+	ExpiresAt    int64  `json:"-"`
+	UploadedAt   int64  `json:"-"`
+	Completed    bool   `json:"-"`
+	Backend      bool   `json:"-"`
+	Private      bool   `json:"-"`
+	Exclusive    bool   `json:"-"`
+	Retired      bool   `json:"-"`
 }
 
 func (UploadedFile) Define(s *oro.SchemaBuilder) {
@@ -59,8 +66,30 @@ func (UploadedFile) Define(s *oro.SchemaBuilder) {
 	s.Field("Name").String().Size(255)
 	s.Field("Size").BigInt()
 	s.Field("Type").String().Size(128)
+	s.Field("MediaType").String().Size(128).Default("")
 	s.Field("OwnerID").String().Size(128).Index()
+	s.Field("DepartmentID").UnsignedBigInt().Default(0).Index()
+	s.Field("FolderID").UnsignedBigInt().Default(0).Index()
 	s.Field("ExpiresAt").BigInt().Index()
+	s.Field("UploadedAt").BigInt().Default(0)
 	s.Field("Completed").Bool().Default(false)
 	s.Field("Backend").Bool().Default(false)
+	s.Field("Private").Bool().Default(false)
+	s.Field("Exclusive").Bool().Default(false)
+	s.Field("Retired").Bool().Default(false)
+}
+
+type FileReference struct {
+	oro.Model
+	FileID         string
+	ParentResource string
+	ParentID       uint64
+}
+
+func (FileReference) Define(s *oro.SchemaBuilder) {
+	s.Table("system_file_references")
+	s.Field("FileID").String().Size(32).Index()
+	s.Field("ParentResource").String().Size(128)
+	s.Field("ParentID").UnsignedBigInt()
+	s.Unique("system_file_references_parent_file", "ParentResource", "ParentID", "FileID")
 }

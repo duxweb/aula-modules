@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/duxweb/aula-modules/system/contract"
@@ -47,5 +48,24 @@ func TestFirstAdministratorCanAuthenticate(t *testing.T) {
 	}
 	if result.Token == "" || result.User.Username != "admin" || len(result.Permissions) != 1 || result.Permissions[0] != "*" {
 		t.Fatalf("login result = %#v", result)
+	}
+}
+
+func TestHashPasswordLength(t *testing.T) {
+	if _, err := HashPassword("12345"); err == nil {
+		t.Fatal("expected error for 5-character ASCII password")
+	}
+	if _, err := HashPassword("密码123"); err == nil {
+		t.Fatal("expected error for 5-character multi-byte password")
+	}
+	hash, err := HashPassword("123456")
+	if err != nil {
+		t.Fatalf("unexpected error for 6-character password: %v", err)
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte("123456")); err != nil {
+		t.Fatalf("stored password hash does not match 6-character password: %v", err)
+	}
+	if _, err := HashPassword(strings.Repeat("a", 73)); err == nil {
+		t.Fatal("expected error for password exceeding 72 bytes")
 	}
 }

@@ -2,10 +2,24 @@ package admin
 
 import (
 	"github.com/duxweb/aula"
+	"github.com/duxweb/aula-modules/system/internal/service"
 )
 
-func Register(kit *aula.Kit) error {
-	for _, register := range []func(*aula.Kit) error{registerAuthentication, registerAdministrators, registerRoles, registerDepartments, registerStorages, registerUploads, registerDictionaries, registerMenus, registerLogs, registerSettings, registerDashboard, registerPreferences} {
+// Register mounts the system module's admin controllers. menus is the
+// navigation store the module also serves the manifest from; languages is
+// the store the asset registry takes added languages and changed texts from.
+func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages, notices *service.Notices, ops *service.OpsService) error {
+	for _, register := range []func(*aula.Kit) error{
+		registerAuthentication, registerAdministrators, registerRoles, registerDepartments, registerStorages, registerUploads, registerFiles,
+		func(kit *aula.Kit) error { return registerDictionaries(kit, service.NewDictionaries(kit)) },
+		func(kit *aula.Kit) error { return registerMenus(kit, menus) },
+		func(kit *aula.Kit) error { return registerLanguages(kit, languages) },
+		func(kit *aula.Kit) error { return registerTranslations(kit, languages) },
+		registerLogs, registerSettings, registerDashboard, registerPreferences,
+		func(kit *aula.Kit) error { return registerNotices(kit, notices) },
+		func(kit *aula.Kit) error { return registerOps(kit, ops) },
+		registerSettingsSections,
+	} {
 		if err := register(kit); err != nil {
 			return err
 		}

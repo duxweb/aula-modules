@@ -58,7 +58,7 @@ type uploadTest struct {
 	root string
 }
 
-func newUploadTest(t *testing.T) *uploadTest {
+func newUploadTest(t *testing.T, extra ...aula.Module) *uploadTest {
 	t.Helper()
 	ctx := context.Background()
 	root := t.TempDir()
@@ -66,7 +66,7 @@ func newUploadTest(t *testing.T) *uploadTest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := aula.New().Database(db).Frontend(aula.FrontendConfig{}).Use(system.Module{}, uploadIdentityModule{})
+	app := aula.New().Database(db).Frontend(aula.FrontendConfig{}).Use(append([]aula.Module{system.Module{}, uploadIdentityModule{}}, extra...)...)
 	app.Kit().RouteRegistry().OnError(func(_ *route.Context, err error) error { t.Logf("route error: %v", err); return err })
 	app.Kit().Storage().RegisterDriver("local", storage.LocalDriver(storage.Root(filepath.Join(root, "storage"))))
 	if err := app.Freeze(ctx); err != nil {
@@ -359,6 +359,19 @@ func TestS3ProxyAndDirectUploadsUseRunaDriverAndVerifyTickets(t *testing.T) {
 	fixture.mu.Unlock()
 	if copies == 0 {
 		t.Fatal("completion did not conditionally copy the verified S3 object")
+	}
+}
+
+func TestStorageCRUDIsAudited(t *testing.T) {
+	test := newUploadTest(t)
+	ctx := context.Background()
+	id := test.storage(map[string]any{"name": "local-audit", "title": "Local Audit", "driver": "local", "enabled": true})
+	test.expect(test.json("PUT", fmt.Sprintf("/storages/%d", id), map[string]any{"name": "local-audit", "title": "Updated", "driver": "local", "enabled": true}, "valid"), 200)
+	test.expect(test.request("DELETE", fmt.Sprintf("/storages/%d", id), nil, "", "valid"), 200)
+	for _, action := range []string{"system.storage.create", "system.storage.edit", "system.storage.delete"} {
+		if count, err := test.db.Use[model.Log]().Where("Kind", "operation").Where("Action", action).Where("Success", true).Count(ctx); err != nil || count == 0 {
+			t.Fatalf("missing audit log for %s: count=%d err=%v", action, count, err)
+		}
 	}
 }
 

@@ -1,0 +1,137 @@
+{
+  "state": {
+    "storageOptions": {
+      "data": []
+    }
+  },
+  "elements": {
+    "storage-options": {
+      "type": "Query",
+      "props": {
+        "resource": "storages",
+        "operation": "custom",
+        "url": "storages/options",
+        "resultPath": "/storageOptions"
+      },
+      "children": []
+    },
+    "upload": {
+      "type": "SettingsForm",
+      "props": {
+        "resource": "system",
+        "id": "config",
+        "title": {
+          "$t": "system.preferences.upload"
+        },
+        "description": {
+          "$t": "system.preferences.uploadDescription"
+        },
+        "icon": "cloud-upload",
+        "valuesPath": "/upload"
+      },
+      "children": [
+        "upload-storage",
+        "upload-mode",
+        "upload-size",
+        "upload-extensions"
+      ]
+    },
+    "upload-storage": {
+      "type": "FormField",
+      "props": {
+        "name": "storage",
+        "label": {
+          "$t": "system.config.storage"
+        },
+        "value": {
+          "$bindState": "/upload/storage"
+        },
+        "widget": "Select",
+        "options": {
+          "$state": "/storageOptions/data"
+        }
+      },
+      "children": []
+    },
+    "upload-mode": {
+      "type": "FormField",
+      "props": {
+        "name": "mode",
+        "label": {
+          "$t": "system.config.mode"
+        },
+        "value": {
+          "$bindState": "/upload/mode"
+        },
+        "widget": "Select",
+        "help": {
+          "$t": "system.config.directDescription"
+        },
+        "options": [
+          {
+            "label": {
+              "$t": "system.config.backend"
+            },
+            "value": "backend"
+          },
+          {
+            "label": {
+              "$t": "system.config.direct"
+            },
+            "value": "direct"
+          }
+        ]
+      },
+      "children": []
+    },
+    "upload-size": {
+      "type": "FormField",
+      "props": {
+        "name": "max_size",
+        "label": {
+          "$t": "system.config.max_size"
+        },
+        "value": {
+          "$bindState": "/upload/max_size"
+        },
+        "widget": "NumberInput",
+        "min": 1,
+        "max": 100,
+        "suffix": "MiB"
+      },
+      "children": []
+    },
+    "upload-extensions": {
+      "type": "FormField",
+      "props": {
+        "name": "extensions",
+        "label": {
+          "$t": "system.config.extensions"
+        },
+        "value": {
+          "$bindState": "/upload/extensions"
+        },
+        "fieldType": "custom"
+      },
+      "children": [
+        "upload-extensions-control"
+      ]
+    },
+    "upload-extensions-control": {
+      "type": "TagsInput",
+      "props": {
+        "value": {
+          "$bindState": "/upload/extensions"
+        },
+        "placeholder": {
+          "$t": "system.preferences.extensionsPlaceholder"
+        }
+      },
+      "children": []
+    }
+  },
+  "children": [
+    "storage-options",
+    "upload"
+  ]
+}

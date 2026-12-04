@@ -1,0 +1,59 @@
+{
+  "state": {},
+  "elements": {
+    "notice": {
+      "type": "SettingsForm",
+      "props": {
+        "resource": "system/preferences",
+        "id": "notice",
+        "title": {
+          "$t": "system.preferences.noticeCard"
+        },
+        "description": {
+          "$t": "system.preferences.noticeCardDescription"
+        },
+        "icon": "bell",
+        "valuesPath": "/notice"
+      },
+      "children": [
+        "notice-retention"
+      ]
+    },
+    "notice-retention": {
+      "type": "FormField",
+      "props": {
+        "name": "retention_days",
+        "label": {
+          "$t": "system.preferences.noticeRetention"
+        },
+        "value": {
+          "$bindState": "/notice/retention_days"
+        },
+        "help": {
+          "$t": "system.preferences.noticeRetentionHelp"
+        },
+        "fieldType": "custom"
+      },
+      "children": [
+        "notice-retention-control"
+      ]
+    },
+    "notice-retention-control": {
+      "type": "NumberInput",
+      "props": {
+        "value": {
+          "$bindState": "/notice/retention_days"
+        },
+        "min": 1,
+        "max": 365,
+        "suffix": {
+          "$t": "system.preferences.days"
+        }
+      },
+      "children": []
+    }
+  },
+  "children": [
+    "notice"
+  ]
+}

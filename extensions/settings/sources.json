@@ -1,0 +1,198 @@
+{
+  "state": {
+    "extensionsSources": {
+      "sources": []
+    }
+  },
+  "elements": {
+    "extensions-sources-form": {
+      "type": "SettingsForm",
+      "props": {
+        "resource": "extensions/settings",
+        "id": "sources",
+        "title": {
+          "$t": "extensions.settings.title"
+        },
+        "description": {
+          "$t": "extensions.settings.desc"
+        },
+        "icon": "blocks",
+        "valuesPath": "/extensionsSources"
+      },
+      "children": [
+        "extensions-sources-field"
+      ]
+    },
+    "extensions-sources-field": {
+      "type": "FormField",
+      "props": {
+        "name": "sources",
+        "label": {
+          "$t": "extensions.settings.sourcesLabel"
+        },
+        "value": {
+          "$bindState": "/extensionsSources/sources"
+        },
+        "fieldType": "custom"
+      },
+      "children": [
+        "extensions-sources-repeater"
+      ]
+    },
+    "extensions-sources-repeater": {
+      "type": "Repeater",
+      "props": {
+        "name": "sources",
+        "value": {
+          "$bindState": "/extensionsSources/sources"
+        },
+        "sortable": true,
+        "layout": "table",
+        "newRow": {
+          "name": "",
+          "kind": "all",
+          "url": "",
+          "token": "",
+          "enabled": true
+        },
+        "columns": [
+          {
+            "key": "name",
+            "label": {
+              "$t": "extensions.source.name"
+            },
+            "width": 160
+          },
+          {
+            "key": "kind",
+            "label": {
+              "$t": "extensions.source.kind"
+            },
+            "width": 130
+          },
+          {
+            "key": "url",
+            "label": {
+              "$t": "extensions.source.url"
+            },
+            "width": 280
+          },
+          {
+            "key": "token",
+            "label": {
+              "$t": "extensions.source.token"
+            },
+            "width": 160
+          },
+          {
+            "key": "enabled",
+            "label": {
+              "$t": "extensions.source.enabled"
+            },
+            "width": 80
+          }
+        ]
+      },
+      "repeat": {
+        "statePath": "/extensionsSources/sources"
+      },
+      "children": [
+        "extensions-sources-row"
+      ]
+    },
+    "extensions-sources-row": {
+      "type": "RepeaterRow",
+      "props": {},
+      "children": [
+        "extensions-src-name",
+        "extensions-src-kind",
+        "extensions-src-url",
+        "extensions-src-token",
+        "extensions-src-enabled"
+      ]
+    },
+    "extensions-src-name": {
+      "type": "Input",
+      "props": {
+        "value": {
+          "$bindItem": "name"
+        },
+        "placeholder": {
+          "$t": "extensions.source.namePlaceholder"
+        }
+      },
+      "children": []
+    },
+    "extensions-src-kind": {
+      "type": "Select",
+      "props": {
+        "value": {
+          "$bindItem": "kind"
+        },
+        "options": [
+          {
+            "value": "all",
+            "label": {
+              "$t": "extensions.source.kindAll"
+            }
+          },
+          {
+            "value": "plugin",
+            "label": {
+              "$t": "extensions.source.kindPlugin"
+            }
+          },
+          {
+            "value": "skill",
+            "label": {
+              "$t": "extensions.source.kindSkill"
+            }
+          },
+          {
+            "value": "mcp",
+            "label": {
+              "$t": "extensions.source.kindMCP"
+            }
+          }
+        ]
+      },
+      "children": []
+    },
+    "extensions-src-url": {
+      "type": "Input",
+      "props": {
+        "value": {
+          "$bindItem": "url"
+        },
+        "placeholder": {
+          "$t": "extensions.source.urlPlaceholder"
+        }
+      },
+      "children": []
+    },
+    "extensions-src-token": {
+      "type": "Input",
+      "props": {
+        "value": {
+          "$bindItem": "token"
+        },
+        "placeholder": {
+          "$t": "extensions.source.tokenPlaceholder"
+        }
+      },
+      "children": []
+    },
+    "extensions-src-enabled": {
+      "type": "Switch",
+      "props": {
+        "value": {
+          "$bindItem": "enabled"
+        }
+      },
+      "children": []
+    }
+  },
+  "children": [
+    "extensions-sources-form"
+  ]
+}

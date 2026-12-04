@@ -11,6 +11,7 @@ import (
 func registerSettings(kit *aula.Kit) error {
 	return aula.Resource[model.Setting](kit, "system.setting", "/settings").
 		Summary("Setting").
+		Label("Stored settings", "system.settingRecords").
 		Group(auditResource(kit)).
 		CRUD(func(builder *crud.Builder[model.Setting, *oro.ModelQuery[model.Setting]]) {
 			configureCRUDDocs(builder, "setting", "settings")

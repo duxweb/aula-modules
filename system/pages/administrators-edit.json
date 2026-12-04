@@ -14,6 +14,7 @@
         }
       },
       "children": [
+        "avatar",
         "username",
         "name",
         "role_id",
@@ -64,10 +65,11 @@
         "value": {
           "$bindState": "/values/role_id"
         },
-        "fieldType": "number",
-        "widget": "NumberInput"
+        "fieldType": "custom"
       },
-      "children": []
+      "children": [
+        "role_idControl"
+      ]
     },
     "department_id": {
       "type": "FormField",
@@ -79,10 +81,11 @@
         "value": {
           "$bindState": "/values/department_id"
         },
-        "fieldType": "number",
-        "widget": "NumberInput"
+        "fieldType": "custom"
       },
-      "children": []
+      "children": [
+        "department_idControl"
+      ]
     },
     "enabled": {
       "type": "FormField",
@@ -111,6 +114,71 @@
         },
         "widget": "Input",
         "type": "password"
+      },
+      "children": []
+    },
+    "role_idControl": {
+      "type": "Select",
+      "props": {
+        "value": {
+          "$bindState": "/values/role_id"
+        },
+        "source": {
+          "resource": "roles",
+          "labelField": "name",
+          "valueField": "id"
+        },
+        "clearable": true,
+        "placeholder": {
+          "$t": "system.label.none"
+        }
+      },
+      "children": []
+    },
+    "department_idControl": {
+      "type": "TreeSelect",
+      "props": {
+        "value": {
+          "$bindState": "/values/department_id"
+        },
+        "source": {
+          "resource": "departments",
+          "labelField": "name",
+          "valueField": "id",
+          "childrenField": "children"
+        },
+        "clearable": true,
+        "placeholder": {
+          "$t": "system.label.none"
+        }
+      },
+      "children": []
+    },
+    "avatar": {
+      "type": "FormField",
+      "props": {
+        "name": "avatar",
+        "label": {
+          "$t": "system.field.avatar"
+        },
+        "value": {
+          "$bindState": "/values/avatar"
+        },
+        "fieldType": "custom"
+      },
+      "children": [
+        "avatarControl"
+      ]
+    },
+    "avatarControl": {
+      "type": "AvatarPicker",
+      "props": {
+        "value": {
+          "$bindState": "/values/avatar"
+        },
+        "seed": {
+          "$state": "/values/name"
+        }
       },
       "children": []
     }

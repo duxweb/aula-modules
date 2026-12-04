@@ -8,6 +8,8 @@ import (
 	moduleevent "github.com/duxweb/aula-modules/system/event"
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/aula-modules/system/internal/seed"
+	"github.com/duxweb/aula-modules/system/internal/service"
+	"github.com/duxweb/aula-modules/system/internal/upgrade"
 	"github.com/duxweb/aula/menu"
 	"github.com/duxweb/oro"
 )
@@ -15,30 +17,58 @@ import (
 type Module struct{}
 
 func (Module) Name() string { return "system" }
+
+// Boot seeds the preset menus of modules installed since the last start. A
+// module already installed adds only presets it declared since and loses the
+// menus of presets it dropped, so menus an administrator deleted stay
+// deleted. It then layers the stored languages
+// and texts over the module locale files.
 func (Module) Boot(ctx context.Context, kit *aula.Kit) error {
-	return seed.EnsureMenus(ctx, kit.DB(), kit.MenuRegistry().Items())
-}
-func (Module) Register(_ context.Context, kit *aula.Kit) error {
-	if err := kit.Models(model.Administrator{}, model.Role{}, model.Department{}, model.Setting{}, model.Dictionary{}, model.MenuOverride{}, model.Session{}, model.Log{}, model.Storage{}, model.UploadedFile{}); err != nil {
+	if _, err := aula.Request(ctx, kit, service.InstallMenus, struct{}{}); err != nil {
 		return err
 	}
-	if err := kit.Seed(func(ctx context.Context, db *oro.DB) error {
-		return seed.Apply(ctx, db, kit.MenuRegistry().Items())
-	}); err != nil {
+	_, err := aula.Request(ctx, kit, service.LoadLanguages, struct{}{})
+	return err
+}
+
+func (Module) Register(_ context.Context, kit *aula.Kit) error {
+	if err := service.RegisterReportDatasets(kit); err != nil {
+		return err
+	}
+	if err := kit.Models(model.Administrator{}, model.Role{}, model.Department{}, model.Setting{}, model.Dictionary{}, model.DictionaryItem{}, model.Menu{}, model.InstalledModule{}, model.Language{}, model.Translation{}, model.Session{}, model.Log{}, model.Storage{}, model.UploadedFile{}, model.FileFolder{}, model.FileReference{}, model.Notice{}, model.ScheduledJob{}, model.ScheduleRunLog{}, model.QueueJobRecord{}); err != nil {
+		return err
+	}
+	if err := kit.Seed(func(ctx context.Context, db *oro.DB) error { return seed.Apply(ctx, db) }); err != nil {
+		return err
+	}
+	menus := service.NewMenus(kit)
+	if err := upgrade.Register(kit, menus); err != nil {
 		return err
 	}
 
 	if err := kit.Menus().Add(menu.Dir("system", "System").LabelKey("system.title").Icon("settings").Sort(900).Children(
 		menu.Dir("system.access", "Access control").LabelKey("system.group.access").Sort(10),
 		menu.Dir("system.config", "Configuration").LabelKey("system.group.config").Sort(20),
+		menu.Dir("system.ops", "Operations").LabelKey("system.group.ops").Sort(25),
 		menu.Dir("system.audit", "Audit").LabelKey("system.group.audit").Sort(30),
 	)); err != nil {
 		return err
 	}
-	if err := admin.Register(kit); err != nil {
+	languages := service.NewLanguages(kit)
+	notices := service.NewNotices(kit)
+	ops := service.NewOps(kit)
+	ops.InstallQueueObserver()
+	if err := ops.RegisterBuiltins(); err != nil {
 		return err
 	}
-	if err := moduleevent.Register(kit); err != nil {
+	if err := ops.RegisterTools(); err != nil {
+		return err
+	}
+	kit.Host(ops.HostUnit())
+	if err := admin.Register(kit, menus, languages, notices, ops); err != nil {
+		return err
+	}
+	if err := moduleevent.Register(kit, menus, languages, notices, ops); err != nil {
 		return err
 	}
 	return kit.Assets(assets)

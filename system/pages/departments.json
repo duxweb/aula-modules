@@ -9,30 +9,41 @@
           "$t": "system.page.departments.title"
         },
         "statePath": "/list",
+        "tree": true,
+        "defaultExpandDepth": 1,
         "columns": [
           {
             "field": "id",
             "label": {
               "$t": "system.field.id"
-            }
+            },
+            "hidden": true
           },
           {
             "field": "name",
             "label": {
               "$t": "system.field.name"
+            },
+            "editable": {
+              "$can": "system.department.edit"
             }
           },
           {
             "field": "parent_id",
             "label": {
               "$t": "system.field.parent_id"
-            }
+            },
+            "labelField": "parent_name"
           },
           {
             "field": "sort",
             "label": {
               "$t": "system.field.sort"
-            }
+            },
+            "editable": {
+              "$can": "system.department.edit"
+            },
+            "editor": "number"
           },
           {
             "field": "actions",
@@ -52,7 +63,8 @@
           "create"
         ],
         "rowActions": [
-          "edit"
+          "edit",
+          "confirmDelete"
         ]
       }
     },
@@ -61,7 +73,11 @@
       "props": {
         "label": {
           "$t": "system.action.create"
-        }
+        },
+        "icon": "plus"
+      },
+      "visible": {
+        "$can": "system.department.create"
       },
       "on": {
         "press": {
@@ -80,7 +96,11 @@
       "props": {
         "label": {
           "$t": "system.action.edit"
-        }
+        },
+        "icon": "edit"
+      },
+      "visible": {
+        "$can": "system.department.edit"
       },
       "on": {
         "press": {
@@ -96,6 +116,41 @@
         }
       },
       "children": []
+    },
+    "delete": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.delete"
+        },
+        "icon": "delete-02"
+      },
+      "children": []
+    },
+    "confirmDelete": {
+      "type": "Popconfirm",
+      "props": {
+        "title": {
+          "$t": "system.department.deleteTitle"
+        }
+      },
+      "visible": {
+        "$can": "system.department.delete"
+      },
+      "children": [
+        "delete"
+      ],
+      "on": {
+        "confirm": {
+          "action": "delete",
+          "params": {
+            "resource": "departments",
+            "id": {
+              "$state": "/list/row/id"
+            }
+          }
+        }
+      }
     }
   }
 }

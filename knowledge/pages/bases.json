@@ -14,7 +14,8 @@
             "field": "id",
             "label": {
               "$t": "knowledge.label.id"
-            }
+            },
+            "hidden": true
           },
           {
             "field": "name",
@@ -26,12 +27,26 @@
             "field": "embedding_model_id",
             "label": {
               "$t": "knowledge.embeddingModel"
-            }
+            },
+            "labelField": "embedding_model_name"
           },
           {
             "field": "enabled",
             "label": {
               "$t": "knowledge.label.enabled"
+            },
+            "kind": "badge",
+            "valueMap": {
+              "true": {
+                "$t": "knowledge.status.enabled"
+              },
+              "false": {
+                "$t": "knowledge.status.disabled"
+              }
+            },
+            "toneMap": {
+              "true": "success",
+              "false": "neutral"
             }
           },
           {
@@ -44,7 +59,35 @@
         ],
         "activeRow": {
           "$bindState": "/list/row"
-        }
+        },
+        "views": [
+          {
+            "name": "enabled",
+            "label": {
+              "$t": "knowledge.status.enabled"
+            },
+            "filters": [
+              {
+                "field": "enabled",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          {
+            "name": "disabled",
+            "label": {
+              "$t": "knowledge.status.disabled"
+            },
+            "filters": [
+              {
+                "field": "enabled",
+                "operator": "eq",
+                "value": false
+              }
+            ]
+          }
+        ]
       },
       "children": [],
       "slots": {
@@ -62,7 +105,11 @@
       "props": {
         "label": {
           "$t": "knowledge.create"
-        }
+        },
+        "icon": "plus"
+      },
+      "visible": {
+        "$can": "knowledge.base.create"
       },
       "on": {
         "press": {
@@ -81,7 +128,11 @@
       "props": {
         "label": {
           "$t": "knowledge.label.edit"
-        }
+        },
+        "icon": "edit"
+      },
+      "visible": {
+        "$can": "knowledge.base.edit"
       },
       "on": {
         "press": {
@@ -103,7 +154,11 @@
       "props": {
         "label": {
           "$t": "knowledge.documents"
-        }
+        },
+        "icon": "file-02"
+      },
+      "visible": {
+        "$can": "knowledge.document.list"
       },
       "on": {
         "press": {
