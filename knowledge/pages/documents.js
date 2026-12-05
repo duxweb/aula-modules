@@ -216,17 +216,19 @@ export default function (runtime) {
       if (downloadingTpl) return
       setDownloadingTpl(true)
       try {
-        const res = await fetch('/api/admin/knowledge/documents/qa/template', { credentials: 'include' })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const provider = lumi.getDataProvider()
+        const http = provider.http ?? lumi.http
+        const url = (provider.http ? '' : (provider.getApiUrl() || '/api/admin') + '/') + 'knowledge/documents/qa/template'
+        const res = await http.download(url, { method: 'GET' })
         const blob = await res.blob()
-        const url = URL.createObjectURL(blob)
+        const target = URL.createObjectURL(blob)
         const a = document.createElement('a')
-        a.href = url
+        a.href = target
         a.download = 'knowledge-qa-template.xlsx'
         document.body.appendChild(a)
         a.click()
         a.remove()
-        URL.revokeObjectURL(url)
+        setTimeout(() => URL.revokeObjectURL(target), 1000)
       }
       catch (err) {
         toast.open({ tone: 'danger', message: err?.message || 'Download failed' })
