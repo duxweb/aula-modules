@@ -14,7 +14,7 @@ const STYLE = `
 .ai-sessions__item:focus-visible{outline:none;border-color:var(--ring)}
 .ai-sessions__item[aria-current="true"]{background:var(--lumi-selected-bg);color:var(--lumi-selected-fg)}
 .ai-sessions__item[aria-current="true"] .ai-sessions__meta{color:color-mix(in oklab,var(--lumi-selected-fg) 70%,transparent)}
-.ai-sessions__title{overflow:hidden;font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-medium);text-overflow:ellipsis;white-space:nowrap}
+.ai-sessions__title{overflow:hidden;font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal);text-overflow:ellipsis;white-space:nowrap}
 .ai-sessions__meta{overflow:hidden;color:var(--muted-foreground);font-size:var(--lumi-fs-caption);text-overflow:ellipsis;white-space:nowrap}
 .ai-sessions__more{display:flex;justify-content:center;padding-top:var(--lumi-space-2)}
 .ai-sessions__thread-box{padding:var(--lumi-space-4) var(--lumi-space-5)}

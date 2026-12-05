@@ -16,7 +16,7 @@ const STYLE = `
 .aula-languages__item[aria-current="true"] :is(.aula-languages__code,.aula-languages__progress){color:color-mix(in oklab,var(--lumi-selected-fg) 70%,transparent)}
 .aula-languages__item[aria-current="true"] .aula-languages__bar>span{background:var(--lumi-selected-fg)}
 .aula-languages__item[data-disabled] .aula-languages__name{color:var(--muted-foreground)}
-.aula-languages__name{display:flex;align-items:center;gap:var(--lumi-space-2);min-width:0;font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-medium)}
+.aula-languages__name{display:flex;align-items:center;gap:var(--lumi-space-2);min-width:0;font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal)}
 .aula-languages__name>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .aula-languages__code{color:var(--muted-foreground);font-size:var(--lumi-fs-caption);font-weight:var(--lumi-font-weight-normal)}
 .aula-languages__progress{grid-column:1 / -1;display:flex;align-items:center;gap:var(--lumi-space-2);color:var(--muted-foreground);font-size:var(--lumi-fs-caption);font-variant-numeric:tabular-nums}

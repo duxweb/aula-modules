@@ -428,7 +428,7 @@ export default function (runtime) {
               detail.finished_at ? h('span', null, `${t('system.queue.finishedAt', 'Finished')}: ${formatDateTime(detail.finished_at)}`) : null),
             detail.error ? h('div', { className: 'p-3 rounded-control bg-error/10 text-error text-caption whitespace-pre-wrap break-words' }, detail.error) : null,
             h('div', { className: 'flex flex-col gap-2' },
-              h('span', { className: 'text-label font-medium text-muted-foreground' }, t('system.queue.payload', 'Payload')),
+              h('span', { className: 'text-label text-muted-foreground' }, t('system.queue.payload', 'Payload')),
               h('pre', { className: 'sys-q__pre' }, prettyJSON(detail.payload)))))
         : null,
       h(ui.LumiDialog, {

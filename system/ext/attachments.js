@@ -215,7 +215,7 @@ export default function attachments(runtime) {
     return h('section', { className: 'flex flex-col min-w-0 border border-border rounded-control bg-card', 'aria-label': heading },
       h('style', { href: 'aula-attachments', precedence: 'default' }, STYLE),
       h('div', { className: 'flex items-center gap-2 flex-wrap py-2 px-3 border-b border-border' },
-        h('p', { className: 'flex-1 min-w-0 m-0 text-muted-foreground text-label font-medium' }, items.length ? heading + ' · ' + items.length : heading),
+        h('p', { className: 'flex-1 min-w-0 m-0 text-muted-foreground text-label' }, items.length ? heading + ' · ' + items.length : heading),
         writable
           ? h(Fragment, null,
               h('input', { ref: input, className: 'hidden', type: 'file', multiple: true, accept, tabIndex: -1, 'aria-hidden': true, onChange: event => send(event.target.files) }),

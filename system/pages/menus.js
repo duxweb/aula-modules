@@ -14,7 +14,7 @@ const STYLE = `
 
 .aula-menus__row{display:grid;grid-template-columns:repeat(auto-fit,minmax(13.75rem,1fr));gap:var(--lumi-space-4)}
 .aula-menus__section{display:flex;flex-direction:column;gap:var(--lumi-space-3)}
-.aula-menus__label{margin:0;color:var(--muted-foreground);font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-medium)}
+.aula-menus__label{margin:0;color:var(--muted-foreground);font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal)}
 .aula-menus__actions{margin:0;padding:0;list-style:none;border:1px solid var(--border);border-radius:var(--lumi-radius-control)}
 .aula-menus__actions li{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);padding:var(--lumi-space-2) var(--lumi-space-3);font-size:var(--lumi-fs-label)}
 .aula-menus__actions li+li{border-top:1px solid var(--border)}

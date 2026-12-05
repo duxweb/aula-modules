@@ -32,7 +32,7 @@ const STYLE = `
 .ai-models__actions button[data-danger]:hover:not(:disabled){color:var(--lumi-text-danger)}
 .ai-models__scroll{overflow-x:auto;contain:inline-size;scroll-padding-inline-end:7.5rem;border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:var(--popover)}
 .ai-models__table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0}
-.ai-models__table thead th{height:2.5rem;padding:0 var(--lumi-space-3);background:color-mix(in oklab,var(--muted) 55%,var(--popover));border-bottom:1px solid var(--border);color:var(--muted-foreground);font-size:var(--lumi-fs-body);font-weight:var(--lumi-font-weight-medium);text-align:start;white-space:nowrap}
+.ai-models__table thead th{height:2.5rem;padding:0 var(--lumi-space-3);background:color-mix(in oklab,var(--muted) 55%,var(--popover));border-bottom:1px solid var(--border);color:var(--muted-foreground);font-size:var(--lumi-fs-body);font-weight:var(--lumi-font-weight-normal);text-align:start;white-space:nowrap}
 .ai-models__table tbody td{padding:var(--lumi-space-2) var(--lumi-space-3);vertical-align:top}
 .ai-models__table tbody tr+tr>td{border-top:1px solid var(--border)}
 .ai-models__col-model{width:16.25rem;min-width:16.25rem}

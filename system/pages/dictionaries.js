@@ -15,7 +15,7 @@ const STYLE = `
 .aula-dicts__item:focus-visible{border-color:var(--ring)}
 .aula-dicts__item[aria-current="true"]{background:var(--lumi-selected-bg);color:var(--lumi-selected-fg)}
 .aula-dicts__item[aria-current="true"] .aula-dicts__code{color:color-mix(in oklab,var(--lumi-selected-fg) 70%,transparent)}
-.aula-dicts__name{overflow:hidden;font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-medium);text-overflow:ellipsis;white-space:nowrap}
+.aula-dicts__name{overflow:hidden;font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal);text-overflow:ellipsis;white-space:nowrap}
 .aula-dicts__code{overflow:hidden;color:var(--muted-foreground);font-size:var(--lumi-fs-caption);text-overflow:ellipsis;white-space:nowrap}
 .aula-dicts__rows{margin:0;padding:0;list-style:none}
 .aula-dicts__rows[aria-busy="true"]{opacity:.6}
