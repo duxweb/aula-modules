@@ -24,7 +24,7 @@ const SEARCH_STYLE = `
 .kb-search__toggle:hover{background:color-mix(in oklab,var(--muted) 45%,var(--card));color:var(--foreground)}
 .kb-search__chevron{width:12px;height:12px;flex:none;transition:transform 150ms}
 .kb-search__chevron[data-open="true"]{transform:rotate(180deg)}
-.kb-ws__mark{padding:0 2px;border-radius:var(--lumi-radius-sm);background:color-mix(in oklab,var(--lumi-ui-tone-warning) 26%,transparent);color:var(--foreground)}
+.kb-ws__mark{padding:0;background:transparent;color:var(--lumi-text-warning);font-weight:var(--lumi-font-weight-medium)}
 @media (max-width:900px){.lumi-list-page__layout:has(.kb-search__aside){grid-template-columns:minmax(0,1fr)}.lumi-list-page__aside:has(.kb-search__aside){position:static;max-height:none}}
 `
 

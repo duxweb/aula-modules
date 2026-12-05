@@ -57,7 +57,8 @@ export function resolveScope(t, scopeMap, scope) {
 // Safely parse Bleve HTML <mark>...</mark> highlights into React nodes (no dangerouslySetInnerHTML).
 export function renderHighlight(h, text) {
   if (!text) return null
-  const parts = String(text).split(/(<mark>[\s\S]*?<\/mark>)/g)
+  const normalized = String(text).replace(/<\/mark><mark>/g, '')
+  const parts = normalized.split(/(<mark>[\s\S]*?<\/mark>)/g)
   return parts.map((part, idx) => {
     if (part.startsWith('<mark>') && part.endsWith('</mark>')) {
       return h('mark', { key: idx, className: 'kb-ws__mark' }, part.slice(6, -7))
