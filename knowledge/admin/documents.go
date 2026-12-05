@@ -65,11 +65,22 @@ func registerDocuments(kit *aula.Kit) error {
 	return kit.Menus().Add(menu.Preset("knowledge.document.list").Icon("file-02").Parent("knowledge.content").Sort(20))
 }
 
+func writeServiceError(ctx *route.Context, err error) error {
+	if errors.Is(err, service.ErrBaseNotFound) || errors.Is(err, service.ErrDocumentNotFound) || errors.Is(err, service.ErrChunkNotFound) {
+		return ctx.Error(http.StatusNotFound, err)
+	}
+	var writeErr *service.WriteError
+	if errors.As(err, &writeErr) {
+		return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
+	}
+	return err
+}
+
 func (state *controller) listDocuments(ctx *route.Context) error {
 	base := ctx.Query[uint64]("knowledge_base_id")
 	status := strings.TrimSpace(ctx.Query[string]("status"))
 	sourceType := strings.TrimSpace(ctx.Query[string]("source_type"))
-	keyword := strings.ToLower(strings.TrimSpace(ctx.Query[string]("keyword")))
+	keyword := strings.TrimSpace(ctx.Query[string]("keyword"))
 
 	filtered := func() *oro.ModelQuery[model.Document] {
 		query := state.Kit.DB().Use[model.Document]()
@@ -82,6 +93,14 @@ func (state *controller) listDocuments(ctx *route.Context) error {
 		if sourceType != "" {
 			query = query.Where("SourceType", sourceType)
 		}
+		if keyword != "" {
+			like := "%" + keyword + "%"
+			query = query.Where(oro.Or(
+				oro.Field("Title").Like(like),
+				oro.Field("Filename").Like(like),
+				oro.Field("SourceURL").Like(like),
+			))
+		}
 		return query
 	}
 	page, size := max(ctx.Query[int]("page"), 1), ctx.Query[int]("pageSize")
@@ -90,28 +109,14 @@ func (state *controller) listDocuments(ctx *route.Context) error {
 	}
 	size = min(size, 100)
 
-	items, err := filtered().OrderByDesc("ID").Get(ctx.Context())
+	total, err := filtered().Count(ctx.Context())
 	if err != nil {
 		return err
 	}
-	if keyword != "" {
-		matched := make([]*model.Document, 0, len(items))
-		for _, item := range items {
-			if strings.Contains(strings.ToLower(item.Title), keyword) ||
-				strings.Contains(strings.ToLower(item.Filename), keyword) ||
-				strings.Contains(strings.ToLower(item.SourceURL), keyword) {
-				matched = append(matched, item)
-			}
-		}
-		items = matched
+	paged, err := filtered().OrderByDesc("ID").Limit(size).Offset((page - 1) * size).Get(ctx.Context())
+	if err != nil {
+		return err
 	}
-	total := int64(len(items))
-	start := (page - 1) * size
-	if start > len(items) {
-		start = len(items)
-	}
-	end := min(start+size, len(items))
-	paged := items[start:end]
 
 	bases, err := aula.NamesOf[model.KnowledgeBase](state.Kit, "Name")(ctx.Context())
 	if err != nil {
@@ -283,11 +288,7 @@ func (state *controller) importText(ctx *route.Context) error {
 		}
 		doc, err := state.IngestText(ctx.Context(), base, input.Title, input.Content, input.ExternalID, &input.ChunkOptions)
 		if err != nil {
-			var writeErr *service.WriteError
-			if errors.As(err, &writeErr) {
-				return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
-			}
-			return err
+			return writeServiceError(ctx, err)
 		}
 		ctx.Status(http.StatusCreated)
 		return ctx.JSON(map[string]any{"data": doc})
@@ -375,11 +376,7 @@ func (state *controller) importQA(ctx *route.Context) error {
 		}
 		doc, err := state.IngestQA(ctx.Context(), base, input.Title, pairs)
 		if err != nil {
-			var writeErr *service.WriteError
-			if errors.As(err, &writeErr) {
-				return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
-			}
-			return err
+			return writeServiceError(ctx, err)
 		}
 		ctx.Status(http.StatusCreated)
 		return ctx.JSON(map[string]any{"data": doc})
@@ -401,8 +398,12 @@ func (state *controller) downloadQATemplate(ctx *route.Context) error {
 
 func (state *controller) uploadQAFile(ctx *route.Context) error {
 	req := ctx.Request()
-	if err := req.ParseMultipartForm(20 << 20); err != nil {
+	req.Body = http.MaxBytesReader(ctx.Response(), req.Body, (20<<20)+(1<<20))
+	if err := req.ParseMultipartForm(4 << 20); err != nil {
 		return ctx.Error(http.StatusBadRequest, "invalid multipart form")
+	}
+	if req.MultipartForm != nil {
+		defer req.MultipartForm.RemoveAll()
 	}
 	baseID, err := strconv.ParseUint(strings.TrimSpace(req.FormValue("knowledge_base_id")), 10, 64)
 	if err != nil || baseID == 0 {
@@ -433,11 +434,7 @@ func (state *controller) uploadQAFile(ctx *route.Context) error {
 		}
 		doc, err := state.IngestQA(ctx.Context(), base, title, pairs)
 		if err != nil {
-			var writeErr *service.WriteError
-			if errors.As(err, &writeErr) {
-				return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
-			}
-			return err
+			return writeServiceError(ctx, err)
 		}
 		ctx.Status(http.StatusCreated)
 		return ctx.JSON(map[string]any{"data": doc})
@@ -480,14 +477,7 @@ func (state *controller) updateDocument(ctx *route.Context) error {
 	}
 	doc, err := state.UpdateDocument(ctx.Context(), id, input.Title, input.Enabled)
 	if err != nil {
-		if errors.Is(err, service.ErrDocumentNotFound) {
-			return ctx.Error(http.StatusNotFound, err)
-		}
-		var writeErr *service.WriteError
-		if errors.As(err, &writeErr) {
-			return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
-		}
-		return err
+		return writeServiceError(ctx, err)
 	}
 	return ctx.JSON(map[string]any{"data": doc})
 }
@@ -502,14 +492,7 @@ func (state *controller) rechunkDocument(ctx *route.Context) error {
 	}
 	doc, err := state.RechunkDocument(ctx.Context(), id, opts)
 	if err != nil {
-		if errors.Is(err, service.ErrDocumentNotFound) {
-			return ctx.Error(http.StatusNotFound, err)
-		}
-		var writeErr *service.WriteError
-		if errors.As(err, &writeErr) {
-			return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
-		}
-		return err
+		return writeServiceError(ctx, err)
 	}
 	return ctx.JSON(map[string]any{"data": doc})
 }
@@ -534,37 +517,36 @@ func (state *controller) deleteDocument(ctx *route.Context) error {
 
 func (state *controller) listChunks(ctx *route.Context) error {
 	docID := ctx.Param[uint64]("id")
-	keyword := strings.ToLower(strings.TrimSpace(ctx.Query[string]("keyword")))
+	keyword := strings.TrimSpace(ctx.Query[string]("keyword"))
 	page, size := max(ctx.Query[int]("page"), 1), ctx.Query[int]("pageSize")
 	if size <= 0 {
 		size = 30
 	}
 	size = min(size, 100)
 
-	all, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", docID).OrderBy("Seq").Get(ctx.Context())
+	filtered := func() *oro.ModelQuery[model.Chunk] {
+		query := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", docID)
+		if keyword != "" {
+			like := "%" + keyword + "%"
+			query = query.Where(oro.Or(
+				oro.Field("Content").Like(like),
+				oro.Field("Answer").Like(like),
+				oro.Field("HeadingPath").Like(like),
+			))
+		}
+		return query
+	}
+	total, err := filtered().Count(ctx.Context())
 	if err != nil {
 		return err
 	}
-	if keyword != "" {
-		filtered := make([]*model.Chunk, 0, len(all))
-		for _, ch := range all {
-			if strings.Contains(strings.ToLower(ch.Content), keyword) ||
-				strings.Contains(strings.ToLower(ch.Answer), keyword) ||
-				strings.Contains(strings.ToLower(ch.HeadingPath), keyword) {
-				filtered = append(filtered, ch)
-			}
-		}
-		all = filtered
+	items, err := filtered().OrderBy("Seq").Limit(size).Offset((page - 1) * size).Get(ctx.Context())
+	if err != nil {
+		return err
 	}
-	total := len(all)
-	start := (page - 1) * size
-	if start > total {
-		start = total
-	}
-	end := min(start+size, total)
 	return ctx.JSON(map[string]any{
-		"data": all[start:end],
-		"meta": map[string]int{"total": total},
+		"data": items,
+		"meta": map[string]int64{"total": total},
 	})
 }
 
@@ -593,14 +575,7 @@ func (state *controller) createChunk(ctx *route.Context) error {
 	}
 	ch, err := state.CreateChunk(ctx.Context(), docID, hp, content, answer)
 	if err != nil {
-		if errors.Is(err, service.ErrDocumentNotFound) {
-			return ctx.Error(http.StatusNotFound, err)
-		}
-		var writeErr *service.WriteError
-		if errors.As(err, &writeErr) {
-			return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
-		}
-		return err
+		return writeServiceError(ctx, err)
 	}
 	ctx.Status(http.StatusCreated)
 	return ctx.JSON(map[string]any{"data": ch})
@@ -614,14 +589,7 @@ func (state *controller) updateChunk(ctx *route.Context) error {
 	}
 	ch, err := state.UpdateChunk(ctx.Context(), id, input.HeadingPath, input.Content, input.Answer, input.Enabled)
 	if err != nil {
-		if errors.Is(err, service.ErrChunkNotFound) {
-			return ctx.Error(http.StatusNotFound, err)
-		}
-		var writeErr *service.WriteError
-		if errors.As(err, &writeErr) {
-			return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
-		}
-		return err
+		return writeServiceError(ctx, err)
 	}
 	return ctx.JSON(map[string]any{"data": ch})
 }

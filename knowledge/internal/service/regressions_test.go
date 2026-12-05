@@ -1,0 +1,136 @@
+package service
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/duxweb/aula"
+	"github.com/duxweb/aula-modules/knowledge/internal/model"
+	"github.com/duxweb/aula/setup"
+	"github.com/dslipak/pdf"
+)
+
+func TestParseQAFileZipEntryLimit(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for i := range 4097 {
+		w, err := zw.Create(fmt.Sprintf("f%d.txt", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte("x"))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseQAFile("qa.xlsx", buf.Bytes()); err == nil || !strings.Contains(err.Error(), "too many entries") {
+		t.Fatalf("expected too many entries error, got %v", err)
+	}
+}
+
+func TestReadDocumentAndGetTOCEnforceEnabled(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	db, err := aula.OpenDatabase(ctx, root, setup.DatabaseConfig{
+		Driver: "sqlite",
+		DSN:    filepath.Join(root, "enabled.sqlite"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close(ctx) })
+	if err := db.Register(&model.KnowledgeBase{}, &model.Document{}, &model.Chunk{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	app := aula.New().Database(db)
+	if err := app.Freeze(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Runa().Shutdown(ctx) })
+
+	svc := &Service{Kit: app.Kit()}
+	base, err := db.Use[model.KnowledgeBase]().Create(ctx, &model.KnowledgeBase{Name: "B1", Scope: "general", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := svc.IngestText(ctx, base, "Doc 1", "# Title\n\nBody text for testing.", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Disable document -> ReadDocument must fail.
+	if _, err := db.Use[model.Document]().Where("ID", doc.ID).Update(ctx, map[string]any{"Enabled": false}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReadDocument(ctx, ReadInput{DocumentID: doc.ID}); err == nil {
+		t.Fatal("expected ReadDocument to reject disabled document")
+	}
+
+	// Re-enable document, disable base -> both ReadDocument and GetTOC(DocumentID) must fail.
+	if _, err := db.Use[model.Document]().Where("ID", doc.ID).Update(ctx, map[string]any{"Enabled": true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Use[model.KnowledgeBase]().Where("ID", base.ID).Update(ctx, map[string]any{"Enabled": false}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReadDocument(ctx, ReadInput{DocumentID: doc.ID}); err == nil {
+		t.Fatal("expected ReadDocument to reject disabled base")
+	}
+	if _, err := svc.GetTOC(ctx, TOCInput{DocumentID: doc.ID}); err == nil {
+		t.Fatal("expected GetTOC(DocumentID) to reject disabled base")
+	}
+}
+
+func TestOpenBleveEngineDoesNotDeleteOnCorruptPath(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "corrupt.bleve")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(dir, "sentinel.txt")
+	if err := os.WriteFile(sentinel, []byte("keep-me"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenBleveEngine(dir); err == nil {
+		t.Fatal("expected OpenBleveEngine to return error on invalid index directory")
+	}
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Fatalf("OpenBleveEngine deleted existing directory on open error: %v", err)
+	}
+}
+
+func TestGroupPDFTextIntoRowsTransitiveSort(t *testing.T) {
+	texts := []pdf.Text{
+		{S: "A", X: 50, Y: 10.0, FontSize: 10},
+		{S: "B", X: 10, Y: 8.5, FontSize: 10},
+		{S: "C", X: 30, Y: 7.0, FontSize: 10},
+		{S: "D", X: 20, Y: 10.0, FontSize: 10},
+		{S: "E", X: 5, Y: 2.0, FontSize: 10},
+	}
+	rows := groupPDFTextIntoRows(texts)
+	if len(rows) < 2 {
+		t.Fatalf("expected at least 2 rows, got %d", len(rows))
+	}
+	// First row should be sorted left-to-right by X.
+	for i := 1; i < len(rows[0]); i++ {
+		if rows[0][i].X < rows[0][i-1].X {
+			t.Fatalf("row 0 not sorted by X: %+v", rows[0])
+		}
+	}
+}
+
+func TestSafeHTTPClientSingleton(t *testing.T) {
+	c1 := safeHTTPClient()
+	c2 := safeHTTPClient()
+	if c1 != c2 {
+		t.Fatal("expected safeHTTPClient to return singleton client")
+	}
+}

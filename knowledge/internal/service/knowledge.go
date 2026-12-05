@@ -201,6 +201,11 @@ func (state *Service) GetTOC(ctx context.Context, input TOCInput) ([]DocumentTOC
 	if err != nil {
 		return nil, err
 	}
+	if input.DocumentID > 0 && len(docs) > 0 {
+		if _, err := state.KnowledgeBase(ctx, docs[0].KnowledgeBaseID); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]DocumentTOC, 0, len(docs))
 	for _, d := range docs {
 		var nodes []TOCNode
@@ -251,6 +256,12 @@ func (state *Service) ReadDocument(ctx context.Context, input ReadInput) (*ReadO
 	}
 	if doc == nil {
 		return nil, errors.New("document not found")
+	}
+	if !doc.Enabled {
+		return nil, errors.New("document is disabled")
+	}
+	if _, err := state.KnowledgeBase(ctx, doc.KnowledgeBaseID); err != nil {
+		return nil, err
 	}
 	start, end := input.ChunkStart, input.ChunkEnd
 	if input.AroundSeq > 0 {

@@ -23,6 +23,40 @@ import (
 // MarketHTTPClient can be overridden in tests to target httptest servers.
 var MarketHTTPClient *http.Client
 
+var defaultSafeTransport = newSafeMarketTransport()
+
+func newSafeMarketTransport() *http.Transport {
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	return &http.Transport{
+		MaxIdleConns:        32,
+		MaxIdleConnsPerHost: 8,
+		IdleConnTimeout:     60 * time.Second,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+			if err != nil {
+				return nil, err
+			}
+			if len(ips) == 0 {
+				return nil, fmt.Errorf("no IP addresses resolved")
+			}
+			for _, ip := range ips {
+				ip = ip.Unmap()
+				if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+					return nil, fmt.Errorf("blocked non-public address %s", ip.String())
+				}
+				if ip.Is4() && netip.MustParsePrefix("100.64.0.0/10").Contains(ip) {
+					return nil, fmt.Errorf("blocked shared address %s", ip.String())
+				}
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+		},
+	}
+}
+
 func safeHTTPClient() *http.Client {
 	return SafeHTTPClient(20 * time.Second)
 }
@@ -35,34 +69,9 @@ func SafeHTTPClient(timeout time.Duration) *http.Client {
 	if timeout <= 0 {
 		timeout = 20 * time.Second
 	}
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	return &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				host, port, err := net.SplitHostPort(addr)
-				if err != nil {
-					return nil, err
-				}
-				ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-				if err != nil {
-					return nil, err
-				}
-				if len(ips) == 0 {
-					return nil, fmt.Errorf("no IP addresses resolved")
-				}
-				for _, ip := range ips {
-					ip = ip.Unmap()
-					if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-						return nil, fmt.Errorf("blocked non-public address %s", ip.String())
-					}
-					if ip.Is4() && netip.MustParsePrefix("100.64.0.0/10").Contains(ip) {
-						return nil, fmt.Errorf("blocked shared address %s", ip.String())
-					}
-				}
-				return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
-			},
-		},
+		Timeout:   timeout,
+		Transport: defaultSafeTransport,
 	}
 }
 

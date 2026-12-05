@@ -296,49 +296,85 @@ func (state *Service) finalizeIngest(ctx context.Context, base *model.KnowledgeB
 	return state.finalizePreview(ctx, base, record, preview)
 }
 
+const chunkInsertBatchSize = 300
+
 func (state *Service) finalizePreview(ctx context.Context, base *model.KnowledgeBase, record *model.Document, preview ChunkPreview) (*model.Document, error) {
+	return state.commitDocumentChunks(ctx, base, record, preview, nil, false)
+}
+
+func (state *Service) commitDocumentChunks(ctx context.Context, base *model.KnowledgeBase, record *model.Document, preview ChunkPreview, extraDocFields oro.Map, replaceExisting bool) (*model.Document, error) {
 	if len(preview.Chunks) == 0 {
+		if replaceExisting {
+			return nil, &WriteError{Cause: errors.New("no indexable content found")}
+		}
 		return nil, state.failDocument(ctx, record, errors.New("no indexable content found"))
 	}
 
 	tocJSON, _ := json.Marshal(preview.TOC)
-	createdChunks := make([]*model.Chunk, 0, len(preview.Chunks))
+	createdChunks := make([]*model.Chunk, len(preview.Chunks))
+	for i, draft := range preview.Chunks {
+		createdChunks[i] = &model.Chunk{
+			KnowledgeBaseID: base.ID,
+			DocumentID:      record.ID,
+			Seq:             draft.Seq,
+			HeadingPath:     draft.HeadingPath,
+			Content:         draft.Content,
+			Answer:          draft.Answer,
+			CharCount:       draft.CharCount,
+			Enabled:         true,
+		}
+	}
+
 	if err := state.Kit.DB().Transaction(ctx, func(tx *oro.DB) error {
-		for _, draft := range preview.Chunks {
-			ch, err := tx.Use[model.Chunk]().Create(ctx, &model.Chunk{
-				KnowledgeBaseID: base.ID,
-				DocumentID:      record.ID,
-				Seq:             draft.Seq,
-				HeadingPath:     draft.HeadingPath,
-				Content:         draft.Content,
-				Answer:          draft.Answer,
-				CharCount:       draft.CharCount,
-				Enabled:         true,
-			})
+		if replaceExisting {
+			if _, err := tx.Use[model.Chunk]().Where("DocumentID", record.ID).Delete(ctx); err != nil {
+				return err
+			}
+		}
+		for start := 0; start < len(createdChunks); start += chunkInsertBatchSize {
+			end := min(start+chunkInsertBatchSize, len(createdChunks))
+			if _, err := tx.Use[model.Chunk]().CreateMany(ctx, createdChunks[start:end]); err != nil {
+				return err
+			}
+		}
+		if state.Index != nil && base.Enabled && record.Enabled && len(createdChunks) > 0 && createdChunks[0].ID == 0 {
+			loaded, err := tx.Use[model.Chunk]().Where("DocumentID", record.ID).OrderBy("Seq").Get(ctx)
 			if err != nil {
 				return err
 			}
-			createdChunks = append(createdChunks, ch)
+			createdChunks = loaded
 		}
-		_, err := tx.Use[model.Document]().Where("ID", record.ID).Update(ctx, oro.Map{
+		updates := oro.Map{
 			"Status":     "ready",
 			"Error":      "",
 			"ChunkCount": preview.TotalChunks,
 			"CharCount":  preview.TotalChars,
 			"TOC":        oro.JSONRaw(tocJSON),
-		})
+		}
+		for k, v := range extraDocFields {
+			updates[k] = v
+		}
+		_, err := tx.Use[model.Document]().Where("ID", record.ID).Update(ctx, updates)
 		return err
 	}); err != nil {
+		if replaceExisting {
+			return nil, &WriteError{Cause: err}
+		}
 		return nil, state.failDocument(ctx, record, err)
 	}
 
-	if state.Index != nil && base.Enabled && record.Enabled {
-		title := record.Title
-		if title == "" {
-			title = record.Filename
+	if state.Index != nil {
+		if replaceExisting {
+			_ = state.Index.DeleteByField("doc_id", strconv.FormatUint(record.ID, 10))
 		}
-		if err := state.Index.IndexChunks(createdChunks, base.Scope, base.ScopeID, title, record.SourceType); err != nil {
-			return nil, state.failDocument(ctx, record, err)
+		if base.Enabled && record.Enabled {
+			title := record.Title
+			if title == "" {
+				title = record.Filename
+			}
+			if err := state.Index.IndexChunks(createdChunks, base.Scope, base.ScopeID, title, record.SourceType); err != nil {
+				return nil, state.failDocument(ctx, record, err)
+			}
 		}
 	}
 
@@ -492,41 +528,36 @@ func (state *Service) RechunkDocument(ctx context.Context, id uint64, override *
 		text = strings.Join(parts, "\n\n")
 	}
 
-	if state.Index != nil {
-		_ = state.Index.DeleteByField("doc_id", strconv.FormatUint(doc.ID, 10))
-	}
-	if _, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).Delete(ctx); err != nil {
-		return nil, err
+	var preview ChunkPreview
+	if tabularPreview != nil {
+		preview = *tabularPreview
+	} else {
+		preview = BuildChunks(text, pairs, effective)
 	}
 	cfgJSON, _ := json.Marshal(effective)
 	doc.ChunkConfig = oro.JSONRaw(cfgJSON)
-	_, _ = state.Kit.DB().Use[model.Document]().Where("ID", doc.ID).Update(ctx, oro.Map{
+	return state.commitDocumentChunks(ctx, base, doc, preview, oro.Map{
 		"Title":       doc.Title,
 		"ChunkConfig": doc.ChunkConfig,
-		"Status":      "processing",
-		"Error":       "",
-	})
-	if tabularPreview != nil {
-		return state.finalizePreview(ctx, base, doc, *tabularPreview)
-	}
-	return state.finalizeIngest(ctx, base, doc, text, pairs, effective)
+	}, true)
 }
 
-// RemoveDocument removes Bleve entries, private original, SQL chunks, and SQL document row.
+// RemoveDocument removes SQL chunks and document row first, then Bleve entries and private original.
 func (state *Service) RemoveDocument(ctx context.Context, document *model.Document) error {
-	if state.Index != nil {
-		if err := state.Index.DeleteByField("doc_id", strconv.FormatUint(document.ID, 10)); err != nil {
-			return err
-		}
-	}
-	state.deletePrivateFile(ctx, document.StoragePath)
-	return state.Kit.DB().Transaction(ctx, func(tx *oro.DB) error {
+	if err := state.Kit.DB().Transaction(ctx, func(tx *oro.DB) error {
 		if _, err := tx.Use[model.Chunk]().Where("DocumentID", document.ID).Delete(ctx); err != nil {
 			return err
 		}
 		_, err := tx.Use[model.Document]().Where("ID", document.ID).Delete(ctx)
 		return err
-	})
+	}); err != nil {
+		return err
+	}
+	if state.Index != nil {
+		_ = state.Index.DeleteByField("doc_id", strconv.FormatUint(document.ID, 10))
+	}
+	state.deletePrivateFile(ctx, document.StoragePath)
+	return nil
 }
 
 // CreateChunk appends a new manual chunk or QA pair to an existing document and indexes it.
@@ -646,16 +677,23 @@ func (state *Service) DeleteChunk(ctx context.Context, chunkID uint64) error {
 }
 
 func (state *Service) refreshDocumentStats(ctx context.Context, docID uint64) error {
-	chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", docID).Get(ctx)
+	count, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", docID).Count(ctx)
 	if err != nil {
 		return err
 	}
 	totalChars := 0
-	for _, ch := range chunks {
-		totalChars += ch.CharCount
+	if count > 0 {
+		sumDec, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", docID).Sum(ctx, "CharCount")
+		if err != nil {
+			return err
+		}
+		raw := strings.SplitN(string(sumDec), ".", 2)[0]
+		if v, parseErr := strconv.Atoi(raw); parseErr == nil {
+			totalChars = v
+		}
 	}
 	_, err = state.Kit.DB().Use[model.Document]().Where("ID", docID).Update(ctx, oro.Map{
-		"ChunkCount": len(chunks),
+		"ChunkCount": int(count),
 		"CharCount":  totalChars,
 	})
 	return err

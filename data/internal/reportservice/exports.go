@@ -1,6 +1,7 @@
 package reportservice
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/csv"
@@ -210,6 +211,8 @@ func (s *Service) renderExport(ctx context.Context, p *PreparedQuery, in ExportI
 		}
 	}()
 	writer := csv.NewWriter(f)
+	var jsonBuf *bufio.Writer
+	var jsonEnc *json.Encoder
 	var workbook *book.File
 	var sheet *book.StreamWriter
 	table := crud.ExportTable{}
@@ -242,7 +245,9 @@ func (s *Service) renderExport(ctx context.Context, p *PreparedQuery, in ExportI
 			return nil, 0, err
 		}
 	case "json":
-		if _, err = f.WriteString("["); err != nil {
+		jsonBuf = bufio.NewWriterSize(f, 64<<10)
+		jsonEnc = json.NewEncoder(jsonBuf)
+		if _, err = jsonBuf.WriteString("["); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -258,11 +263,11 @@ func (s *Service) renderExport(ctx context.Context, p *PreparedQuery, in ExportI
 			switch in.Format {
 			case "json":
 				if count > 0 {
-					if _, err = f.WriteString(","); err != nil {
+					if err = jsonBuf.WriteByte(','); err != nil {
 						return nil, 0, err
 					}
 				}
-				if err = json.NewEncoder(f).Encode(row); err != nil {
+				if err = jsonEnc.Encode(row); err != nil {
 					return nil, 0, err
 				}
 			case "csv":
@@ -303,7 +308,9 @@ func (s *Service) renderExport(ctx context.Context, p *PreparedQuery, in ExportI
 	}
 	switch in.Format {
 	case "json":
-		_, err = f.WriteString("]")
+		if _, err = jsonBuf.WriteString("]"); err == nil {
+			err = jsonBuf.Flush()
+		}
 	case "csv":
 		writer.Flush()
 		err = writer.Error()
@@ -529,15 +536,29 @@ func (s *Service) DeleteExport(ctx context.Context, id uint64) error {
 }
 
 func (s *Service) cleanupExports(ctx context.Context) error {
+	var cursor uint64
+	var errs []error
+	now := time.Now()
 	for {
-		rows, err := s.Kit.DB().Use[model.ReportExport]().Where(oro.Field("ExpiresAt").Lte(time.Now())).Limit(100).Get(ctx)
-		if err != nil || len(rows) == 0 {
-			return err
+		rows, err := s.Kit.DB().Use[model.ReportExport]().
+			Where(oro.Field("ExpiresAt").Lte(now)).
+			Where(oro.Field("ID").Gt(cursor)).
+			OrderBy("ID").
+			Limit(100).
+			Get(ctx)
+		if err != nil {
+			errs = append(errs, err)
+			break
+		}
+		if len(rows) == 0 {
+			break
 		}
 		for _, row := range rows {
+			cursor = row.ID
 			if err = s.removeExport(ctx, row); err != nil {
-				return err
+				errs = append(errs, err)
 			}
 		}
 	}
+	return errors.Join(errs...)
 }

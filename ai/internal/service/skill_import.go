@@ -47,14 +47,16 @@ var blockedScriptExts = map[string]bool{
 // skillHTTPClient can be overridden in tests to point at local httptest servers.
 var skillHTTPClient *http.Client
 
-func publicSkillHTTPClient() *http.Client {
-	if skillHTTPClient != nil {
-		return skillHTTPClient
-	}
+var defaultSkillHTTPClient = newPublicSkillHTTPClient()
+
+func newPublicSkillHTTPClient() *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	return &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
+			MaxIdleConns:        32,
+			MaxIdleConnsPerHost: 8,
+			IdleConnTimeout:     60 * time.Second,
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				host, port, err := net.SplitHostPort(addr)
 				if err != nil {
@@ -80,6 +82,13 @@ func publicSkillHTTPClient() *http.Client {
 			},
 		},
 	}
+}
+
+func publicSkillHTTPClient() *http.Client {
+	if skillHTTPClient != nil {
+		return skillHTTPClient
+	}
+	return defaultSkillHTTPClient
 }
 
 func sanitizeSkillFilePath(raw string) (string, error) {
@@ -129,6 +138,9 @@ func ParseSkillArchive(r io.Reader, subpath string) (ParsedSkill, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return ParsedSkill{}, fmt.Errorf("invalid zip archive: %w", err)
+	}
+	if len(zr.File) > 4096 {
+		return ParsedSkill{}, errors.New("skill archive contains too many entries")
 	}
 
 	// Collect non-directory entries and strip a single shared top-level directory (e.g. GitHub zipball root).
@@ -190,7 +202,11 @@ func ParseSkillArchive(r io.Reader, subpath string) (ParsedSkill, error) {
 			skippedScripts = append(skippedScripts, clean)
 			continue
 		}
-		if !strings.EqualFold(clean, "SKILL.md") && !isAllowedSkillTextFile(clean) {
+		isSkillMD := strings.EqualFold(clean, "SKILL.md")
+		if !isSkillMD && !isAllowedSkillTextFile(clean) {
+			continue
+		}
+		if !isSkillMD && (len(files) >= MaxSkillFiles || totalBytes >= MaxSkillTotalBytes) {
 			continue
 		}
 		rc, err := item.file.Open()
@@ -205,7 +221,7 @@ func ParseSkillArchive(r io.Reader, subpath string) (ParsedSkill, error) {
 		if len(content) > MaxSkillFileBytes || !utf8.Valid(content) {
 			continue
 		}
-		if strings.EqualFold(clean, "SKILL.md") {
+		if isSkillMD {
 			skillMD = string(content)
 			continue
 		}

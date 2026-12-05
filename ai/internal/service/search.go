@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -113,9 +114,42 @@ func (state *Service) toSearchEngineView(row *model.SearchEngine, metas map[stri
 	return view
 }
 
+func sameURLOrigin(a, b string) bool {
+	ua, errA := url.Parse(strings.TrimSpace(a))
+	ub, errB := url.Parse(strings.TrimSpace(b))
+	if errA != nil || errB != nil {
+		return false
+	}
+	if !strings.EqualFold(ua.Scheme, ub.Scheme) {
+		return false
+	}
+	if !strings.EqualFold(ua.Hostname(), ub.Hostname()) {
+		return false
+	}
+	defaultPort := func(scheme string) string {
+		switch strings.ToLower(scheme) {
+		case "http":
+			return "80"
+		case "https":
+			return "443"
+		default:
+			return ""
+		}
+	}
+	pa := ua.Port()
+	if pa == "" {
+		pa = defaultPort(ua.Scheme)
+	}
+	pb := ub.Port()
+	if pb == "" {
+		pb = defaultPort(ub.Scheme)
+	}
+	return pa == pb
+}
+
 // ListSearchEngines returns all configured search engines ordered by default, priority, and ID.
 func (state *Service) ListSearchEngines(ctx context.Context) ([]SearchEngineView, error) {
-	rows, err := state.Kit.DB().Use[model.SearchEngine]().Get(ctx)
+	rows, err := state.Kit.DB().Use[model.SearchEngine]().SelectHidden("APIKeyCiphertext").Get(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +164,7 @@ func (state *Service) ListSearchEngines(ctx context.Context) ([]SearchEngineView
 
 // GetSearchEngine loads one search engine by ID.
 func (state *Service) GetSearchEngine(ctx context.Context, id uint64) (*SearchEngineView, error) {
-	row, err := state.Kit.DB().Use[model.SearchEngine]().Where("ID", id).First(ctx)
+	row, err := state.Kit.DB().Use[model.SearchEngine]().SelectHidden("APIKeyCiphertext").Where("ID", id).First(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +300,7 @@ func (state *Service) CreateSearchEngine(ctx context.Context, payload SearchEngi
 
 // UpdateSearchEngine updates an existing search engine configuration.
 func (state *Service) UpdateSearchEngine(ctx context.Context, id uint64, payload SearchEnginePayload) (*SearchEngineView, error) {
-	existing, err := state.Kit.DB().Use[model.SearchEngine]().Where("ID", id).First(ctx)
+	existing, err := state.Kit.DB().Use[model.SearchEngine]().SelectHidden("APIKeyCiphertext").Where("ID", id).First(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +378,7 @@ func (state *Service) runSearchEngine(ctx context.Context, row *model.SearchEngi
 
 // TestSearchEngine executes a live search query against a saved search engine.
 func (state *Service) TestSearchEngine(ctx context.Context, id uint64, query string) (*SearchTestResult, error) {
-	row, err := state.Kit.DB().Use[model.SearchEngine]().Where("ID", id).First(ctx)
+	row, err := state.Kit.DB().Use[model.SearchEngine]().SelectHidden("APIKeyCiphertext").Where("ID", id).First(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -374,11 +408,18 @@ func (state *Service) TestSearchEngine(ctx context.Context, id uint64, query str
 func (state *Service) TestSearchEngineDraft(ctx context.Context, id uint64, payload SearchEnginePayload, query string) (*SearchTestResult, error) {
 	var existing *model.SearchEngine
 	if id != 0 {
-		found, err := state.Kit.DB().Use[model.SearchEngine]().Where("ID", id).First(ctx)
+		found, err := state.Kit.DB().Use[model.SearchEngine]().SelectHidden("APIKeyCiphertext").Where("ID", id).First(ctx)
 		if err != nil {
 			return nil, err
 		}
 		existing = found
+	}
+	if existing != nil && strings.TrimSpace(payload.APIKey) == "" && strings.TrimSpace(existing.APIKeyCiphertext) != "" {
+		nextURL := strings.TrimSpace(payload.BaseURL)
+		prevURL := strings.TrimSpace(existing.BaseURL)
+		if nextURL != prevURL && !sameURLOrigin(prevURL, nextURL) {
+			return nil, inputError(http.StatusBadRequest, "API key must be re-entered when changing base URL origin")
+		}
 	}
 	item, err := state.validateSearchEnginePayload(payload, existing)
 	if err != nil {
@@ -409,7 +450,7 @@ func (state *Service) WebSearch(ctx context.Context, input WebSearchInput) (*ais
 	if query == "" {
 		return nil, errors.New("web.search: query is required")
 	}
-	rows, err := state.Kit.DB().Use[model.SearchEngine]().Where("Enabled", true).Get(ctx)
+	rows, err := state.Kit.DB().Use[model.SearchEngine]().SelectHidden("APIKeyCiphertext").Where("Enabled", true).Get(ctx)
 	if err != nil {
 		return nil, err
 	}

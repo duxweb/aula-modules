@@ -131,15 +131,6 @@ func parseCSVRows(data []byte) ([][]string, error) {
 	return reader.ReadAll()
 }
 
-type xlsxSharedStrings struct {
-	Items []struct {
-		Text string `xml:"t"`
-		Runs []struct {
-			Text string `xml:"t"`
-		} `xml:"r"`
-	} `xml:"si"`
-}
-
 type xlsxWorksheet struct {
 	Rows []struct {
 		Cells []struct {
@@ -161,32 +152,23 @@ func parseXLSXRows(data []byte) ([][]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid xlsx archive: %w", err)
 	}
+	if len(zr.File) > 4096 {
+		return nil, errors.New("xlsx archive contains too many entries")
+	}
+	budget := &tabularBudget{remaining: maxTabularExpandedBytes}
 	var shared []string
 	var sheetFile *zip.File
 	for _, f := range zr.File {
 		switch {
 		case f.Name == "xl/sharedStrings.xml":
-			rc, err := f.Open()
+			rc, err := budget.open(f)
 			if err != nil {
 				return nil, err
 			}
-			var sst xlsxSharedStrings
-			decErr := xml.NewDecoder(rc).Decode(&sst)
+			shared, err = streamSharedStrings(rc)
 			_ = rc.Close()
-			if decErr != nil {
-				return nil, decErr
-			}
-			shared = make([]string, 0, len(sst.Items))
-			for _, item := range sst.Items {
-				if item.Text != "" || len(item.Runs) == 0 {
-					shared = append(shared, item.Text)
-					continue
-				}
-				var sb strings.Builder
-				for _, r := range item.Runs {
-					sb.WriteString(r.Text)
-				}
-				shared = append(shared, sb.String())
+			if err != nil {
+				return nil, err
 			}
 		case f.Name == "xl/worksheets/sheet1.xml" || (sheetFile == nil && strings.HasPrefix(f.Name, "xl/worksheets/sheet") && strings.HasSuffix(f.Name, ".xml")):
 			sheetFile = f
@@ -195,7 +177,7 @@ func parseXLSXRows(data []byte) ([][]string, error) {
 	if sheetFile == nil {
 		return nil, errors.New("xlsx workbook contains no worksheet")
 	}
-	rc, err := sheetFile.Open()
+	rc, err := budget.open(sheetFile)
 	if err != nil {
 		return nil, err
 	}

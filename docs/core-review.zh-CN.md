@@ -1,0 +1,44 @@
+# Aula 官方模块性能与安全复核
+
+2026 年 12 月 5 日，以 `816cdd4` 为基线。复核覆盖 `knowledge`、`ai`、`data`、`system`、`extensions`、`install` 六个官方模块，全部对外导出 API 保持向后兼容。按仓库内非测试 Go 源文件计数：基线 38,307 行，当前 38,483 行，净增 176 行（新增安全校验、原子 SQL 事务与复用连接池逻辑，同时删减了重复的 XLSX 共享字符串解析与管理端错误映射代码）。
+
+## 本机性能
+
+Apple M4 Pro，Go 1.27.4，单个 Go 逻辑处理器（`-cpu=1`），`-benchtime=250ms -count=5`，表中耗时与内存分配均为五次运行的中位数。SQLite 运行在本地临时文件，Bleve 使用内存索引，HTTP 分页基准关闭访问日志输出。
+
+| 场景 | 基线耗时 | 改动后耗时 | 加速 | 内存分配变化 |
+| --- | ---: | ---: | ---: | ---: |
+| `BenchmarkGseTokenize`（中文与英文混合段落分词） | 12.58 µs | 11.49 µs | 1.09× | 12,744 → 12,744 B/op |
+| `BenchmarkBleveIndexChunks_2000`（2,000 分片建索引） | 488.52 ms | 248.59 ms | 1.97× | 578.19 → 316.16 MB/op |
+| `BenchmarkFinalizePreview_2000Chunks`（2,000 分片入库） | 63.84 ms | 24.12 ms | 2.65× | 21.73 → 2.27 MB/op |
+| `BenchmarkListChunksPage`（2,000 分片取第 2 页 30 条） | 3,684.61 µs | 582.18 µs | 6.33× | 1,080,306 → 46,621 B/op |
+| `BenchmarkUsageStats`（3,000 条 360 天记录查近 7 天） | 5,724.11 µs | 675.73 µs | 8.47× | 1,798,543 → 131,479 B/op |
+
+在 `/Volumes/Web/aula-starter` 工作区执行以下基准命令复现上述数据：
+
+```sh
+go test -run '^$' -bench 'Benchmark(FinalizePreview_2000Chunks|BleveIndexChunks_2000|GseTokenize)$' -benchmem -benchtime=250ms -count=5 -cpu=1 github.com/duxweb/aula-modules/knowledge/internal/service
+go test -run '^$' -bench 'BenchmarkListChunksPage$' -benchmem -benchtime=250ms -count=5 -cpu=1 github.com/duxweb/aula-modules/knowledge/admin
+go test -run '^$' -bench 'BenchmarkUsageStats$' -benchmem -benchtime=250ms -count=5 -cpu=1 github.com/duxweb/aula-modules/ai/internal/service
+```
+
+上述结果反映单机本地 SQLite 与内存索引开销。真实生产环境中还包含远端 MySQL/PostgreSQL 往返、磁盘持久化 Bleve I/O 与外部模型推理延迟，仍需在线上或预发环境独立采样。
+
+## 优化与架构调整
+
+- **批量 SQL 与 Bleve 索引**。`knowledge` 分片入库改为按 300 条一批调用 Oro `CreateMany`；文档统计更新改为 SQL `COUNT` / `SUM` 聚合，不再全量拉取分片。Bleve 映射关闭动态字段与 `_all` 字段索引，`title` 关闭存储与词向量，分词器循环外提前计算小写原文，批量写入阈值提升至 2,000。
+- **查询下推与列裁剪**。`knowledge/admin` 的文档列表与分片列表将关键字匹配、`LIMIT`、`OFFSET` 与总数统计全部下推至 SQL。`ai` 用量统计按请求时间窗口及对比期查询并裁剪列，不再每次拉取 364 天明细。`system` 仪表盘消除最近活动中的管理员 N+1 查询，队列总览仅查询状态、入队时间与耗时列，跳过 16 KiB `Payload` 与 4 KiB `Error` 大字段。
+- **导出与索引写入**。`data` 报表 JSON 导出改为 64 KiB `bufio.Writer` 与复用 `json.Encoder`；CMS 投影索引 `EntryIndex` 改为 `CreateMany` 批量写入，仅在唯一约束冲突时回退逐行写入以精确定位冲突字段。
+- **代码去重**。`knowledge` 问答 XLSX 解析复用 `tabular.go` 的 `tabularBudget` 与流式共享字符串解析；`knowledge/admin` 重复的 `WriteError` / 404 错误映射收敛到 `writeServiceError`。
+
+## 安全、数据一致性与并发修复
+
+- **压缩包与上传防护**。`knowledge` 问答 XLSX 解析补齐 `len(zr.File) <= 4096` 与 64 MiB 解压预算；`uploadQAFile` 增加 `http.MaxBytesReader` 与 `defer req.MultipartForm.RemoveAll()`。`ai` 技能归档导入增加 4,096 条目上限，并在解压前检查 `MaxSkillFiles` 与总字节预算。
+- **密钥隔离与防外泄**。`SearchEngine.APIKeyCiphertext` 在 Schema 中标记 `.Hidden()`，所有解密与回填路径显式调用 `SelectHidden("APIKeyCiphertext")`；`TestSearchEngineDraft` 在目标 `BaseURL` 变更 origin 时禁止复用旧密钥，必须重新输入。MCP 客户端在跨 origin 重定向时清除自定义请求头与鉴权头。
+- **流式错误与配额并发**。`ai/api` 的 `collectAgentText` 区分 `io.EOF` 与中途流错误，不再把流中断误报为 `finish_reason: "stop"`。`RecordAPIKeyUsage` 改用原子 SQL 增量更新 `used_tokens`，消除并发丢更新；`model.Usage` 记录 `APIKeyID`，确保携带 `X-Aula-User-Id` 或 OpenAI `user` 字段时 `DailyTokenLimit` 仍按 API Key 生效。
+- **权限与原子性**。`knowledge` 的 `ReadDocument` 与 `GetTOC(DocumentID)` 校验文档与知识库启用状态；`RechunkDocument` 在单事务内原子替换分片并在提交后更新 Bleve，避免空结果或失败清空已有内容；`RemoveDocument` 先提交 SQL 删除再清理索引和私有文件；`OpenBleveEngine` 仅在索引路径不存在时创建，不再因打开错误执行 `os.RemoveAll`。
+- **排序、连接复用与运维健壮性**。修复 `pdf_md.go` 非传递比较器；`knowledge/fetcher`、`ai/skill_import`、`ai/mcp_client` 与 `extensions/market` 改为复用单例 `http.Transport`/`http.Client`，消除连接池与 FD 泄漏。`data` 过期导出清理在单条存储删除失败时继续推进游标而非永久中断；`system` 队列 `truncateString` 改为 UTF-8 rune 安全截断，且 `RetryQueueJob` 拒绝重新入队已被截断的载荷。
+
+## 验证范围
+
+在 `/Volumes/Web/aula-starter` 工作区完整通过 `go test -race -count=1 github.com/duxweb/aula-modules/...` 与 `go vet github.com/duxweb/aula-modules/...`，所有新增回归测试均通过。实测覆盖本地 SQLite 与内存队列，未在本次覆盖多节点 MySQL/PostgreSQL 主从延迟及真实外部模型网络抖动场景。

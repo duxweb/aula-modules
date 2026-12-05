@@ -114,14 +114,26 @@ func (state *Service) mcpCall(ctx context.Context, server *model.MCPServer, head
 		req.Header.Set(k, v)
 	}
 
-	var client *http.Client
+	var client http.Client
 	if state.AllowPrivateMCP {
-		client = &http.Client{Timeout: timeout}
+		client = http.Client{Timeout: timeout, Transport: http.DefaultTransport}
 	} else {
-		base := publicSkillHTTPClient()
-		cloned := *base
-		cloned.Timeout = timeout
-		client = &cloned
+		client = *publicSkillHTTPClient()
+		client.Timeout = timeout
+	}
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return errors.New("too many redirects")
+		}
+		if len(via) > 0 && !sameURLOrigin(via[0].URL.String(), next.URL.String()) {
+			for k := range headers {
+				next.Header.Del(k)
+			}
+			next.Header.Del("Authorization")
+			next.Header.Del("Cookie")
+			next.Header.Del("Mcp-Session-Id")
+		}
+		return nil
 	}
 	resp, err := client.Do(req)
 	if err != nil {

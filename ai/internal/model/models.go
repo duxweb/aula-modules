@@ -263,6 +263,7 @@ func (APIKey) Define(schema *oro.SchemaBuilder) {
 type Usage struct {
 	oro.Model
 	OwnerID          string        `json:"owner_id"`
+	APIKeyID         uint64        `json:"api_key_id,omitempty"`
 	SessionID        string        `json:"session_id"`
 	AssistantID      uint64        `json:"assistant_id"`
 	ProviderID       uint64        `json:"provider_id"`
@@ -283,6 +284,7 @@ type Usage struct {
 func (Usage) Define(schema *oro.SchemaBuilder) {
 	schema.Table("ai_usage")
 	schema.Field("OwnerID").String().Size(64).Index()
+	schema.Field("APIKeyID").UnsignedBigInt().Default(0).Index()
 	schema.Field("SessionID").String().Size(128).Index()
 	schema.Field("AssistantID").UnsignedBigInt().Default(0).Index()
 	schema.Field("ProviderID").UnsignedBigInt().Default(0).Index()
@@ -408,7 +410,7 @@ func (SearchEngine) Define(schema *oro.SchemaBuilder) {
 	schema.Field("Name").String().Size(120)
 	schema.Field("Driver").String().Size(64).Index()
 	schema.Field("BaseURL").String().Size(512)
-	schema.Field("APIKeyCiphertext").Text().Nullable()
+	schema.Field("APIKeyCiphertext").Text().Nullable().Hidden()
 	schema.Field("Priority").Int().Default(100)
 	schema.Field("MaxResults").Int().Default(5)
 	schema.Field("TimeoutSec").Int().Default(15)

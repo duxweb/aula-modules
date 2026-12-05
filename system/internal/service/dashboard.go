@@ -9,6 +9,7 @@ import (
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/system/internal/model"
+	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/core"
 )
 
@@ -41,7 +42,7 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, canReadLog
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	since := today.AddDate(0, 0, -(dashboardDays - 1))
-	logs, err := db.Use[model.Log]().Where("CreatedAt", ">=", since).Get(ctx)
+	logs, err := db.Use[model.Log]().Select("Kind", "Success", "CreatedAt").Where("CreatedAt", ">=", since).Get(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -74,21 +75,32 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, canReadLog
 
 	var activity []core.Map
 	if canReadLogs {
-		recent, err := db.Use[model.Log]().OrderByDesc("ID").Limit(dashboardActivity).Get(ctx)
+		recent, err := db.Use[model.Log]().Select("ID", "AdminID", "Kind", "Success", "Action", "IP", "CreatedAt").OrderByDesc("ID").Limit(dashboardActivity).Get(ctx)
 		if err != nil {
 			return nil, err
 		}
 		names := map[uint64]string{}
+		seenIDs := map[uint64]struct{}{}
+		adminIDs := make([]any, 0, len(recent))
 		for _, entry := range recent {
-			if _, seen := names[entry.AdminID]; seen || entry.AdminID == 0 {
+			if entry.AdminID == 0 {
 				continue
 			}
-			admin, err := db.Use[model.Administrator]().Where("ID", entry.AdminID).First(ctx)
+			if _, seen := seenIDs[entry.AdminID]; seen {
+				continue
+			}
+			seenIDs[entry.AdminID] = struct{}{}
+			adminIDs = append(adminIDs, entry.AdminID)
+		}
+		if len(adminIDs) > 0 {
+			adminRows, err := db.Use[model.Administrator]().Select("ID", "Name", "Username").Where(oro.Field("ID").In(adminIDs...)).Get(ctx)
 			if err != nil {
 				return nil, err
 			}
-			if admin != nil {
-				names[entry.AdminID] = firstNonEmpty(admin.Name, admin.Username)
+			for _, admin := range adminRows {
+				if admin != nil {
+					names[admin.ID] = firstNonEmpty(admin.Name, admin.Username)
+				}
 			}
 		}
 		activity = make([]core.Map, 0, len(recent))

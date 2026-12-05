@@ -136,13 +136,13 @@ func (state *Service) resolveAPIKeyAuth(ctx context.Context, req *http.Request, 
 		if state.rpm != nil {
 			today = state.rpm.dailyUsed(key.ID, now)
 		}
-		rows, err := state.Kit.DB().Use[model.Usage]().Where("OwnerID", ownerKey).Where(oro.Field("CreatedAt").Gte(dayStart)).Get(ctx)
+		sumDec, err := state.Kit.DB().Use[model.Usage]().
+			Where(oro.Or(oro.Field("APIKeyID").Eq(key.ID), oro.Field("OwnerID").Eq(ownerKey))).
+			Where(oro.Field("CreatedAt").Gte(dayStart)).
+			Sum(ctx, "TotalTokens")
 		if err == nil {
-			var dbToday int64
-			for _, r := range rows {
-				dbToday += r.TotalTokens
-			}
-			if dbToday > today {
+			raw := strings.SplitN(string(sumDec), ".", 2)[0]
+			if dbToday, parseErr := strconv.ParseInt(raw, 10, 64); parseErr == nil && dbToday > today {
 				today = dbToday
 			}
 		}
@@ -201,15 +201,9 @@ func (state *Service) RecordAPIKeyUsage(ctx context.Context, key *model.APIKey, 
 		state.rpm.addDailyLocked(key.ID, tokens, now)
 		state.rpm.mu.Unlock()
 	}
-	current, err := state.Kit.DB().Use[model.APIKey]().UsePrimary().Where("ID", key.ID).First(ctx)
-	base := key.UsedTokens
-	if err == nil && current != nil {
-		base = current.UsedTokens
-	}
-	_, _ = state.Kit.DB().Use[model.APIKey]().Where("ID", key.ID).Update(ctx, oro.Map{
-		"UsedTokens": base + tokens,
-		"LastUsedAt": &now,
-	})
+	db := state.Kit.DB()
+	table := db.TableName("ai_api_keys")
+	_, _ = db.Raw("UPDATE "+table+" SET used_tokens = used_tokens + ?, last_used_at = ? WHERE id = ?", tokens, now, key.ID).Exec(ctx)
 }
 
 func apiKeyOwnerID(id uint64) string {

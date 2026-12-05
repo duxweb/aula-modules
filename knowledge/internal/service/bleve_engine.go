@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -53,7 +54,8 @@ func (t *gseTokenizer) Tokenize(input []byte) analysis.TokenStream {
 	pos := 1
 	for _, s := range segments {
 		raw := s.Token().Text()
-		term := strings.TrimSpace(strings.ToLower(raw))
+		lowerRaw := strings.ToLower(raw)
+		term := strings.TrimSpace(lowerRaw)
 		if term == "" || isPunctOrSpace(term) {
 			continue
 		}
@@ -78,7 +80,7 @@ func (t *gseTokenizer) Tokenize(input []byte) analysis.TokenStream {
 				if subTerm == "" || subTerm == term || isPunctOrSpace(subTerm) {
 					continue
 				}
-				if idx := strings.Index(strings.ToLower(raw), subTerm); idx >= 0 {
+				if idx := strings.Index(lowerRaw, subTerm); idx >= 0 {
 					subStart := start + idx
 					subEnd := subStart + len(subTerm)
 					if subEnd <= end {
@@ -147,22 +149,32 @@ type chunkIndexDoc struct {
 func buildBleveMapping() mapping.IndexMapping {
 	idxMapping := bleve.NewIndexMapping()
 	idxMapping.DefaultAnalyzer = gseAnalyzerName
+	idxMapping.IndexDynamic = false
 
 	kw := bleve.NewKeywordFieldMapping()
 	kw.Store = false
+	kw.IncludeInAll = false
+
+	titleField := bleve.NewTextFieldMapping()
+	titleField.Analyzer = gseAnalyzerName
+	titleField.Store = false
+	titleField.IncludeTermVectors = false
+	titleField.IncludeInAll = false
 
 	textField := bleve.NewTextFieldMapping()
 	textField.Analyzer = gseAnalyzerName
 	textField.Store = true
 	textField.IncludeTermVectors = true
+	textField.IncludeInAll = false
 
 	docMapping := bleve.NewDocumentMapping()
+	docMapping.Dynamic = false
 	docMapping.AddFieldMappingsAt("base_id", kw)
 	docMapping.AddFieldMappingsAt("scope", kw)
 	docMapping.AddFieldMappingsAt("scope_id", kw)
 	docMapping.AddFieldMappingsAt("doc_id", kw)
 	docMapping.AddFieldMappingsAt("source_type", kw)
-	docMapping.AddFieldMappingsAt("title", textField)
+	docMapping.AddFieldMappingsAt("title", titleField)
 	docMapping.AddFieldMappingsAt("heading_path", textField)
 	docMapping.AddFieldMappingsAt("content", textField)
 	docMapping.AddFieldMappingsAt("answer", textField)
@@ -188,18 +200,13 @@ func OpenBleveEngine(indexPath string) (*BleveEngine, error) {
 		idx, err = bleve.NewMemOnly(m)
 	} else {
 		idx, err = bleve.Open(indexPath)
-		if err == bleve.ErrorIndexPathDoesNotExist {
+		if errors.Is(err, bleve.ErrorIndexPathDoesNotExist) {
 			if mkErr := os.MkdirAll(filepath.Dir(indexPath), 0o755); mkErr != nil {
 				return nil, mkErr
 			}
 			idx, err = bleve.New(indexPath, m)
 		} else if err != nil {
-			// Recreate if index format changed or directory was corrupted; SQL sync will repopulate.
-			_ = os.RemoveAll(indexPath)
-			if mkErr := os.MkdirAll(filepath.Dir(indexPath), 0o755); mkErr != nil {
-				return nil, mkErr
-			}
-			idx, err = bleve.New(indexPath, m)
+			return nil, err
 		}
 	}
 	if err != nil {
@@ -240,7 +247,7 @@ func (e *BleveEngine) IndexChunks(chunks []*model.Chunk, scope, scopeID, docTitl
 	if scope == "" {
 		scope = "general"
 	}
-	const bleveBatchSize = 250
+	const bleveBatchSize = 2000
 	batch := e.index.NewBatch()
 	for _, ch := range chunks {
 		if ch == nil || ch.ID == 0 {

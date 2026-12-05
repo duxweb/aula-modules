@@ -62,6 +62,8 @@ func (s *Service) project(ctx context.Context, tx *oro.DB, c *model.Collection, 
 	return s.addProjections(ctx, tx, c, row, false)
 }
 func (s *Service) addProjections(ctx context.Context, tx *oro.DB, c *model.Collection, row *model.Entry, rebuilding bool) error {
+	var batch []*model.EntryIndex
+	var batchUnique []bool
 	for _, f := range c.Fields {
 		v := row.Data[f.Key]
 		if (!f.Indexed && !f.Unique) || emptyValue(v) {
@@ -109,13 +111,35 @@ func (s *Service) addProjections(ctx context.Context, tx *oro.DB, c *model.Colle
 				digest := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s\x00%v", c.ID, f.Key, value))))
 				idx.UniqueValue = &digest
 			}
-			if _, e = tx.Use[model.EntryIndex]().Create(ctx, idx); e != nil {
-				if f.Unique && uniqueConflict(e) {
-					return invalid(f.Key, "Value already exists")
-				}
-				return e
-			}
+			batch = append(batch, idx)
+			batchUnique = append(batchUnique, f.Unique)
 		}
+	}
+	if len(batch) == 0 {
+		return nil
+	}
+	if len(batch) == 1 {
+		if _, e := tx.Use[model.EntryIndex]().Create(ctx, batch[0]); e != nil {
+			if batchUnique[0] && uniqueConflict(e) {
+				return invalid(batch[0].FieldKey, "Value already exists")
+			}
+			return e
+		}
+		return nil
+	}
+	if _, e := tx.Use[model.EntryIndex]().CreateMany(ctx, batch); e != nil {
+		if uniqueConflict(e) {
+			for i, idx := range batch {
+				if _, rowErr := tx.Use[model.EntryIndex]().Create(ctx, idx); rowErr != nil {
+					if batchUnique[i] && uniqueConflict(rowErr) {
+						return invalid(idx.FieldKey, "Value already exists")
+					}
+					return rowErr
+				}
+			}
+			return nil
+		}
+		return e
 	}
 	return nil
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/system/internal/model"
@@ -324,7 +325,7 @@ func (s *OpsService) InstallQueueObserver() {
 				Status:     status,
 				Attempt:    job.Attempt,
 				MaxAttempt: job.MaxAttempt,
-				Payload:    truncateString(string(job.Payload), 16384),
+				Payload:    storeQueuePayload(job.Payload),
 				QueuedAt:   job.CreatedAt,
 				RunAt:      job.RunAt,
 			}
@@ -390,7 +391,7 @@ func (s *OpsService) upsertQueueJobStart(message *queue.JobMessage, workerName s
 		Status:     "running",
 		Attempt:    message.Attempt,
 		MaxAttempt: message.MaxAttempt,
-		Payload:    truncateString(string(message.Payload), 16384),
+		Payload:    storeQueuePayload(message.Payload),
 		QueuedAt:   message.CreatedAt,
 		RunAt:      message.RunAt,
 		StartedAt:  &started,
@@ -1073,7 +1074,7 @@ func (s *OpsService) QueueOverview(ctx context.Context) (*QueueOverview, error) 
 		now := time.Now()
 		since := now.Add(-24 * time.Hour)
 		hourAgo := now.Add(-time.Hour)
-		recent, qErr := s.kit.DB().Use[model.QueueJobRecord]().Where(oro.Field("QueuedAt").Gte(since)).Get(ctx)
+		recent, qErr := s.kit.DB().Use[model.QueueJobRecord]().Select("Status", "QueuedAt", "DurationMs").Where(oro.Field("QueuedAt").Gte(since)).Get(ctx)
 		if qErr == nil {
 			var durSum int64
 			durations := make([]int64, 0, len(recent))
@@ -1190,6 +1191,9 @@ func (s *OpsService) RetryQueueJob(ctx context.Context, id uint64) (string, erro
 	row, err := s.GetQueueJob(ctx, id)
 	if err != nil {
 		return "", err
+	}
+	if strings.HasSuffix(row.Payload, truncatedPayloadMarker) || len(row.Payload) >= maxStoredQueuePayloadBytes {
+		return "", errors.New("queue job payload was truncated and cannot be safely retried")
 	}
 	return s.kit.Queues().PushMessage(ctx, row.Queue, row.JobName, []byte(row.Payload), queue.PushOptions{
 		Retry: row.MaxAttempt,
@@ -1447,9 +1451,25 @@ func intParam(params map[string]any, key string, fallback int) int {
 	return fallback
 }
 
-func truncateString(s string, max int) string {
-	if len(s) <= max {
+const (
+	maxStoredQueuePayloadBytes = 16384
+	truncatedPayloadMarker     = "\n...[truncated]"
+)
+
+func storeQueuePayload(raw []byte) string {
+	if len(raw) <= maxStoredQueuePayloadBytes {
+		return string(raw)
+	}
+	return truncateString(string(raw), maxStoredQueuePayloadBytes-len(truncatedPayloadMarker)) + truncatedPayloadMarker
+}
+
+func truncateString(s string, maxBytes int) string {
+	if maxBytes <= 0 || len(s) <= maxBytes {
 		return s
 	}
-	return s[:max]
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }

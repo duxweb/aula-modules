@@ -58,10 +58,15 @@ func isBlockedAddr(addr netip.Addr) bool {
 		addr.IsUnspecified()
 }
 
-func safeHTTPClient() *http.Client {
+var defaultSafeHTTPClient = newSafeHTTPClient()
+
+func newSafeHTTPClient() *http.Client {
 	dialer := &net.Dialer{Timeout: 8 * time.Second}
 	transport := &http.Transport{
-		Proxy: nil,
+		Proxy:               nil,
+		MaxIdleConns:        32,
+		MaxIdleConnsPerHost: 8,
+		IdleConnTimeout:     60 * time.Second,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(address)
 			if err != nil {
@@ -95,6 +100,10 @@ func safeHTTPClient() *http.Client {
 			return nil
 		},
 	}
+}
+
+func safeHTTPClient() *http.Client {
+	return defaultSafeHTTPClient
 }
 
 func fetchStaticHTML(ctx context.Context, parsed *url.URL) (string, []byte, error) {

@@ -18,6 +18,24 @@ func (state *Service) RecordUsage(ctx context.Context, usage model.Usage, caller
 	if usage.TotalTokens == 0 {
 		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 	}
+	if usage.APIKeyID == 0 && caller.Extra != nil {
+		switch v := caller.Extra["api_key_id"].(type) {
+		case uint64:
+			usage.APIKeyID = v
+		case int64:
+			if v > 0 {
+				usage.APIKeyID = uint64(v)
+			}
+		case int:
+			if v > 0 {
+				usage.APIKeyID = uint64(v)
+			}
+		case float64:
+			if v > 0 {
+				usage.APIKeyID = uint64(v)
+			}
+		}
+	}
 	if usage.Source == "" {
 		usage.Source = "admin_chat"
 	}
@@ -177,15 +195,13 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 	}
 
 	prevStart := filter.Start.Add(-span)
-	// Fetch up to 52 weeks (364 days) for the responsive calendar heatmap in a single query.
 	rawCalStart := now.AddDate(0, 0, -363)
 	calendarStart := time.Date(rawCalStart.Year(), rawCalStart.Month(), rawCalStart.Day(), 0, 0, 0, 0, time.UTC)
-	queryStart := prevStart
-	if calendarStart.Before(queryStart) {
-		queryStart = calendarStart
-	}
 
-	query := state.Kit.DB().Use[model.Usage]().Where(oro.Field("CreatedAt").Gte(queryStart))
+	query := state.Kit.DB().Use[model.Usage]().
+		Select("OwnerID", "AssistantID", "ProviderID", "ModelName", "Source", "Status", "PromptTokens", "CachedTokens", "CompletionTokens", "TotalTokens", "TTFTMs", "Duration", "Error", "CreatedAt").
+		Where(oro.Field("CreatedAt").Gte(prevStart)).
+		Where(oro.Field("CreatedAt").Lte(filter.End))
 	if filter.ProviderID != 0 {
 		query = query.Where("ProviderID", filter.ProviderID)
 	}
@@ -204,13 +220,13 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 	}
 
 	providerNames := map[uint64]string{}
-	if providers, err := state.Kit.DB().Use[model.Provider]().Get(ctx); err == nil {
+	if providers, err := state.Kit.DB().Use[model.Provider]().Select("ID", "Name").Get(ctx); err == nil {
 		for _, p := range providers {
 			providerNames[p.ID] = p.Name
 		}
 	}
 	assistantNames := map[uint64]string{}
-	if assistants, err := state.Kit.DB().Use[model.Assistant]().Get(ctx); err == nil {
+	if assistants, err := state.Kit.DB().Use[model.Assistant]().Select("ID", "Name").Get(ctx); err == nil {
 		for _, a := range assistants {
 			assistantNames[a.ID] = a.Name
 		}

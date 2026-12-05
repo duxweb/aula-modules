@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -373,7 +374,10 @@ func collectAgentText(ctx context.Context, events *adk.AsyncIterator[*adk.AgentE
 			for {
 				chunk, err := mv.MessageStream.Recv()
 				if err != nil {
-					break
+					if errors.Is(err, io.EOF) {
+						break
+					}
+					return full.String(), promptTokens, completionTokens, err
 				}
 				chunks = append(chunks, chunk)
 				if chunk.Role == schema.Assistant && chunk.Content != "" {

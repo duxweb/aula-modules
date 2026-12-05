@@ -186,11 +186,7 @@ func (state *controller) createBase(ctx *route.Context) error {
 	input.apply(b)
 	created, err := state.CreateBase(ctx.Context(), b)
 	if err != nil {
-		var writeErr *service.WriteError
-		if errors.As(err, &writeErr) {
-			return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
-		}
-		return err
+		return writeServiceError(ctx, err)
 	}
 	ctx.Status(http.StatusCreated)
 	return ctx.JSON(map[string]any{"data": baseView{KnowledgeBase: *created}})
@@ -207,14 +203,7 @@ func (state *controller) updateBase(ctx *route.Context) error {
 			input.apply(b)
 		})
 		if err != nil {
-			if errors.Is(err, service.ErrBaseNotFound) {
-				return ctx.Error(http.StatusNotFound, err)
-			}
-			var writeErr *service.WriteError
-			if errors.As(err, &writeErr) {
-				return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
-			}
-			return err
+			return writeServiceError(ctx, err)
 		}
 		summaries, _ := state.ListBaseSummaries(ctx.Context(), contract.BasesListInput{IDs: []uint64{updated.ID}})
 		var st contract.BaseSummary

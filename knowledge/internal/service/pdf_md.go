@@ -168,9 +168,10 @@ func groupPDFTextIntoRows(texts []pdf.Text) [][]pdf.Text {
 	}
 	sorted := make([]pdf.Text, len(texts))
 	copy(sorted, texts)
-	// PDF Y increases bottom-to-top; sort top-to-bottom (Y desc), then left-to-right (X asc).
+	// PDF Y increases bottom-to-top; sort strictly by Y desc, then X asc.
+	// Row-level Y tolerance is applied during grouping immediately below.
 	sort.SliceStable(sorted, func(i, j int) bool {
-		if math.Abs(sorted[i].Y-sorted[j].Y) > 2.0 {
+		if sorted[i].Y != sorted[j].Y {
 			return sorted[i].Y > sorted[j].Y
 		}
 		return sorted[i].X < sorted[j].X
