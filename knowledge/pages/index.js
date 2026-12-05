@@ -4,43 +4,20 @@
 import { createWorkspace } from './workspace.js'
 import {
   DEFAULT_SCOPES,
+  SHELF_LIST_STYLE,
   SWATCHES,
   createChunkGranularityControl,
+  createShelfList,
   detectChunkPreset,
   formatCompact,
   resolveScope,
 } from './shared.js'
-
-const STYLE = `
-.kb-shelf{border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card);overflow:hidden}
-.kb-shelf__row{display:flex;align-items:center;gap:var(--lumi-space-4);padding:var(--lumi-space-3) var(--lumi-space-4);transition:background-color .15s}
-.kb-shelf__row+.kb-shelf__row{border-top:1px solid var(--border)}
-.kb-shelf__row:hover{background:color-mix(in oklab,var(--muted) 42%,var(--card))}
-.kb-shelf__spine{width:3px;height:2.25rem;flex:none;border-radius:999px}
-.kb-shelf__tile{display:inline-flex;align-items:center;justify-content:center;width:2.25rem;height:2.25rem;flex:none;border-radius:var(--lumi-radius-control)}
-.kb-shelf__main{display:flex;align-items:center;gap:var(--lumi-space-3);flex:1 1 auto;min-width:0;cursor:pointer}
-.kb-shelf__metrics{display:flex;align-items:center;gap:var(--lumi-space-3);flex:none;font-size:var(--lumi-fs-caption);color:var(--muted-foreground);font-variant-numeric:tabular-nums;white-space:nowrap}
-.kb-shelf__metric{display:inline-flex;align-items:baseline;gap:4px}
-.kb-shelf__metric strong{font-weight:var(--lumi-font-weight-normal);color:var(--foreground);font-size:var(--lumi-fs-body)}
-.kb-shelf__actions{display:flex;align-items:center;gap:var(--lumi-space-1);flex:none}
-@media (max-width:768px){
-  .kb-shelf__row{flex-wrap:wrap;row-gap:var(--lumi-space-2)}
-  .kb-shelf__metrics{order:3;width:100%;padding-inline-start:calc(3px + var(--lumi-space-4) + 2.25rem + var(--lumi-space-3))}
-}
-`
 
 function tileStyle(color) {
   if (color && /^#[0-9a-f]{6}$/i.test(color)) {
     return { backgroundColor: `color-mix(in oklab, ${color} 15%, transparent)`, color }
   }
   return { backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }
-}
-
-function spineStyle(color) {
-  if (color && /^#[0-9a-f]{6}$/i.test(color)) {
-    return { backgroundColor: color }
-  }
-  return { backgroundColor: 'var(--border)' }
 }
 
 function strategySummary(t, base) {
@@ -71,6 +48,7 @@ export default function (runtime) {
   const useAccess = runtime.lumi.useAccess ?? (() => () => true)
   const Workspace = createWorkspace(runtime)
   const ChunkGranularityControl = createChunkGranularityControl(runtime)
+  const ShelfList = createShelfList(runtime)
 
   function BaseDrawer({ initial, scopes, editable, onClose, onSaved }) {
     const lumi = runtime.lumi.useLumi()
@@ -336,73 +314,68 @@ export default function (runtime) {
       : visibleBases.length === 0
         ? h(admin.LumiEmptyState, {
             kind: 'empty',
-            surface: 'dashed',
+            surface: 'plain',
             title: t('knowledge.emptyBases', 'No knowledge bases yet'),
             reason: t('knowledge.emptyBasesHint', 'Create a knowledge base to import documents for full-text search and AI agents'),
           })
-        : h('div', { className: 'kb-shelf', role: 'list' },
-            visibleBases.map(base => {
+        : h(ShelfList, {
+            items: visibleBases,
+            getKey: base => base.id,
+            getAccent: base => base.color,
+            onItemClick: base => selectBase(base.id),
+            renderIcon: base => h('span', { className: 'kb-shelf__tile', style: tileStyle(base.color) },
+              h(ui.LumiIcon, { name: base.icon || 'book-open-01', size: 18 })),
+            renderTitle: base => {
               const sc = resolveScope(t, scopeMap, base.scope)
-              return h('div', {
-                key: base.id,
-                role: 'listitem',
-                className: 'kb-shelf__row',
-              },
-              h('span', { className: 'kb-shelf__spine', style: spineStyle(base.color), 'aria-hidden': true }),
-              h('div', {
-                className: 'kb-shelf__main',
-                onClick: () => selectBase(base.id),
-              },
-              h('span', { className: 'kb-shelf__tile', style: tileStyle(base.color) },
-                h(ui.LumiIcon, { name: base.icon || 'book-open-01', size: 18 })),
-              h('div', { className: 'min-w-0 flex-1' },
-                h('div', { className: 'flex items-center gap-2 min-w-0' },
-                  h('span', { className: 'text-sm text-foreground truncate' }, base.name),
-                  h(ui.LumiBadge, { label: sc.label, tone: sc.tone, appearance: 'soft' }),
-                  base.scope_id ? h('span', { className: 'text-caption text-muted-foreground truncate' }, `#${base.scope_id}`) : null),
-                h('p', { className: 'mt-1 mb-0 text-caption text-muted-foreground truncate' },
-                  base.description || strategySummary(t, base)))),
-              h('div', {
-                className: 'kb-shelf__metrics cursor-pointer',
-                onClick: () => selectBase(base.id),
-              },
-              h('span', { className: 'kb-shelf__metric' },
+              return h('div', { className: 'flex items-center gap-2 min-w-0' },
+                h('span', { className: 'text-sm text-foreground truncate' }, base.name),
+                h(ui.LumiBadge, { label: sc.label, tone: sc.tone, appearance: 'soft' }),
+                base.scope_id ? h('span', { className: 'text-caption text-muted-foreground truncate' }, `#${base.scope_id}`) : null)
+            },
+            renderSubtitle: base => h('p', { className: 'mt-1 mb-0 text-caption text-muted-foreground truncate' },
+              base.description || strategySummary(t, base)),
+            renderMetrics: base => [
+              h('span', { key: 'docs', className: 'kb-shelf__metric' },
                 h('strong', null, formatCompact(base.doc_count)),
                 t('knowledge.statDocs', 'Docs')),
-              h('span', { 'aria-hidden': true }, '·'),
-              h('span', { className: 'kb-shelf__metric' },
+              h('span', { key: 'sep1', 'aria-hidden': true }, '·'),
+              h('span', { key: 'chunks', className: 'kb-shelf__metric' },
                 h('strong', null, formatCompact(base.chunk_count)),
                 t('knowledge.statChunks', 'Chunks')),
-              h('span', { 'aria-hidden': true }, '·'),
-              h('span', { className: 'kb-shelf__metric' },
+              h('span', { key: 'sep2', 'aria-hidden': true }, '·'),
+              h('span', { key: 'chars', className: 'kb-shelf__metric' },
                 h('strong', null, formatCompact(base.char_count)),
-                t('knowledge.statChars', 'Chars'))),
-              h('div', { className: 'kb-shelf__actions', onClick: e => e.stopPropagation() },
-                h(ui.LumiSwitch, { value: Boolean(base.enabled), disabled: !allow.edit, onChange: next => void toggleEnabled(base, next) }),
-                allow.edit
-                  ? h(ui.LumiButton, {
-                      icon: 'edit',
-                      label: t('knowledge.edit', 'Edit'),
-                      appearance: 'ghost',
-                      size: 'sm',
-                      shape: 'square',
-                      onClick: () => setDrawer({ mode: 'edit', item: base }),
-                    })
-                  : null,
-                allow.delete
-                  ? h(ui.LumiButton, {
-                      icon: 'delete-02',
-                      label: t('knowledge.delete', 'Delete'),
-                      appearance: 'ghost',
-                      size: 'sm',
-                      shape: 'square',
-                      onClick: () => setRemoving(base),
-                    })
-                  : null))
-            }))
+                t('knowledge.statChars', 'Chars')),
+            ],
+            renderActions: base => [
+              h(ui.LumiSwitch, { key: 'sw', value: Boolean(base.enabled), disabled: !allow.edit, onChange: next => void toggleEnabled(base, next) }),
+              allow.edit
+                ? h(ui.LumiButton, {
+                    key: 'edit',
+                    icon: 'edit',
+                    label: t('knowledge.edit', 'Edit'),
+                    appearance: 'ghost',
+                    size: 'sm',
+                    shape: 'square',
+                    onClick: () => setDrawer({ mode: 'edit', item: base }),
+                  })
+                : null,
+              allow.delete
+                ? h(ui.LumiButton, {
+                    key: 'del',
+                    icon: 'delete-02',
+                    label: t('knowledge.delete', 'Delete'),
+                    appearance: 'ghost',
+                    size: 'sm',
+                    shape: 'square',
+                    onClick: () => setRemoving(base),
+                  })
+                : null,
+            ],
+          })
 
     return h(Fragment, null,
-      h('style', { href: 'knowledge-bases', precedence: 'default' }, STYLE),
+      h('style', { href: 'knowledge-bases', precedence: 'default' }, SHELF_LIST_STYLE),
       h(admin.LumiListPage, {
         title: t('knowledge.bases', 'Knowledge bases'),
         description: t('knowledge.pageDesc', 'Manage documents, web pages, and Q&A pairs with Bleve full-text search and TOC indexing without embedding models'),

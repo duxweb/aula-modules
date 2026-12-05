@@ -147,3 +147,76 @@ export function createChunkGranularityControl(runtime) {
         : null)
   }
 }
+
+export const SHELF_LIST_STYLE = `
+.kb-shelf{margin:calc(var(--lumi-space-4) * -1)}
+.kb-shelf__row{display:flex;align-items:center;gap:var(--lumi-space-4);padding:var(--lumi-space-3) var(--lumi-space-4);transition:background-color .15s}
+.kb-shelf__row+.kb-shelf__row{border-top:1px solid var(--border)}
+.kb-shelf__row:hover{background:color-mix(in oklab,var(--muted) 42%,var(--card))}
+.kb-shelf__spine{width:3px;height:2.25rem;flex:none;border-radius:999px}
+.kb-shelf__tile{display:inline-flex;align-items:center;justify-content:center;width:2.25rem;height:2.25rem;flex:none;border-radius:var(--lumi-radius-control)}
+.kb-shelf__main{display:flex;align-items:center;gap:var(--lumi-space-3);flex:1 1 auto;min-width:0}
+.kb-shelf__main[data-clickable="true"]{cursor:pointer}
+.kb-shelf__metrics{display:flex;align-items:center;gap:var(--lumi-space-3);flex:none;font-size:var(--lumi-fs-caption);color:var(--muted-foreground);font-variant-numeric:tabular-nums;white-space:nowrap}
+.kb-shelf__metrics[data-clickable="true"]{cursor:pointer}
+.kb-shelf__metric{display:inline-flex;align-items:baseline;gap:4px}
+.kb-shelf__metric strong{font-weight:var(--lumi-font-weight-normal);color:var(--foreground);font-size:var(--lumi-fs-body)}
+.kb-shelf__actions{display:flex;align-items:center;gap:var(--lumi-space-1);flex:none}
+@media (max-width:768px){
+  .kb-shelf__row{flex-wrap:wrap;row-gap:var(--lumi-space-2)}
+  .kb-shelf__metrics{order:3;width:100%;padding-inline-start:calc(3px + var(--lumi-space-4) + 2.25rem + var(--lumi-space-3))}
+}
+`
+
+function shelfSpineStyle(color) {
+  if (color && /^#[0-9a-f]{6}$/i.test(color)) {
+    return { backgroundColor: color }
+  }
+  return { backgroundColor: 'var(--border)' }
+}
+
+// Reusable flush Book-Spine Shelf List meant to sit directly inside
+// LumiListPage's `results` surface without nested card borders.
+export function createShelfList(runtime) {
+  const { createElement: h } = runtime.React
+
+  return function ShelfList({
+    items,
+    getKey = item => item.id,
+    getAccent,
+    onItemClick,
+    renderIcon,
+    renderTitle,
+    renderSubtitle,
+    renderMetrics,
+    renderActions,
+  }) {
+    const clickable = typeof onItemClick === 'function'
+    return h('div', { className: 'kb-shelf', role: 'list' },
+      (items || []).map(item => h('div', {
+        key: getKey(item),
+        role: 'listitem',
+        className: 'kb-shelf__row',
+      },
+      h('span', { className: 'kb-shelf__spine', style: shelfSpineStyle(getAccent ? getAccent(item) : item.color), 'aria-hidden': true }),
+      h('div', {
+        className: 'kb-shelf__main',
+        'data-clickable': clickable ? 'true' : undefined,
+        onClick: clickable ? () => onItemClick(item) : undefined,
+      },
+      renderIcon ? renderIcon(item) : null,
+      h('div', { className: 'min-w-0 flex-1' },
+        renderTitle ? renderTitle(item) : null,
+        renderSubtitle ? renderSubtitle(item) : null)),
+      renderMetrics
+        ? h('div', {
+            className: 'kb-shelf__metrics',
+            'data-clickable': clickable ? 'true' : undefined,
+            onClick: clickable ? () => onItemClick(item) : undefined,
+          }, renderMetrics(item))
+        : null,
+      renderActions
+        ? h('div', { className: 'kb-shelf__actions', onClick: e => e.stopPropagation() }, renderActions(item))
+        : null)))
+  }
+}
