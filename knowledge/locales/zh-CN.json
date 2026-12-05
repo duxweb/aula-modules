@@ -172,5 +172,6 @@
   "knowledge.expandAll": "展开全部",
   "knowledge.collapse": "收起",
   "knowledge.resetFilters": "重置筛选",
-  "knowledge.reuseQuery": "填入查询"
+  "knowledge.reuseQuery": "填入查询",
+  "knowledge.searchParams": "检索参数"
 }

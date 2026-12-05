@@ -172,5 +172,6 @@
   "knowledge.expandAll": "Expand",
   "knowledge.collapse": "Collapse",
   "knowledge.resetFilters": "Reset filters",
-  "knowledge.reuseQuery": "Use query"
+  "knowledge.reuseQuery": "Use query",
+  "knowledge.searchParams": "Parameters"
 }

@@ -2,6 +2,8 @@
 // search chunks, add/edit/toggle/delete individual chunks with instant Bleve sync.
 const CHUNKS_STYLE = `
 .kb-chunk__clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.kb-expand-btn{display:inline-flex;align-items:center;align-self:flex-start;padding:0;border:0;background:transparent;font-size:var(--lumi-fs-caption);font-weight:var(--lumi-font-weight-medium);color:var(--muted-foreground);cursor:pointer;transition:color 150ms}
+.kb-expand-btn:hover{color:var(--foreground)}
 `
 
 function isCollapsible(text) {
@@ -217,13 +219,11 @@ export function createChunksDrawer(runtime) {
                     className: 'm-0 text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text' + (collapsible && !expanded ? ' kb-chunk__clamp' : ''),
                   }, ch.content),
                   collapsible
-                    ? h(ui.LumiButton, {
-                        appearance: 'ghost',
-                        size: 'sm',
-                        className: 'self-start -ml-2',
-                        label: expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'),
+                    ? h('button', {
+                        type: 'button',
+                        className: 'kb-expand-btn',
                         onClick: () => setExpandedIds(cur => ({ ...cur, [ch.id]: !cur[ch.id] })),
-                      })
+                      }, expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'))
                     : null,
                   ch.answer
                     ? h('div', { className: 'rounded-control bg-card px-3 py-2 text-sm text-foreground whitespace-pre-wrap break-words select-text' }, ch.answer)

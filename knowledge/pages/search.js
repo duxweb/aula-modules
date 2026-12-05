@@ -4,11 +4,9 @@
 import { DEFAULT_SCOPES, renderHighlight, resolveScope } from './shared.js'
 
 const SEARCH_STYLE = `
-.kb-search__bar{position:relative;display:flex;align-items:center;flex:1 1 auto;min-width:0}
-.kb-search__bar > [data-slot="icon"],.kb-search__bar > svg{position:absolute;inset-inline-start:0.75rem;z-index:1;pointer-events:none;color:var(--muted-foreground)}
-.kb-search__bar input{padding-inline-start:2.25rem}
-.kb-search__filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:0.75rem 1rem;align-items:end}
 .kb-search__clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.kb-expand-btn{display:inline-flex;align-items:center;align-self:flex-start;padding:0;border:0;background:transparent;font-size:var(--lumi-fs-caption);font-weight:var(--lumi-font-weight-medium);color:var(--muted-foreground);cursor:pointer;transition:color 150ms}
+.kb-expand-btn:hover{color:var(--foreground)}
 .kb-search__hit-active{background:color-mix(in oklab,var(--brand) 10%,var(--lumi-surface-subtle));box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--brand) 38%,transparent)}
 .kb-ws__mark{padding:0 2px;border-radius:var(--lumi-radius-sm);background:color-mix(in oklab,var(--lumi-ui-tone-warning) 26%,transparent);color:var(--foreground)}
 `
@@ -41,6 +39,7 @@ export default function (runtime) {
     const [topK, setTopK] = useState(8)
     const [minScore, setMinScore] = useState(0)
     const [titleBoost, setTitleBoost] = useState(true)
+    const [paramsOpen, setParamsOpen] = useState(false)
 
     const [searching, setSearching] = useState(false)
     const [result, setResult] = useState(null)
@@ -102,10 +101,8 @@ export default function (runtime) {
       return m
     }, [scopes])
 
-    const hasCustomFilters = Boolean(
-      baseId || scopeFilter || docId || tagsInput.trim()
-      || Number(topK) !== 8 || Number(minScore) !== 0 || !titleBoost,
-    )
+    const hasCustomParams = Number(topK) !== 8 || Number(minScore) !== 0 || !titleBoost
+    const hasCustomFilters = Boolean(baseId || scopeFilter || docId || tagsInput.trim() || hasCustomParams)
 
     function resetFilters() {
       setBaseId('')
@@ -203,11 +200,10 @@ export default function (runtime) {
       }),
       h('div', { className: 'flex flex-col gap-3' },
         h('form', { className: 'flex items-center gap-2', onSubmit: runSearch },
-          h('div', { className: 'kb-search__bar' },
+          h('div', { className: 'lumi-list-page__search', style: { flex: '1 1 auto', minWidth: 0 } },
             h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
             h(ui.LumiInput, {
               value: query,
-              size: 'lg',
               clearable: true,
               placeholder: t('knowledge.searchQueryPlaceholder', 'Enter keywords or a question to search'),
               ariaLabel: t('knowledge.searchQueryPlaceholder', 'Enter keywords or a question to search'),
@@ -217,65 +213,74 @@ export default function (runtime) {
             type: 'submit',
             icon: 'search-01',
             appearance: 'solid',
-            size: 'lg',
             loading: searching,
             disabled: !query.trim(),
             label: t('knowledge.searchSubmit', 'Search'),
           })),
-        h('div', { className: 'rounded-panel bg-subtle px-4 py-3 flex flex-col gap-3' },
-          h('div', { className: 'kb-search__filters' },
-            h('div', { className: 'flex flex-col gap-1.5 min-w-0' },
-              h('span', { className: 'text-caption text-muted-foreground' }, t('knowledge.targetBase', 'Target knowledge base')),
-              h(ui.LumiSelect, {
-                value: baseId || null,
-                clearable: true,
-                placeholder: t('knowledge.allEnabledBases', 'All enabled knowledge bases'),
-                options: enabledBases.map(b => ({ value: String(b.id), label: b.name })),
-                onChange: next => {
-                  setBaseId(next || '')
-                  if (next) setScopeFilter('')
-                },
-              })),
-            !baseId && scopes.length > 1
-              ? h('div', { className: 'flex flex-col gap-1.5 min-w-0' },
-                  h('span', { className: 'text-caption text-muted-foreground' }, t('knowledge.scope', 'Scope')),
-                  h(ui.LumiSelect, {
-                    value: scopeFilter || null,
-                    clearable: true,
-                    placeholder: t('knowledge.scopeAll', 'All scopes'),
-                    options: scopes.map(s => ({
-                      value: s.key,
-                      label: resolveScope(t, scopeMap, s.key).label,
-                    })),
-                    onChange: next => setScopeFilter(next || ''),
-                  }))
+        h('div', { className: 'flex items-center gap-2 flex-wrap' },
+          h('div', { className: 'w-48' },
+            h(ui.LumiSelect, {
+              value: baseId || null,
+              clearable: true,
+              placeholder: t('knowledge.allEnabledBases', 'All enabled knowledge bases'),
+              options: enabledBases.map(b => ({ value: String(b.id), label: b.name })),
+              onChange: next => {
+                setBaseId(next || '')
+                if (next) setScopeFilter('')
+              },
+            })),
+          !baseId && scopes.length > 1
+            ? h('div', { className: 'w-40' },
+                h(ui.LumiSelect, {
+                  value: scopeFilter || null,
+                  clearable: true,
+                  placeholder: t('knowledge.scopeAll', 'All scopes'),
+                  options: scopes.map(s => ({
+                    value: s.key,
+                    label: resolveScope(t, scopeMap, s.key).label,
+                  })),
+                  onChange: next => setScopeFilter(next || ''),
+                }))
+            : null,
+          baseId
+            ? h('div', { className: 'w-52' },
+                h(ui.LumiSelect, {
+                  value: docId || null,
+                  clearable: true,
+                  placeholder: t('knowledge.hitAllDocs', 'All documents'),
+                  options: docs.map(d => ({ value: String(d.id), label: d.title || d.filename || ('#' + d.id) })),
+                  onChange: next => setDocId(next || ''),
+                }))
+            : null,
+          h('div', { className: 'w-48' },
+            h(ui.LumiInput, {
+              value: tagsInput,
+              clearable: true,
+              placeholder: t('knowledge.tagsFilterPlaceholder', 'Filter by tags separated by commas'),
+              ariaLabel: t('knowledge.tags', 'Tags'),
+              onChange: setTagsInput,
+            })),
+          h('div', { className: 'ml-auto flex items-center gap-2' },
+            hasCustomFilters
+              ? h(ui.LumiButton, {
+                  appearance: 'ghost',
+                  size: 'sm',
+                  label: t('knowledge.resetFilters', 'Reset filters'),
+                  onClick: resetFilters,
+                })
               : null,
-            baseId
-              ? h('div', { className: 'flex flex-col gap-1.5 min-w-0' },
-                  h('span', { className: 'text-caption text-muted-foreground' }, t('knowledge.hitDocFilter', 'Filter document')),
-                  h(ui.LumiSelect, {
-                    value: docId || null,
-                    clearable: true,
-                    placeholder: t('knowledge.hitAllDocs', 'All documents'),
-                    options: docs.map(d => ({ value: String(d.id), label: d.title || d.filename || ('#' + d.id) })),
-                    onChange: next => setDocId(next || ''),
-                  }))
-              : null,
-            h('div', { className: 'flex flex-col gap-1.5 min-w-0' },
-              h('span', { className: 'text-caption text-muted-foreground' }, t('knowledge.tags', 'Tags')),
-              h(ui.LumiInput, {
-                value: tagsInput,
-                clearable: true,
-                placeholder: t('knowledge.tagsFilterPlaceholder', 'Filter by tags separated by commas'),
-                ariaLabel: t('knowledge.tags', 'Tags'),
-                onChange: setTagsInput,
-              }))),
-          h('div', { className: 'flex items-center justify-between gap-4 flex-wrap pt-2 border-t border-border/50' },
-            h('div', { className: 'flex items-center gap-4 flex-wrap' },
+            h(ui.LumiButton, {
+              icon: 'sliders',
+              appearance: paramsOpen || hasCustomParams ? 'soft' : 'outline',
+              label: t('knowledge.searchParams', 'Parameters'),
+              onClick: () => setParamsOpen(cur => !cur),
+            }))),
+        paramsOpen
+          ? h('div', { className: 'rounded-panel bg-subtle px-4 py-2.5 flex items-center gap-6 flex-wrap' },
               h('div', { className: 'flex items-center gap-2' },
                 h('span', { className: 'text-caption text-muted-foreground whitespace-nowrap' }, t('knowledge.hitTopK', 'Top K')),
                 h(ui.LumiNumberInput, {
-                  className: 'w-24',
+                  className: 'w-20',
                   size: 'sm',
                   min: 1,
                   max: 20,
@@ -286,7 +291,7 @@ export default function (runtime) {
               h('div', { className: 'flex items-center gap-2' },
                 h('span', { className: 'text-caption text-muted-foreground whitespace-nowrap' }, t('knowledge.hitMinScore', 'Min score')),
                 h(ui.LumiNumberInput, {
-                  className: 'w-24',
+                  className: 'w-20',
                   size: 'sm',
                   min: 0,
                   max: 100,
@@ -295,34 +300,27 @@ export default function (runtime) {
                   ariaLabel: t('knowledge.hitMinScore', 'Min score'),
                   onChange: v => setMinScore(v ?? 0),
                 })),
-              h(ui.LumiSwitch, {
-                label: t('knowledge.hitTitleBoost', 'Boost titles & headings'),
-                value: Boolean(titleBoost),
-                onChange: v => setTitleBoost(Boolean(v)),
-              })),
-            hasCustomFilters
-              ? h(ui.LumiButton, {
-                  appearance: 'ghost',
-                  size: 'sm',
-                  label: t('knowledge.resetFilters', 'Reset filters'),
-                  onClick: resetFilters,
-                })
-              : null))),
+              h('label', { className: 'inline-flex items-center gap-2 cursor-pointer select-none' },
+                h(ui.LumiSwitch, {
+                  value: Boolean(titleBoost),
+                  ariaLabel: t('knowledge.hitTitleBoost', 'Boost titles & headings'),
+                  onChange: v => setTitleBoost(Boolean(v)),
+                }),
+                h('span', { className: 'text-sm text-foreground whitespace-nowrap' }, t('knowledge.hitTitleBoost', 'Boost titles & headings'))))
+          : null),
       !result
-        ? h('div', { className: 'rounded-panel bg-subtle py-10' },
-            h(admin.LumiEmptyState, {
+        ? h(admin.LumiEmptyState, {
+            kind: 'empty',
+            surface: 'plain',
+            title: t('knowledge.searchMenu', 'Search'),
+            reason: t('knowledge.hitHint', 'Enter keywords or a question to test full-text ranking and highlights'),
+          })
+        : result.items.length === 0
+          ? h(admin.LumiEmptyState, {
               kind: 'empty',
               surface: 'plain',
-              title: t('knowledge.searchMenu', 'Search'),
-              reason: t('knowledge.hitHint', 'Enter keywords or a question to test full-text ranking and highlights'),
-            }))
-        : result.items.length === 0
-          ? h('div', { className: 'rounded-panel bg-subtle py-10' },
-              h(admin.LumiEmptyState, {
-                kind: 'empty',
-                surface: 'plain',
-                title: t('knowledge.hitEmpty', 'No matching chunks'),
-              }))
+              title: t('knowledge.hitEmpty', 'No matching chunks'),
+            })
           : h('div', { className: 'flex flex-col gap-3' },
               h('div', { className: 'flex items-center gap-3 flex-wrap text-caption text-muted-foreground tabular-nums' },
                 h('span', null, t('knowledge.hitCount', '{count} hits', { count: result.total })),
@@ -358,13 +356,11 @@ export default function (runtime) {
                     className: 'm-0 text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text' + (collapsible && !expanded ? ' kb-search__clamp' : ''),
                   }, hit.highlight ? renderHighlight(h, hit.highlight) : hit.content),
                   collapsible
-                    ? h(ui.LumiButton, {
-                        appearance: 'ghost',
-                        size: 'sm',
-                        className: 'self-start -ml-2',
-                        label: expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'),
+                    ? h('button', {
+                        type: 'button',
+                        className: 'kb-expand-btn',
                         onClick: () => setExpandedHits(cur => ({ ...cur, [hit.chunk_id]: !cur[hit.chunk_id] })),
-                      })
+                      }, expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'))
                     : null,
                   hit.answer
                     ? h('div', { className: 'rounded-control bg-card px-3 py-2 whitespace-pre-wrap break-words text-sm text-foreground select-text' }, hit.answer)
@@ -404,12 +400,11 @@ export default function (runtime) {
         ],
       },
       h('div', { className: 'flex flex-col gap-4' },
-        h('div', { className: 'flex items-center justify-between gap-2' },
-          h(ui.LumiSwitch, {
-            label: t('knowledge.searchLogsZeroHit', 'Zero-hit queries only'),
-            value: Boolean(zeroHitOnly),
-            onChange: v => setZeroHitOnly(Boolean(v)),
-          })),
+        h(ui.LumiSwitch, {
+          label: t('knowledge.searchLogsZeroHit', 'Zero-hit queries only'),
+          value: Boolean(zeroHitOnly),
+          onChange: v => setZeroHitOnly(Boolean(v)),
+        }),
         logsLoading
           ? h(ui.LumiSkeleton, { variant: 'list-row', lines: 5 })
           : logs.length === 0
