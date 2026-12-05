@@ -1,9 +1,10 @@
-// Standalone Retrieval & Hit Test page: full-text Bleve BM25 search across all
-// enabled knowledge bases or scoped by base, domain, and document, with safe
-// React <mark> highlights and surrounding context viewer.
+// Standalone Retrieval & Hit Test page: full-text Bleve BM25 search powered by
+// native LumiListPage + LumiFilterBar, with a clean divided results list,
+// safe React <mark> highlights, 4-line collapsible snippets, and context viewer.
 import { DEFAULT_SCOPES, renderHighlight, resolveScope } from './shared.js'
 
 const SEARCH_STYLE = `
+.kb-search__filters [data-slot="filters-field"][data-widget="search"]{width:22rem}
 .kb-search__clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 .kb-expand-btn{display:inline-flex;align-items:center;align-self:flex-start;padding:0;border:0;background:transparent;font-size:var(--lumi-fs-caption);font-weight:var(--lumi-font-weight-medium);color:var(--muted-foreground);cursor:pointer;transition:color 150ms}
 .kb-expand-btn:hover{color:var(--foreground)}
@@ -18,7 +19,7 @@ function isCollapsible(text) {
 }
 
 export default function (runtime) {
-  const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
+  const { Fragment, createElement: h, useCallback, useEffect, useMemo, useRef, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
 
@@ -31,15 +32,9 @@ export default function (runtime) {
     const [scopes, setScopes] = useState(DEFAULT_SCOPES)
     const [docs, setDocs] = useState([])
 
-    const [baseId, setBaseId] = useState('')
-    const [scopeFilter, setScopeFilter] = useState('')
-    const [docId, setDocId] = useState('')
-    const [tagsInput, setTagsInput] = useState('')
-    const [query, setQuery] = useState('')
-    const [topK, setTopK] = useState(8)
-    const [minScore, setMinScore] = useState(0)
-    const [titleBoost, setTitleBoost] = useState(true)
-    const [paramsOpen, setParamsOpen] = useState(false)
+    const [filterModel, setFilterModel] = useState({})
+    const baseId = filterModel.knowledge_base_id ? String(filterModel.knowledge_base_id) : ''
+    const queryText = String(filterModel.query || '').trim()
 
     const [searching, setSearching] = useState(false)
     const [result, setResult] = useState(null)
@@ -51,6 +46,8 @@ export default function (runtime) {
     const [logs, setLogs] = useState([])
     const [logsTotal, setLogsTotal] = useState(0)
     const [zeroHitOnly, setZeroHitOnly] = useState(false)
+
+    const reqSeqRef = useRef(0)
 
     const loadMeta = useCallback(async () => {
       try {
@@ -68,7 +65,6 @@ export default function (runtime) {
     useEffect(() => { void loadMeta() }, [loadMeta])
 
     useEffect(() => {
-      setDocId('')
       if (!baseId) {
         setDocs([])
         return
@@ -101,17 +97,62 @@ export default function (runtime) {
       return m
     }, [scopes])
 
-    const hasCustomParams = Number(topK) !== 8 || Number(minScore) !== 0 || !titleBoost
-    const hasCustomFilters = Boolean(baseId || scopeFilter || docId || tagsInput.trim() || hasCustomParams)
+    const runSearch = useCallback(async (model) => {
+      const q = String(model?.query || '').trim()
+      if (!q) {
+        reqSeqRef.current += 1
+        setResult(null)
+        setSearching(false)
+        return
+      }
+      const seq = ++reqSeqRef.current
+      setSearching(true)
+      try {
+        const payload = {
+          query: q,
+          limit: Number(model.limit) || 8,
+          min_score: Number(model.min_score) || 0,
+          title_boost: model.title_boost !== 'off',
+        }
+        if (model.knowledge_base_id) {
+          payload.knowledge_base_id = Number(model.knowledge_base_id)
+        }
+        else if (model.scope) {
+          payload.scope = String(model.scope)
+        }
+        if (model.document_id) {
+          payload.document_id = Number(model.document_id)
+        }
+        const parsedTags = String(model.tags || '').split(',').map(s => s.trim()).filter(Boolean)
+        if (parsedTags.length > 0) {
+          payload.tags = parsedTags
+        }
+        const res = await lumi.getDataProvider().custom({ url: 'knowledge/search', method: 'POST', payload })
+        if (seq !== reqSeqRef.current) return
+        setExpandedHits({})
+        setResult(res?.data || { items: [], total: 0, duration_ms: 0 })
+      }
+      catch (err) {
+        if (seq !== reqSeqRef.current) return
+        toast.open({ tone: 'danger', message: err?.message || 'Search failed' })
+      }
+      finally {
+        if (seq === reqSeqRef.current) setSearching(false)
+      }
+    }, [lumi, toast])
 
-    function resetFilters() {
-      setBaseId('')
-      setScopeFilter('')
-      setDocId('')
-      setTagsInput('')
-      setTopK(8)
-      setMinScore(0)
-      setTitleBoost(true)
+    useEffect(() => {
+      void runSearch(filterModel)
+    }, [filterModel, runSearch])
+
+    function handleFilterChange(next) {
+      const cleaned = { ...(next || {}) }
+      const nextBase = cleaned.knowledge_base_id ? String(cleaned.knowledge_base_id) : ''
+      if (nextBase !== baseId) {
+        delete cleaned.document_id
+        if (nextBase) delete cleaned.scope
+      }
+      setFilterModel(cleaned)
     }
 
     const loadLogs = useCallback(async () => {
@@ -137,42 +178,6 @@ export default function (runtime) {
       if (logsOpen) void loadLogs()
     }, [logsOpen, loadLogs])
 
-    async function runSearch(e) {
-      if (e) e.preventDefault()
-      if (!query.trim() || searching) return
-      setSearching(true)
-      try {
-        const payload = {
-          query: query.trim(),
-          limit: Number(topK) || 8,
-          min_score: Number(minScore) || 0,
-          title_boost: Boolean(titleBoost),
-        }
-        if (baseId) {
-          payload.knowledge_base_id = Number(baseId)
-        }
-        else if (scopeFilter) {
-          payload.scope = scopeFilter
-        }
-        if (docId) {
-          payload.document_id = Number(docId)
-        }
-        const parsedTags = tagsInput.split(',').map(s => s.trim()).filter(Boolean)
-        if (parsedTags.length > 0) {
-          payload.tags = parsedTags
-        }
-        const res = await lumi.getDataProvider().custom({ url: 'knowledge/search', method: 'POST', payload })
-        setExpandedHits({})
-        setResult(res?.data || { items: [], total: 0, duration_ms: 0 })
-      }
-      catch (err) {
-        toast.open({ tone: 'danger', message: err?.message || 'Search failed' })
-      }
-      finally {
-        setSearching(false)
-      }
-    }
-
     async function openContext(hit) {
       try {
         const res = await lumi.getDataProvider().custom({
@@ -186,129 +191,100 @@ export default function (runtime) {
       }
     }
 
-    return h(admin.LumiPage, { stack: true, ariaLabel: t('knowledge.searchMenu', 'Search') },
-      h('style', { href: 'knowledge-search', precedence: 'default' }, SEARCH_STYLE),
-      h(admin.LumiPageHeader, {
-        title: t('knowledge.searchMenu', 'Search'),
-        description: t('knowledge.searchPageDesc', 'Run Bleve BM25 full-text search across knowledge bases with highlighted snippets and document context'),
-        actions: h(ui.LumiButton, {
-          icon: 'clock-01',
-          appearance: 'outline',
-          label: t('knowledge.searchLogs', 'Search logs'),
-          onClick: () => setLogsOpen(true),
-        }),
-      }),
-      h('div', { className: 'flex flex-col gap-3' },
-        h('form', { className: 'flex items-center gap-2', onSubmit: runSearch },
-          h('div', { className: 'lumi-list-page__search', style: { flex: '1 1 auto', minWidth: 0 } },
-            h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
-            h(ui.LumiInput, {
-              value: query,
-              clearable: true,
-              placeholder: t('knowledge.searchQueryPlaceholder', 'Enter keywords or a question to search'),
-              ariaLabel: t('knowledge.searchQueryPlaceholder', 'Enter keywords or a question to search'),
-              onChange: setQuery,
-            })),
-          h(ui.LumiButton, {
-            type: 'submit',
-            icon: 'search-01',
-            appearance: 'solid',
-            loading: searching,
-            disabled: !query.trim(),
-            label: t('knowledge.searchSubmit', 'Search'),
-          })),
-        h('div', { className: 'flex items-center gap-2 flex-wrap' },
-          h('div', { className: 'w-48' },
-            h(ui.LumiSelect, {
-              value: baseId || null,
-              clearable: true,
-              placeholder: t('knowledge.allEnabledBases', 'All enabled knowledge bases'),
-              options: enabledBases.map(b => ({ value: String(b.id), label: b.name })),
-              onChange: next => {
-                setBaseId(next || '')
-                if (next) setScopeFilter('')
-              },
-            })),
-          !baseId && scopes.length > 1
-            ? h('div', { className: 'w-40' },
-                h(ui.LumiSelect, {
-                  value: scopeFilter || null,
-                  clearable: true,
-                  placeholder: t('knowledge.scopeAll', 'All scopes'),
-                  options: scopes.map(s => ({
-                    value: s.key,
-                    label: resolveScope(t, scopeMap, s.key).label,
-                  })),
-                  onChange: next => setScopeFilter(next || ''),
-                }))
-            : null,
-          baseId
-            ? h('div', { className: 'w-52' },
-                h(ui.LumiSelect, {
-                  value: docId || null,
-                  clearable: true,
-                  placeholder: t('knowledge.hitAllDocs', 'All documents'),
-                  options: docs.map(d => ({ value: String(d.id), label: d.title || d.filename || ('#' + d.id) })),
-                  onChange: next => setDocId(next || ''),
-                }))
-            : null,
-          h('div', { className: 'w-48' },
-            h(ui.LumiInput, {
-              value: tagsInput,
-              clearable: true,
-              placeholder: t('knowledge.tagsFilterPlaceholder', 'Filter by tags separated by commas'),
-              ariaLabel: t('knowledge.tags', 'Tags'),
-              onChange: setTagsInput,
-            })),
-          h('div', { className: 'ml-auto flex items-center gap-2' },
-            hasCustomFilters
-              ? h(ui.LumiButton, {
-                  appearance: 'ghost',
-                  size: 'sm',
-                  label: t('knowledge.resetFilters', 'Reset filters'),
-                  onClick: resetFilters,
-                })
-              : null,
-            h(ui.LumiButton, {
-              icon: 'sliders',
-              appearance: paramsOpen || hasCustomParams ? 'soft' : 'outline',
-              label: t('knowledge.searchParams', 'Parameters'),
-              onClick: () => setParamsOpen(cur => !cur),
-            }))),
-        paramsOpen
-          ? h('div', { className: 'rounded-panel bg-subtle px-4 py-2.5 flex items-center gap-6 flex-wrap' },
-              h('div', { className: 'flex items-center gap-2' },
-                h('span', { className: 'text-caption text-muted-foreground whitespace-nowrap' }, t('knowledge.hitTopK', 'Top K')),
-                h(ui.LumiNumberInput, {
-                  className: 'w-20',
-                  size: 'sm',
-                  min: 1,
-                  max: 20,
-                  value: topK,
-                  ariaLabel: t('knowledge.hitTopK', 'Top K'),
-                  onChange: v => setTopK(v ?? 8),
-                })),
-              h('div', { className: 'flex items-center gap-2' },
-                h('span', { className: 'text-caption text-muted-foreground whitespace-nowrap' }, t('knowledge.hitMinScore', 'Min score')),
-                h(ui.LumiNumberInput, {
-                  className: 'w-20',
-                  size: 'sm',
-                  min: 0,
-                  max: 100,
-                  step: 0.1,
-                  value: minScore,
-                  ariaLabel: t('knowledge.hitMinScore', 'Min score'),
-                  onChange: v => setMinScore(v ?? 0),
-                })),
-              h('label', { className: 'inline-flex items-center gap-2 cursor-pointer select-none' },
-                h(ui.LumiSwitch, {
-                  value: Boolean(titleBoost),
-                  ariaLabel: t('knowledge.hitTitleBoost', 'Boost titles & headings'),
-                  onChange: v => setTitleBoost(Boolean(v)),
-                }),
-                h('span', { className: 'text-sm text-foreground whitespace-nowrap' }, t('knowledge.hitTitleBoost', 'Boost titles & headings'))))
-          : null),
-      !result
+    const filterSchema = useMemo(() => {
+      const fields = [
+        {
+          field: 'query',
+          label: t('knowledge.searchSubmit', 'Search'),
+          widget: 'search',
+          primary: true,
+          placeholder: t('knowledge.searchQueryPlaceholder', 'Enter keywords or a question to search'),
+        },
+        {
+          field: 'knowledge_base_id',
+          label: t('knowledge.baseColumn', 'Knowledge base'),
+          widget: 'select',
+          primary: true,
+          options: enabledBases.map(b => ({ value: String(b.id), label: b.name })),
+        },
+      ]
+      if (!baseId && scopes.length > 1) {
+        fields.push({
+          field: 'scope',
+          label: t('knowledge.scope', 'Scope'),
+          widget: 'select',
+          primary: true,
+          options: scopes.map(s => ({ value: s.key, label: resolveScope(t, scopeMap, s.key).label })),
+        })
+      }
+      else if (baseId) {
+        fields.push({
+          field: 'document_id',
+          label: t('knowledge.hitDocFilter', 'Filter document'),
+          widget: 'select',
+          primary: true,
+          options: docs.map(d => ({ value: String(d.id), label: d.title || d.filename || ('#' + d.id) })),
+        })
+      }
+      fields.push(
+        {
+          field: 'tags',
+          label: t('knowledge.tags', 'Tags'),
+          widget: 'text',
+          placeholder: t('knowledge.tagsFilterPlaceholder', 'Filter by tags separated by commas'),
+        },
+        {
+          field: 'limit',
+          label: t('knowledge.hitTopK', 'Top K'),
+          widget: 'select',
+          options: [5, 8, 12, 20].map(n => ({ label: String(n), value: String(n) })),
+        },
+        {
+          field: 'min_score',
+          label: t('knowledge.hitMinScore', 'Min score'),
+          widget: 'select',
+          options: [
+            { label: '≥ 0.1', value: '0.1' },
+            { label: '≥ 0.3', value: '0.3' },
+            { label: '≥ 0.5', value: '0.5' },
+            { label: '≥ 1.0', value: '1' },
+          ],
+        },
+        {
+          field: 'title_boost',
+          label: t('knowledge.hitTitleBoost', 'Boost titles & headings'),
+          widget: 'select',
+          options: [
+            { label: t('knowledge.status.enabled', 'Enabled'), value: 'on' },
+            { label: t('knowledge.status.disabled', 'Disabled'), value: 'off' },
+          ],
+        },
+      )
+      return { fields }
+    }, [baseId, docs, enabledBases, scopeMap, scopes, t])
+
+    const collapsibleIds = useMemo(() => {
+      if (!result?.items?.length) return []
+      return result.items
+        .filter(hit => isCollapsible(hit.highlight || hit.content || ''))
+        .map(hit => hit.chunk_id)
+    }, [result])
+
+    const allExpanded = collapsibleIds.length > 0 && collapsibleIds.every(id => Boolean(expandedHits[id]))
+
+    function toggleExpandAll() {
+      if (allExpanded) {
+        setExpandedHits({})
+        return
+      }
+      const next = {}
+      for (const id of collapsibleIds) next[id] = true
+      setExpandedHits(next)
+    }
+
+    const resultsNode = searching && !result
+      ? h(ui.LumiSkeleton, { variant: 'list-row', lines: 4 })
+      : !result
         ? h(admin.LumiEmptyState, {
             kind: 'empty',
             surface: 'plain',
@@ -321,51 +297,92 @@ export default function (runtime) {
               surface: 'plain',
               title: t('knowledge.hitEmpty', 'No matching chunks'),
             })
-          : h('div', { className: 'flex flex-col gap-3' },
-              h('div', { className: 'flex items-center gap-3 flex-wrap text-caption text-muted-foreground tabular-nums' },
-                h('span', null, t('knowledge.hitCount', '{count} hits', { count: result.total })),
-                h('span', null, `${result.duration_ms ?? 0} ms`),
-                h('span', null, 'Bleve BM25')),
-              result.items.map(hit => {
-                const kb = baseMap[hit.knowledge_base_id]
-                const rawText = hit.highlight || hit.content || ''
-                const collapsible = isCollapsible(rawText)
-                const expanded = Boolean(expandedHits[hit.chunk_id])
-                return h('article', { key: hit.chunk_id, className: 'rounded-panel bg-subtle px-4 py-3.5 flex flex-col gap-2' },
-                  h('div', { className: 'flex items-start justify-between gap-3 flex-wrap' },
-                    h('div', { className: 'flex flex-col gap-1 min-w-0 flex-1' },
-                      h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
-                        kb ? h(ui.LumiBadge, { label: kb.name, tone: 'brand', appearance: 'soft' }) : null,
-                        h(ui.LumiBadge, { label: `#${hit.seq}`, tone: 'neutral', appearance: 'soft' }),
-                        h('span', { className: 'text-sm font-medium text-foreground truncate' }, hit.document_title),
-                        Array.isArray(hit.tags) && hit.tags.length > 0
-                          ? hit.tags.map(tag => h(ui.LumiBadge, { key: tag, label: tag, tone: 'neutral', appearance: 'outline' }))
+          : h('div', { className: 'flex flex-col' },
+              h('div', { className: 'flex items-center justify-between gap-3 flex-wrap pb-3 border-b border-border/60' },
+                h('div', { className: 'flex items-center gap-3 flex-wrap text-caption text-muted-foreground tabular-nums' },
+                  h('span', null, t('knowledge.hitCount', '{count} hits', { count: result.total })),
+                  h('span', null, `${result.duration_ms ?? 0} ms`),
+                  h('span', null, 'Bleve BM25')),
+                collapsibleIds.length > 0
+                  ? h('button', {
+                      type: 'button',
+                      className: 'kb-expand-btn',
+                      onClick: toggleExpandAll,
+                    }, allExpanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'))
+                  : null),
+              h('div', { className: 'divide-y divide-border/60' },
+                result.items.map(hit => {
+                  const kb = baseMap[hit.knowledge_base_id]
+                  const rawText = hit.highlight || hit.content || ''
+                  const collapsible = isCollapsible(rawText)
+                  const expanded = Boolean(expandedHits[hit.chunk_id])
+                  return h('article', { key: hit.chunk_id, className: 'py-4 first:pt-3 last:pb-1 flex flex-col gap-2' },
+                    h('div', { className: 'flex items-start justify-between gap-3 flex-wrap' },
+                      h('div', { className: 'flex flex-col gap-1 min-w-0 flex-1' },
+                        h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
+                          kb ? h(ui.LumiBadge, { label: kb.name, tone: 'brand', appearance: 'soft' }) : null,
+                          h(ui.LumiBadge, { label: `#${hit.seq}`, tone: 'neutral', appearance: 'soft' }),
+                          h('span', { className: 'text-sm font-medium text-foreground truncate' }, hit.document_title),
+                          Array.isArray(hit.tags) && hit.tags.length > 0
+                            ? hit.tags.map(tag => h(ui.LumiBadge, { key: tag, label: tag, tone: 'neutral', appearance: 'outline' }))
+                            : null),
+                        hit.heading_path
+                          ? h('span', { className: 'text-caption text-muted-foreground truncate' }, hit.heading_path)
                           : null),
-                      hit.heading_path
-                        ? h('span', { className: 'text-caption text-muted-foreground truncate' }, hit.heading_path)
+                      h('div', { className: 'flex items-center gap-2 shrink-0' },
+                        h(ui.LumiBadge, { label: `${Number(hit.score || 0).toFixed(2)}`, tone: 'info', appearance: 'soft' }),
+                        h(ui.LumiButton, {
+                          label: t('knowledge.viewContext', 'View context'),
+                          appearance: 'ghost',
+                          size: 'sm',
+                          onClick: () => void openContext(hit),
+                        }))),
+                    h('div', { className: 'rounded-control bg-subtle px-3.5 py-2.5 flex flex-col gap-1.5' },
+                      h('p', {
+                        className: 'm-0 text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text' + (collapsible && !expanded ? ' kb-search__clamp' : ''),
+                      }, hit.highlight ? renderHighlight(h, hit.highlight) : hit.content),
+                      collapsible
+                        ? h('button', {
+                            type: 'button',
+                            className: 'kb-expand-btn',
+                            onClick: () => setExpandedHits(cur => ({ ...cur, [hit.chunk_id]: !cur[hit.chunk_id] })),
+                          }, expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'))
                         : null),
-                    h('div', { className: 'flex items-center gap-2 shrink-0' },
-                      h(ui.LumiBadge, { label: `${Number(hit.score || 0).toFixed(2)}`, tone: 'info', appearance: 'soft' }),
-                      h(ui.LumiButton, {
-                        label: t('knowledge.viewContext', 'View context'),
-                        appearance: 'ghost',
-                        size: 'sm',
-                        onClick: () => void openContext(hit),
-                      }))),
-                  h('p', {
-                    className: 'm-0 text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text' + (collapsible && !expanded ? ' kb-search__clamp' : ''),
-                  }, hit.highlight ? renderHighlight(h, hit.highlight) : hit.content),
-                  collapsible
-                    ? h('button', {
-                        type: 'button',
-                        className: 'kb-expand-btn',
-                        onClick: () => setExpandedHits(cur => ({ ...cur, [hit.chunk_id]: !cur[hit.chunk_id] })),
-                      }, expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'))
-                    : null,
-                  hit.answer
-                    ? h('div', { className: 'rounded-control bg-card px-3 py-2 whitespace-pre-wrap break-words text-sm text-foreground select-text' }, hit.answer)
-                    : null)
-              })),
+                    hit.answer
+                      ? h('div', { className: 'rounded-control bg-subtle px-3.5 py-2.5 whitespace-pre-wrap break-words text-sm text-foreground select-text' }, hit.answer)
+                      : null)
+                })))
+
+    return h(Fragment, null,
+      h('style', { href: 'knowledge-search', precedence: 'default' }, SEARCH_STYLE),
+      h(admin.LumiListPage, {
+        title: t('knowledge.searchMenu', 'Search'),
+        description: t('knowledge.searchPageDesc', 'Run Bleve BM25 full-text search across knowledge bases with highlighted snippets and document context'),
+        columnsMenu: false,
+        actions: h(ui.LumiButton, {
+          icon: 'clock-01',
+          appearance: 'outline',
+          label: t('knowledge.searchLogs', 'Search logs'),
+          onClick: () => setLogsOpen(true),
+        }),
+        filters: {
+          className: 'kb-search__filters',
+          applyMode: 'immediate',
+          loading: searching,
+          value: filterModel,
+          onChange: handleFilterChange,
+          schema: filterSchema,
+          toolbarEnd: h(ui.LumiButton, {
+            icon: 'search-01',
+            appearance: 'solid',
+            loading: searching,
+            disabled: !queryText,
+            label: t('knowledge.searchSubmit', 'Search'),
+            onClick: () => void runSearch(filterModel),
+          }),
+        },
+        results: resultsNode,
+      }),
       h(ui.LumiDialog, {
         open: Boolean(contextModal),
         size: 'lg',
@@ -425,7 +442,7 @@ export default function (runtime) {
                         size: 'sm',
                         label: t('knowledge.reuseQuery', 'Use query'),
                         onClick: () => {
-                          setQuery(item.query || '')
+                          setFilterModel(cur => ({ ...cur, query: item.query || '' }))
                           setLogsOpen(false)
                         },
                       }))),
