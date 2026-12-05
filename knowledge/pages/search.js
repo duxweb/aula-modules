@@ -11,8 +11,6 @@ const SEARCH_STYLE = `
 .kb-search__aside{display:flex;flex-direction:column;gap:var(--lumi-space-4)}
 .kb-search__pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-3)}
 .kb-search__switch{padding-top:var(--lumi-space-3);border-top:1px solid var(--border)}
-.kb-search__actions{display:flex;align-items:center;gap:var(--lumi-space-2)}
-.kb-search__submit{flex:1 1 auto}
 .kb-search__list{display:flex;flex-direction:column;gap:var(--lumi-space-3)}
 .kb-search__card{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card);overflow:hidden;transition:border-color 150ms}
 .kb-search__card:hover{border-color:color-mix(in oklab,var(--foreground) 20%,var(--border))}
@@ -125,24 +123,6 @@ export default function (runtime) {
       for (const s of scopes) m[s.key] = s
       return m
     }, [scopes])
-
-    const hasChanges = Boolean(
-      query.trim() || baseId || scopeFilter || docId || tagsInput.trim()
-      || Number(topK) !== 8 || Number(minScore) !== 0 || !titleBoost,
-    )
-
-    function resetAll() {
-      setQuery('')
-      setBaseId('')
-      setScopeFilter('')
-      setDocId('')
-      setTagsInput('')
-      setTopK(8)
-      setMinScore(0)
-      setTitleBoost(true)
-      setResult(null)
-      setExpandedHits({})
-    }
 
     async function runSearch(e) {
       if (e) e.preventDefault()
@@ -263,23 +243,15 @@ export default function (runtime) {
           value: Boolean(titleBoost),
           onChange: v => setTitleBoost(Boolean(v)),
         })),
-      h('div', { className: 'kb-search__actions' },
-        h(ui.LumiButton, {
-          type: 'submit',
-          icon: 'search-01',
-          appearance: 'solid',
-          className: 'kb-search__submit',
-          loading: searching,
-          disabled: !query.trim(),
-          label: t('knowledge.searchSubmit', 'Search'),
-        }),
-        hasChanges
-          ? h(ui.LumiButton, {
-              appearance: 'outline',
-              label: t('knowledge.resetFilters', 'Reset filters'),
-              onClick: resetAll,
-            })
-          : null))
+      h(ui.LumiButton, {
+        type: 'submit',
+        icon: 'search-01',
+        appearance: 'solid',
+        className: 'w-full',
+        loading: searching,
+        disabled: !query.trim(),
+        label: t('knowledge.searchSubmit', 'Search'),
+      }))
 
     const resultsNode = searching && !result
       ? h(ui.LumiSkeleton, { variant: 'list-row', lines: 4 })
@@ -313,7 +285,7 @@ export default function (runtime) {
                           ? hit.tags.map(tag => h(ui.LumiBadge, { key: tag, label: tag, tone: 'neutral', appearance: 'outline' }))
                           : null),
                       hit.heading_path
-                        ? h('span', { className: 'text-caption text-muted-foreground truncate' }, hit.heading_path)
+                        ? h('span', { className: 'text-sm text-muted-foreground truncate' }, hit.heading_path)
                         : null),
                     h('div', { className: 'flex items-center gap-2 shrink-0' },
                       h(ui.LumiBadge, { label: `${Number(hit.score || 0).toFixed(2)}`, tone: 'info', appearance: 'soft' }))),
