@@ -208,6 +208,25 @@ func TestKnowledgeBleveLifecycleScopesAndRPC(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("read status=%d body=%s", w.Code, w.Body.String())
 	}
+
+	// 7. QA XLSX template download + upload round-trip.
+	w = request("GET", "/knowledge/documents/qa/template", nil, "")
+	if w.Code != http.StatusOK || len(w.Body.Bytes()) < 200 {
+		t.Fatalf("qa template download: status=%d len=%d", w.Code, len(w.Body.Bytes()))
+	}
+	var qaBuf bytes.Buffer
+	qaForm := multipart.NewWriter(&qaBuf)
+	_ = qaForm.WriteField("knowledge_base_id", fmt.Sprint(generalID))
+	qaPart, err := qaForm.CreateFormFile("file", "faq-template.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = qaPart.Write(w.Body.Bytes())
+	qaForm.Close()
+	w = request("POST", "/knowledge/documents/qa/upload", &qaBuf, qaForm.FormDataContentType())
+	if w.Code != http.StatusCreated {
+		t.Fatalf("qa xlsx upload: status=%d body=%s", w.Code, w.Body.String())
+	}
 }
 
 func TestDynamicScopeRegistration(t *testing.T) {

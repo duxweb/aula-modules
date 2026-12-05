@@ -18,7 +18,6 @@ export default function (runtime) {
   return function KnowledgeSearchPage() {
     const lumi = runtime.lumi.useLumi()
     const toast = runtime.lumi.useToast()
-    const go = runtime.lumi.useGo ? runtime.lumi.useGo() : null
     const { t } = ui.useUiText()
 
     const [bases, setBases] = useState([])
@@ -85,11 +84,6 @@ export default function (runtime) {
       for (const s of scopes) m[s.key] = s
       return m
     }, [scopes])
-
-    const openBase = id => {
-      if (go) go({ to: '/knowledge/bases?id=' + id })
-      else window.location.href = '/admin/knowledge/bases?id=' + id
-    }
 
     async function runSearch(e) {
       if (e) e.preventDefault()
@@ -238,15 +232,7 @@ export default function (runtime) {
                             appearance: 'ghost',
                             size: 'xs',
                             onClick: () => void openContext(hit),
-                          }),
-                          kb
-                            ? h(ui.LumiButton, {
-                                label: t('knowledge.openBase', 'Open base'),
-                                appearance: 'ghost',
-                                size: 'xs',
-                                onClick: () => openBase(kb.id),
-                              })
-                            : null)),
+                          }))),
                       h('p', { className: 'm-0 text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words' },
                         hit.highlight ? renderHighlight(h, hit.highlight) : hit.content),
                       hit.answer

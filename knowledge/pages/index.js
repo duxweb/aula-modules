@@ -1,7 +1,6 @@
-// Knowledge bases management: editorial Book-Spine Library Shelf list built on
-// LumiListPage (persistent scope preset tabs + built-in search) with seamless
-// transition into the single-KB 3-tab workspace (Documents, Hit Test, Settings).
-import { createWorkspace } from './workspace.js'
+// Knowledge bases management: flush Book-Spine ShelfList built on LumiListPage
+// (persistent scope preset tabs + built-in search). Documents and search live on
+// their own dedicated top-level menus.
 import {
   DEFAULT_SCOPES,
   SHELF_LIST_STYLE,
@@ -46,7 +45,6 @@ export default function (runtime) {
   const ui = runtime.ui
   const admin = runtime.admin
   const useAccess = runtime.lumi.useAccess ?? (() => () => true)
-  const Workspace = createWorkspace(runtime)
   const ChunkGranularityControl = createChunkGranularityControl(runtime)
   const ShelfList = createShelfList(runtime)
 
@@ -200,19 +198,14 @@ export default function (runtime) {
     const [loading, setLoading] = useState(true)
     const [scopeFilter, setScopeFilter] = useState('')
     const [search, setSearch] = useState('')
-    const [activeId, setActiveId] = useState(() => {
-      const params = new URLSearchParams(window.location.search)
-      const id = Number(params.get('id') || 0)
-      return id > 0 ? id : 0
-    })
     const [drawer, setDrawer] = useState(null)
     const [removing, setRemoving] = useState(null)
+    const [rebuildingId, setRebuildingId] = useState(0)
 
     const allow = {
       create: can('knowledge.base.create'),
       edit: can('knowledge.base.edit'),
       delete: can('knowledge.base.delete'),
-      upload: can('knowledge.document.upload'),
     }
 
     const load = useCallback(async () => {
@@ -233,14 +226,6 @@ export default function (runtime) {
 
     useEffect(() => { void load() }, [load])
 
-    const selectBase = (id) => {
-      setActiveId(id)
-      const url = new URL(window.location.href)
-      if (id) url.searchParams.set('id', String(id))
-      else url.searchParams.delete('id')
-      window.history.replaceState({}, '', url.toString())
-    }
-
     async function toggleEnabled(base, enabled) {
       try {
         await lumi.getDataProvider().custom({
@@ -255,19 +240,35 @@ export default function (runtime) {
       }
     }
 
+    async function rebuildIndex(base) {
+      if (rebuildingId) return
+      setRebuildingId(base.id)
+      try {
+        const res = await lumi.getDataProvider().custom({
+          url: 'knowledge-bases/' + base.id + '/rebuild',
+          method: 'POST',
+        })
+        const count = Number(res?.data?.indexed_chunks ?? 0)
+        toast.open({ tone: 'success', message: t('knowledge.rebuilt', 'Index rebuilt with {count} chunks', { count }) })
+      }
+      catch (err) {
+        toast.open({ tone: 'danger', message: err?.message || 'Rebuild failed' })
+      }
+      finally {
+        setRebuildingId(0)
+      }
+    }
+
     async function remove(base) {
       try {
         await lumi.getDataProvider().custom({ url: 'knowledge-bases/' + base.id, method: 'DELETE' })
         toast.open({ tone: 'success', message: t('knowledge.deleted', 'Knowledge base deleted') })
-        if (activeId === base.id) selectBase(0)
         await load()
       }
       catch (err) {
         toast.open({ tone: 'danger', message: err?.message || 'Delete failed' })
       }
     }
-
-    const activeBase = useMemo(() => bases.find(b => b.id === activeId) || null, [bases, activeId])
 
     const scopeMap = useMemo(() => {
       const m = {}
@@ -289,17 +290,6 @@ export default function (runtime) {
       })
     }, [bases, scopeFilter, scopeMap, search])
 
-    if (activeBase) {
-      return h(admin.LumiPage, { stack: true, ariaLabel: activeBase.name },
-        h(Workspace, {
-          base: activeBase,
-          scopes,
-          allow,
-          onBack: () => selectBase(0),
-          onBaseUpdated: () => { void load() },
-        }))
-    }
-
     const resultsBody = loading
       ? h(admin.LumiLoadingState, null)
       : visibleBases.length === 0
@@ -313,7 +303,6 @@ export default function (runtime) {
             items: visibleBases,
             getKey: base => base.id,
             getAccent: base => base.color,
-            onItemClick: base => selectBase(base.id),
             renderIcon: base => h('span', { className: 'kb-shelf__tile', style: tileStyle(base.color) },
               h(ui.LumiIcon, { name: base.icon || 'book-open-01', size: 18 })),
             renderTitle: base => {
@@ -340,6 +329,19 @@ export default function (runtime) {
             ],
             renderStatus: base => h(ui.LumiSwitch, { value: Boolean(base.enabled), disabled: !allow.edit, onChange: next => void toggleEnabled(base, next) }),
             renderActions: base => [
+              allow.edit
+                ? h(ui.LumiButton, {
+                    key: 'rebuild',
+                    icon: 'refresh',
+                    label: t('knowledge.rebuild', 'Rebuild index'),
+                    appearance: 'ghost',
+                    size: 'sm',
+                    shape: 'square',
+                    loading: rebuildingId === base.id,
+                    disabled: Boolean(rebuildingId),
+                    onClick: () => void rebuildIndex(base),
+                  })
+                : null,
               allow.edit
                 ? h(ui.LumiButton, {
                     key: 'edit',

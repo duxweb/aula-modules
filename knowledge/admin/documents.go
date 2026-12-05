@@ -33,6 +33,8 @@ func registerDocuments(kit *aula.Kit) error {
 	admin.Post("/knowledge/documents/text", state.importText).Name("knowledge.document.importText").Meta("labelKey", "knowledge.action.upload").Summary("Import manual text/Markdown document")
 	admin.Post("/knowledge/documents/url", state.importURLs).Name("knowledge.document.importURL").Meta("labelKey", "knowledge.action.upload").Summary("Import web pages by URL")
 	admin.Post("/knowledge/documents/qa", state.importQA).Name("knowledge.document.importQA").Meta("labelKey", "knowledge.action.upload").Summary("Import Q&A pairs")
+	admin.Get("/knowledge/documents/qa/template", state.downloadQATemplate).Name("knowledge.document.qaTemplate").Summary("Download Q&A Excel template").SkipPermission()
+	admin.Post("/knowledge/documents/qa/upload", state.uploadQAFile).Name("knowledge.document.importQAFile").Meta("labelKey", "knowledge.action.upload").Summary("Import Q&A pairs from XLSX or CSV file")
 	admin.Post("/knowledge/preview-chunks", state.previewChunks).Name("knowledge.document.preview").Summary("Preview chunk splitting and PageIndex TOC").SkipPermission()
 	admin.Put("/knowledge/documents/{id}", state.updateDocument).Name("knowledge.document.edit").Summary("Update document title or enabled state")
 	admin.Post("/knowledge/documents/{id}/rechunk", state.rechunkDocument).Name("knowledge.document.rechunk").Meta("labelKey", "knowledge.action.rechunk").Summary("Re-chunk and re-index a document")
@@ -369,6 +371,64 @@ func (state *controller) importQA(ctx *route.Context) error {
 			return ctx.Error(http.StatusNotFound, err)
 		}
 		doc, err := state.IngestQA(ctx.Context(), base, input.Title, pairs)
+		if err != nil {
+			var writeErr *service.WriteError
+			if errors.As(err, &writeErr) {
+				return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
+			}
+			return err
+		}
+		ctx.Status(http.StatusCreated)
+		return ctx.JSON(map[string]any{"data": doc})
+	})
+}
+
+func (state *controller) downloadQATemplate(ctx *route.Context) error {
+	data, err := service.GenerateQATemplateXLSX()
+	if err != nil {
+		return err
+	}
+	w := ctx.Response()
+	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	w.Header().Set("Content-Disposition", `attachment; filename="knowledge-qa-template.xlsx"`)
+	w.WriteHeader(http.StatusOK)
+	_, err = w.Write(data)
+	return err
+}
+
+func (state *controller) uploadQAFile(ctx *route.Context) error {
+	req := ctx.Request()
+	if err := req.ParseMultipartForm(20 << 20); err != nil {
+		return ctx.Error(http.StatusBadRequest, "invalid multipart form")
+	}
+	baseID, err := strconv.ParseUint(strings.TrimSpace(req.FormValue("knowledge_base_id")), 10, 64)
+	if err != nil || baseID == 0 {
+		return ctx.Error(http.StatusBadRequest, "knowledge_base_id is required")
+	}
+	file, header, err := req.FormFile("file")
+	if err != nil {
+		return ctx.Error(http.StatusBadRequest, "file is required")
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, 20<<20))
+	if err != nil {
+		return err
+	}
+	pairs, err := service.ParseQAFile(header.Filename, data)
+	if err != nil {
+		return ctx.Error(http.StatusBadRequest, err)
+	}
+	title := strings.TrimSpace(req.FormValue("title"))
+	if title == "" {
+		baseName := filepath.Base(header.Filename)
+		title = strings.TrimSuffix(baseName, filepath.Ext(baseName))
+	}
+	return state.baseLock(ctx, baseID, func() error {
+		base, err := state.KnowledgeBase(ctx.Context(), baseID)
+		if err != nil {
+			return ctx.Error(http.StatusNotFound, err)
+		}
+		doc, err := state.IngestQA(ctx.Context(), base, title, pairs)
 		if err != nil {
 			var writeErr *service.WriteError
 			if errors.As(err, &writeErr) {

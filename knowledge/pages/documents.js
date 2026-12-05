@@ -1,20 +1,26 @@
-// Standalone Documents Management page built on LumiListPage + LumiFilterBar:
-// browse, filter, import, inspect chunks, re-chunk, and delete documents across bases.
+// Standalone Documents Management page built on LumiListPage + LumiFilterBar
+// + reusable two-pane LumiImportDialog (File / Q&A XLSX / Web URL queues).
 import { createChunksDrawer } from './chunks-drawer.js'
-import { createImportDrawer } from './import-drawer.js'
-import { formatCompact } from './shared.js'
+import {
+  createChunkGranularityControl,
+  detectChunkPreset,
+  formatCompact,
+} from './shared.js'
 
 const DOCS_STYLE = `
 .kb-docs__err-icon{display:inline-flex;align-items:center;justify-content:center;padding:2px;border-radius:var(--lumi-radius-item);color:var(--lumi-text-danger);cursor:help}
 `
 
+const MAX_FILE_BYTES = 20 * 1024 * 1024
+const DOC_ACCEPT = '.md,.markdown,.txt,.pdf,.docx,.pptx,.xlsx,.csv,.json,.yaml,.yml,.html,.log'
+
 export default function (runtime) {
-  const { createElement: h, Fragment, useCallback, useEffect, useMemo, useState } = runtime.React
+  const { createElement: h, Fragment, useCallback, useEffect, useMemo, useRef, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
   const useAccess = runtime.lumi.useAccess ?? (() => () => true)
-  const ImportDrawer = createImportDrawer(runtime)
   const ChunksDrawer = createChunksDrawer(runtime)
+  const ChunkGranularityControl = createChunkGranularityControl(runtime)
 
   return function KnowledgeDocumentsPage() {
     const lumi = runtime.lumi.useLumi()
@@ -45,6 +51,26 @@ export default function (runtime) {
     const [chunksDoc, setChunksDoc] = useState(null)
     const [removingDoc, setRemovingDoc] = useState(null)
     const [busyDocId, setBusyDocId] = useState(0)
+
+    // Import modal sidebar parameter state (shared cleanly across File / Q&A / Web modes).
+    const [targetBaseId, setTargetBaseId] = useState(0)
+    const [chunkStrategy, setChunkStrategy] = useState('heading')
+    const [chunkSize, setChunkSize] = useState(800)
+    const [chunkOverlap, setChunkOverlap] = useState(100)
+    const [chunkPreset, setChunkPreset] = useState('balanced')
+    const [chunkDelimiter, setChunkDelimiter] = useState('')
+    const [urlsInput, setUrlsInput] = useState('')
+    const [downloadingTpl, setDownloadingTpl] = useState(false)
+
+    // Keep latest sidebar options in a ref so concurrent queue workers always read fresh values.
+    const importOptsRef = useRef({})
+    importOptsRef.current = {
+      targetBaseId,
+      chunkStrategy,
+      chunkSize,
+      chunkOverlap,
+      chunkDelimiter,
+    }
 
     useEffect(() => {
       const timer = setTimeout(() => {
@@ -98,18 +124,39 @@ export default function (runtime) {
       return m
     }, [bases])
     const baseOptions = useMemo(() => bases.map(b => ({ value: String(b.id), label: b.name })), [bases])
+    const enabledBaseOptions = useMemo(() => enabledBases.map(b => ({ value: String(b.id), label: b.name })), [enabledBases])
+
     const sourceOptions = useMemo(() => [
       { value: 'file', label: t('knowledge.sourceFile', 'File') },
-      { value: 'text', label: t('knowledge.sourceText', 'Text') },
       { value: 'url', label: t('knowledge.sourceUrl', 'Web') },
       { value: 'qa', label: t('knowledge.sourceQa', 'Q&A') },
     ], [t])
-    const sourceValueMap = useMemo(() => Object.fromEntries(sourceOptions.map(o => [o.value, o.label])), [sourceOptions])
+    const sourceValueMap = useMemo(() => ({
+      file: t('knowledge.sourceFile', 'File'),
+      text: t('knowledge.sourceFile', 'File'),
+      url: t('knowledge.sourceUrl', 'Web'),
+      qa: t('knowledge.sourceQa', 'Q&A'),
+    }), [t])
 
-    const selectedBase = useMemo(
-      () => enabledBases.find(b => String(b.id) === String(filterModel.knowledge_base_id || '')) || enabledBases[0] || null,
-      [enabledBases, filterModel.knowledge_base_id],
-    )
+    const syncBaseDefaults = useCallback((base) => {
+      if (!base) return
+      const nextStrategy = base.chunk_strategy === 'qa' ? 'heading' : (base.chunk_strategy || 'heading')
+      const nextSize = base.chunk_size || 800
+      const nextOverlap = base.chunk_overlap ?? 100
+      setTargetBaseId(base.id)
+      setChunkStrategy(nextStrategy)
+      setChunkSize(nextSize)
+      setChunkOverlap(nextOverlap)
+      setChunkPreset(detectChunkPreset(nextSize, nextOverlap))
+      setChunkDelimiter(base.chunk_delimiter || '')
+    }, [])
+
+    const openImport = () => {
+      const initial = enabledBases.find(b => String(b.id) === String(filterModel.knowledge_base_id || '')) || enabledBases[0]
+      syncBaseDefaults(initial)
+      setUrlsInput('')
+      setImporting(true)
+    }
 
     const activeFilters = [filterModel.knowledge_base_id, filterModel.source_type].filter(Boolean).length
 
@@ -162,6 +209,210 @@ export default function (runtime) {
       }
     }
 
+    async function downloadQATemplate() {
+      if (downloadingTpl) return
+      setDownloadingTpl(true)
+      try {
+        const res = await fetch('/api/admin/knowledge/documents/qa/template', { credentials: 'include' })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const blob = await res.blob()
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = 'knowledge-qa-template.xlsx'
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        URL.revokeObjectURL(url)
+      }
+      catch (err) {
+        toast.open({ tone: 'danger', message: err?.message || 'Download failed' })
+      }
+      finally {
+        setDownloadingTpl(false)
+      }
+    }
+
+    const strategyOptions = useMemo(() => [
+      { value: 'heading', label: t('knowledge.strategyHeading', 'Heading / paragraph') },
+      { value: 'fixed', label: t('knowledge.strategyFixed', 'Fixed length') },
+      { value: 'delimiter', label: t('knowledge.strategyDelimiter', 'Custom delimiter') },
+    ], [t])
+
+    const renderBaseField = (disabled) => h(ui.LumiFormField, {
+      label: t('knowledge.targetBase', 'Target knowledge base'),
+      required: true,
+      disabled,
+    },
+    h(ui.LumiSelect, {
+      value: targetBaseId ? String(targetBaseId) : null,
+      disabled,
+      options: enabledBaseOptions,
+      onChange: next => {
+        if (!next) return
+        const found = enabledBases.find(b => String(b.id) === String(next))
+        syncBaseDefaults(found)
+      },
+    }))
+
+    const renderChunkFields = (disabled) => h(Fragment, null,
+      h(ui.LumiFormField, { label: t('knowledge.chunkStrategy', 'Chunk strategy'), disabled },
+        h(admin.LumiSegmented, {
+          fullWidth: true,
+          value: chunkStrategy,
+          options: strategyOptions,
+          onChange: next => { if (!disabled && next) setChunkStrategy(next) },
+        })),
+      h(ChunkGranularityControl, {
+        strategy: chunkStrategy,
+        preset: chunkPreset,
+        chunkSize,
+        chunkOverlap,
+        delimiter: chunkDelimiter,
+        disabled,
+        onPresetChange: (next, vals) => {
+          setChunkPreset(next)
+          if (vals) {
+            setChunkSize(vals.size)
+            setChunkOverlap(vals.overlap)
+          }
+        },
+        onSizeChange: setChunkSize,
+        onOverlapChange: setChunkOverlap,
+        onDelimiterChange: setChunkDelimiter,
+      }))
+
+    const importModes = useMemo(() => [
+      {
+        key: 'file',
+        label: t('knowledge.sourceFile', 'File'),
+        icon: 'file-02',
+        kind: 'file',
+        accept: DOC_ACCEPT,
+        acceptHint: t('knowledge.fileAcceptHint', 'MD / TXT / PDF / DOCX / XLSX / CSV / HTML, max 20 MB'),
+        maxFileSize: MAX_FILE_BYTES,
+        renderSidebar: ({ disabled }) => h(Fragment, null,
+          renderBaseField(disabled),
+          renderChunkFields(disabled)),
+        onProcessItem: async ({ file }) => {
+          const opts = importOptsRef.current
+          if (!opts.targetBaseId) throw new Error(t('knowledge.targetBase', 'Target knowledge base'))
+          const form = new FormData()
+          form.append('knowledge_base_id', String(opts.targetBaseId))
+          form.append('chunk_strategy', opts.chunkStrategy || 'heading')
+          form.append('chunk_size', String(Number(opts.chunkSize) || 800))
+          form.append('chunk_overlap', String(Number(opts.chunkOverlap) || 0))
+          if (opts.chunkDelimiter) form.append('chunk_delimiter', opts.chunkDelimiter)
+          form.append('files', file)
+          return lumi.getDataProvider().custom({ url: 'knowledge/documents', method: 'POST', payload: form })
+        },
+      },
+      {
+        key: 'qa',
+        label: t('knowledge.sourceQa', 'Q&A'),
+        icon: 'message-question',
+        kind: 'file',
+        accept: '.xlsx,.csv',
+        acceptHint: t('knowledge.qaAcceptHint', 'Upload XLSX or CSV with Question and Answer columns'),
+        maxFileSize: MAX_FILE_BYTES,
+        renderSidebar: ({ disabled }) => h(Fragment, null,
+          renderBaseField(disabled),
+          h(ui.LumiButton, {
+            icon: 'download',
+            appearance: 'outline',
+            loading: downloadingTpl,
+            label: t('knowledge.downloadQaTemplate', 'Download Q&A template (.xlsx)'),
+            onClick: () => void downloadQATemplate(),
+          })),
+        onProcessItem: async ({ file }) => {
+          const opts = importOptsRef.current
+          if (!opts.targetBaseId) throw new Error(t('knowledge.targetBase', 'Target knowledge base'))
+          const form = new FormData()
+          form.append('knowledge_base_id', String(opts.targetBaseId))
+          form.append('file', file)
+          return lumi.getDataProvider().custom({ url: 'knowledge/documents/qa/upload', method: 'POST', payload: form })
+        },
+      },
+      {
+        key: 'url',
+        label: t('knowledge.sourceUrl', 'Web'),
+        icon: 'globe-02',
+        kind: 'items',
+        emptyTitle: t('knowledge.urlEmptyTitle', 'No URLs queued'),
+        emptyDescription: t('knowledge.urlEmptyDesc', 'Enter one or more web URLs on the left and add them to the queue'),
+        renderSidebar: ({ disabled, addItems }) => h(Fragment, null,
+          renderBaseField(disabled),
+          h(ui.LumiFormField, {
+            label: t('knowledge.urlsLabel', 'Web URLs (one per line)'),
+            widget: 'Textarea',
+            rows: 5,
+            disabled,
+            placeholder: 'https://example.com/docs',
+            value: urlsInput,
+            onChange: setUrlsInput,
+          }),
+          h(ui.LumiButton, {
+            icon: 'plus',
+            appearance: 'outline',
+            disabled: disabled || !urlsInput.trim(),
+            label: t('knowledge.addToQueue', 'Add to queue'),
+            onClick: () => {
+              const lines = urlsInput.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+              const valid = []
+              let invalid = 0
+              for (const line of lines) {
+                if (/^https?:\/\/\S+$/i.test(line)) {
+                  valid.push({ id: line, label: line, icon: 'globe-02', payload: { url: line } })
+                }
+                else {
+                  invalid += 1
+                }
+              }
+              if (valid.length > 0) {
+                addItems(valid)
+                setUrlsInput('')
+              }
+              if (invalid > 0) {
+                toast.open({ tone: 'warning', message: t('knowledge.urlInvalidToast', 'Skipped {count} invalid URL(s)', { count: invalid }) })
+              }
+            },
+          }),
+          renderChunkFields(disabled)),
+        onProcessItem: async ({ payload }) => {
+          const opts = importOptsRef.current
+          if (!opts.targetBaseId) throw new Error(t('knowledge.targetBase', 'Target knowledge base'))
+          return lumi.getDataProvider().custom({
+            url: 'knowledge/documents/url',
+            method: 'POST',
+            payload: {
+              knowledge_base_id: opts.targetBaseId,
+              urls: [payload.url],
+              chunk_strategy: opts.chunkStrategy || 'heading',
+              chunk_size: Number(opts.chunkSize) || 800,
+              chunk_overlap: Number(opts.chunkOverlap) || 0,
+              chunk_delimiter: opts.chunkDelimiter || '',
+            },
+          })
+        },
+      },
+    ], [
+      t,
+      enabledBaseOptions,
+      enabledBases,
+      targetBaseId,
+      chunkStrategy,
+      chunkPreset,
+      chunkSize,
+      chunkOverlap,
+      chunkDelimiter,
+      urlsInput,
+      downloadingTpl,
+      strategyOptions,
+      lumi,
+      toast,
+      syncBaseDefaults,
+    ])
+
     const displayDocs = useMemo(() => docs.map(d => ({
       ...d,
       display_title: d.title || d.filename || ('#' + d.id),
@@ -204,7 +455,7 @@ export default function (runtime) {
                   icon: 'upload',
                   appearance: 'solid',
                   label: t('knowledge.import', 'Import'),
-                  onClick: () => setImporting(true),
+                  onClick: openImport,
                 })
               : h(ui.LumiButton, {
                   icon: 'plus',
@@ -301,14 +552,15 @@ export default function (runtime) {
           ],
         },
       }),
-      importing && enabledBases.length > 0
-        ? h(ImportDrawer, {
-            bases: enabledBases,
-            base: selectedBase,
-            onClose: () => setImporting(false),
-            onImported: () => { void loadDocs() },
-          })
-        : null,
+      h(admin.LumiImportDialog, {
+        open: importing && enabledBases.length > 0,
+        onOpenChange: setImporting,
+        title: t('knowledge.importTitle', 'Batch import'),
+        modes: importModes,
+        defaultMode: 'file',
+        concurrency: 2,
+        onComplete: () => { void loadDocs() },
+      }),
       chunksDoc
         ? h(ChunksDrawer, {
             doc: chunksDoc,
