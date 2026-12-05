@@ -131,7 +131,15 @@ func (state *controller) listBases(ctx *route.Context) error {
 			CharCount:     st.CharCount,
 		})
 	}
-	return ctx.JSON(map[string]any{"data": out, "meta": map[string]int{"total": len(out)}})
+	scopes, err := state.ListScopes(ctx.Context())
+	if err != nil {
+		return err
+	}
+	return ctx.JSON(map[string]any{
+		"data":   out,
+		"scopes": scopes,
+		"meta":   map[string]int{"total": len(out)},
+	})
 }
 
 func (state *controller) getBase(ctx *route.Context) error {

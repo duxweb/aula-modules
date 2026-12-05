@@ -9,6 +9,8 @@ const WORKSPACE_STYLE = `
 .kb-ws__hit-grid{display:grid;grid-template-columns:17.5rem minmax(0,1fr);gap:var(--lumi-space-4);align-items:start}
 .kb-ws__mark{padding:0 2px;border-radius:var(--lumi-radius-sm);background:color-mix(in oklab,var(--lumi-ui-tone-warning) 26%,transparent);color:var(--foreground)}
 .kb-ws__err-icon{display:inline-flex;align-items:center;justify-content:center;padding:2px;border-radius:var(--lumi-radius-item);color:var(--lumi-text-danger);cursor:help}
+.kb-ws__search{flex:0 1 15rem;width:15rem;min-width:11rem;max-width:100%}
+.kb-ws__search-grow{flex:1 1 auto;min-width:0}
 @media (max-width:900px){.kb-ws__hit-grid{grid-template-columns:minmax(0,1fr)}}
 `
 
@@ -31,10 +33,13 @@ function renderHighlight(h, text) {
   })
 }
 
-function scopeLabel(t, scope) {
-  if (!scope || scope === 'general') return t('knowledge.scopeGeneral', 'General')
-  if (scope === 'admin') return t('knowledge.scopeAdmin', 'Admin')
-  return `${t('knowledge.scopeCustom', 'Extension')}: ${scope}`
+function resolveScopeLabel(t, scopeMap, scope) {
+  const key = scope || 'general'
+  const spec = scopeMap[key]
+  if (spec?.label_key) return t(spec.label_key, spec.label || key)
+  if (spec?.label) return spec.label
+  if (key === 'general') return t('knowledge.scopeGeneral', 'General')
+  return key
 }
 
 export function createWorkspace(runtime) {
@@ -44,10 +49,27 @@ export function createWorkspace(runtime) {
   const ImportDrawer = createImportDrawer(runtime)
   const ChunksDrawer = createChunksDrawer(runtime)
 
-  return function KnowledgeWorkspace({ base, allow, onBack, onBaseUpdated }) {
+  return function KnowledgeWorkspace({ base, scopes = [], allow, onBack, onBaseUpdated }) {
     const lumi = runtime.lumi.useLumi()
     const toast = runtime.lumi.useToast()
     const { t } = ui.useUiText()
+
+    const scopeMap = useMemo(() => {
+      const m = {}
+      for (const s of scopes) m[s.key] = s
+      return m
+    }, [scopes])
+    const selectableScopes = useMemo(() => {
+      const list = scopes.filter(s => s.allow_manual_create !== false)
+      const curKey = base.scope || 'general'
+      if (curKey && !list.some(s => s.key === curKey)) {
+        list.push(scopeMap[curKey] || { key: curKey, label: curKey, allow_manual_create: false })
+      }
+      return list
+    }, [scopes, scopeMap, base.scope])
+    const scopeLocked = Boolean(base.scope && scopeMap[base.scope] && scopeMap[base.scope].allow_manual_create === false)
+    const showScopeField = selectableScopes.length > 1 || scopeLocked
+    const showScopeIdField = scopes.length > 1 || Boolean(base.scope_id)
 
     const [tab, setTab] = useState('documents')
     const [docs, setDocs] = useState([])
@@ -329,12 +351,15 @@ export function createWorkspace(runtime) {
             ],
             onChange: next => { setDocSource(next || ''); setDocPage(1) },
           }),
-          h(ui.LumiInput, {
-            value: docKeyword,
-            clearable: true,
-            placeholder: t('knowledge.docSearchPlaceholder', 'Search document title, filename, or URL'),
-            onChange: val => { setDocKeyword(val); setDocPage(1) },
-          }))),
+          h('div', { className: 'lumi-list-page__search kb-ws__search' },
+            h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
+            h(ui.LumiInput, {
+              value: docKeyword,
+              clearable: true,
+              placeholder: t('knowledge.docSearchPlaceholder', 'Search documents'),
+              ariaLabel: t('knowledge.docSearchPlaceholder', 'Search documents'),
+              onChange: val => { setDocKeyword(val); setDocPage(1) },
+            })))),
       !docsLoading && displayDocs.length === 0
         ? h(admin.LumiEmptyState, {
             kind: 'empty',
@@ -419,11 +444,13 @@ export function createWorkspace(runtime) {
         })),
       h('div', { className: 'flex flex-col gap-4 min-w-0' },
         h('form', { className: 'flex items-center gap-2', onSubmit: runHitTest },
-          h('div', { className: 'flex-1 min-w-0' },
+          h('div', { className: 'lumi-list-page__search kb-ws__search-grow' },
+            h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
             h(ui.LumiInput, {
               value: query,
               clearable: true,
               placeholder: t('knowledge.hitQuery', 'Enter a test query or keywords'),
+              ariaLabel: t('knowledge.hitQuery', 'Enter a test query or keywords'),
               onChange: setQuery,
             })),
           h(ui.LumiButton, {
@@ -475,28 +502,31 @@ export function createWorkspace(runtime) {
 
     const settingsTab = h('div', { className: 'flex flex-col gap-4 pt-4' },
       h('div', { className: 'lumi-box flex flex-col gap-4' },
-        h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
-          h(ui.LumiFormField, { label: t('knowledge.name', 'Name'), required: true, disabled: !allow.edit, value: form.name, onChange: v => setForm(c => ({ ...c, name: v })) }),
-          h(ui.LumiFormField, { label: t('knowledge.scope', 'Scope'), disabled: !allow.edit },
-            h(ui.LumiSelect, {
-              value: form.scope === 'general' || form.scope === 'admin' ? form.scope : form.scope,
-              disabled: !allow.edit,
-              options: [
-                { value: 'general', label: t('knowledge.scopeGeneral', 'General') },
-                { value: 'admin', label: t('knowledge.scopeAdmin', 'Admin') },
-                ...(form.scope && form.scope !== 'general' && form.scope !== 'admin' ? [{ value: form.scope, label: form.scope }] : []),
-              ],
-              onChange: v => v && setForm(c => ({ ...c, scope: v })),
-            }))),
-        h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
-          h(ui.LumiFormField, {
-            label: t('knowledge.scopeId', 'Scope ID'),
-            help: t('knowledge.scopeIdHelp', 'Optional identifier for extensions to isolate bases by site, project, or tenant'),
-            disabled: !allow.edit,
-            value: form.scope_id,
-            onChange: v => setForm(c => ({ ...c, scope_id: v })),
-          }),
-          h(ui.LumiFormField, { label: t('knowledge.description', 'Description'), disabled: !allow.edit, value: form.description, onChange: v => setForm(c => ({ ...c, description: v })) })),
+        showScopeField
+          ? h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
+              h(ui.LumiFormField, { label: t('knowledge.name', 'Name'), required: true, disabled: !allow.edit, value: form.name, onChange: v => setForm(c => ({ ...c, name: v })) }),
+              h(ui.LumiFormField, { label: t('knowledge.scope', 'Scope'), disabled: !allow.edit || scopeLocked },
+                h(ui.LumiSelect, {
+                  value: form.scope || 'general',
+                  disabled: !allow.edit || scopeLocked,
+                  options: selectableScopes.map(s => ({
+                    value: s.key,
+                    label: s.label_key ? t(s.label_key, s.label || s.key) : (s.label || s.key),
+                  })),
+                  onChange: v => v && setForm(c => ({ ...c, scope: v })),
+                })))
+          : h(ui.LumiFormField, { label: t('knowledge.name', 'Name'), required: true, disabled: !allow.edit, value: form.name, onChange: v => setForm(c => ({ ...c, name: v })) }),
+        showScopeIdField || form.scope_id
+          ? h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
+              h(ui.LumiFormField, {
+                label: t('knowledge.scopeId', 'Scope ID'),
+                help: t('knowledge.scopeIdHelp', 'Optional identifier for extensions to isolate bases by site, project, or tenant'),
+                disabled: !allow.edit,
+                value: form.scope_id,
+                onChange: v => setForm(c => ({ ...c, scope_id: v })),
+              }),
+              h(ui.LumiFormField, { label: t('knowledge.description', 'Description'), disabled: !allow.edit, value: form.description, onChange: v => setForm(c => ({ ...c, description: v })) }))
+          : h(ui.LumiFormField, { label: t('knowledge.description', 'Description'), disabled: !allow.edit, value: form.description, onChange: v => setForm(c => ({ ...c, description: v })) }),
         h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
           h(ui.LumiFormField, { label: t('knowledge.icon', 'Icon') },
             h(ui.LumiIconPicker, { value: form.icon, color: form.color, disabled: !allow.edit, onChange: v => setForm(c => ({ ...c, icon: v || 'book-open-01' })) })),
@@ -561,10 +591,10 @@ export function createWorkspace(runtime) {
       h(admin.LumiPageHeader, {
         title: base.name,
         description: [
-          scopeLabel(t, base.scope),
+          (scopes.length > 1 || (base.scope && base.scope !== 'general') || base.scope_id) ? resolveScopeLabel(t, scopeMap, base.scope) : '',
           base.scope_id ? `#${base.scope_id}` : '',
           base.description || '',
-        ].filter(Boolean).join(' · '),
+        ].filter(Boolean).join(' · ') || undefined,
         actions: h('div', { className: 'flex items-center gap-2' },
           h(ui.LumiButton, {
             icon: 'arrow-left-01',

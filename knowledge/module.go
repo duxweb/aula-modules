@@ -16,6 +16,7 @@ import (
 
 type Module struct {
 	Parsers   map[string]rag.Parser
+	Scopes    []contract.ScopeSpec
 	IndexPath string
 }
 
@@ -25,7 +26,7 @@ func (module Module) Register(_ context.Context, kit *aula.Kit) error {
 	if err := kit.Models(model.KnowledgeBase{}, model.Document{}, model.Chunk{}); err != nil {
 		return err
 	}
-	state, err := service.New(kit, module.Parsers, module.IndexPath)
+	state, err := service.New(kit, module.Parsers, module.IndexPath, module.Scopes...)
 	if err != nil {
 		return err
 	}

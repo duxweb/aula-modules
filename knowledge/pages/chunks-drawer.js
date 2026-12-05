@@ -137,11 +137,13 @@ export function createChunksDrawer(runtime) {
               }))))
         : null,
       h('div', { className: 'flex items-center justify-between gap-3 flex-wrap' },
-        h('div', { className: 'flex-1 min-w-0' },
+        h('div', { className: 'lumi-list-page__search', style: { flex: '1 1 auto', minWidth: 0 } },
+          h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
           h(ui.LumiInput, {
             value: keyword,
             clearable: true,
-            placeholder: t('knowledge.chunkSearchPlaceholder', 'Search chunk content or heading path'),
+            placeholder: t('knowledge.chunkSearchPlaceholder', 'Search chunks or headings'),
+            ariaLabel: t('knowledge.chunkSearchPlaceholder', 'Search chunks or headings'),
             onChange: setKeyword,
           })),
         editable

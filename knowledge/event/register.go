@@ -11,6 +11,7 @@ import (
 
 func Register(kit *aula.Kit, state *service.Service) {
 	kit.Events().On(contract.ParserDrivers, func(context.Context, *event.EventOf[*contract.Parsers]) error { return nil }, event.ListenerName("knowledge.parser.defaults"), event.Meta("aula.source_only", true))
+	kit.Events().On(contract.ScopeDrivers, func(context.Context, *event.EventOf[*contract.Scopes]) error { return nil }, event.ListenerName("knowledge.scope.defaults"), event.Meta("aula.source_only", true))
 
 	_ = aula.Handle(kit, contract.BasesList, func(ctx context.Context, input contract.BasesListInput) ([]contract.BaseSummary, error) {
 		return state.ListBaseSummaries(ctx, input)
@@ -70,6 +71,9 @@ func Boot(ctx context.Context, kit *aula.Kit) error {
 		return err
 	}
 	if err := kit.Events().Emit(ctx, contract.ParserDrivers, &contract.Parsers{Registry: state.Parsers}); err != nil {
+		return err
+	}
+	if err := kit.Events().Emit(ctx, contract.ScopeDrivers, &contract.Scopes{Registry: state.Scopes}); err != nil {
 		return err
 	}
 	return state.SyncFromDB(ctx)

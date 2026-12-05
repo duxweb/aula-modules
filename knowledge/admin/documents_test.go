@@ -21,6 +21,7 @@ import (
 	"github.com/duxweb/aula/setup"
 	"github.com/duxweb/runa/ai/rag"
 	"github.com/duxweb/runa/auth"
+	"github.com/duxweb/runa/event"
 	"github.com/duxweb/runa/storage"
 )
 
@@ -206,5 +207,109 @@ func TestKnowledgeBleveLifecycleScopesAndRPC(t *testing.T) {
 	w = request("GET", fmt.Sprintf("/knowledge/documents/%d/read?around=1", docRes.Data.ID), nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("read status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestDynamicScopeRegistration(t *testing.T) {
+	ctx := context.Background()
+
+	// Part 1: Standalone knowledge module exposes ONLY "general" scope by default.
+	root1 := t.TempDir()
+	db1, err := aula.OpenDatabase(ctx, root1, setup.DatabaseConfig{
+		Driver:      "sqlite",
+		DSN:         filepath.Join(root1, "default.db"),
+		TablePrefix: "test_",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db1.Close(ctx)
+
+	app1 := aula.New().Database(db1).Use(knowledge.Module{IndexPath: ":memory:"})
+	app1.Kit().Auth().Auth("default", auth.AuthFunc(func(any) (*auth.Info, error) {
+		return &auth.Info{Data: map[string]any{"id": 1, "permissions": []string{"*"}}}, nil
+	}))
+	if err := app1.Freeze(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer app1.Runa().Shutdown(ctx)
+
+	req := func(app *aula.App, method, path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/api/admin"+path, nil)
+		w := httptest.NewRecorder()
+		app.Kit().RouteRegistry().Handler().ServeHTTP(w, r)
+		return w
+	}
+
+	w := req(app1, "GET", "/knowledge-bases")
+	if w.Code != http.StatusOK {
+		t.Fatalf("list default bases: status=%d body=%s", w.Code, w.Body.String())
+	}
+	var listRes struct {
+		Scopes []contract.ScopeSpec `json:"scopes"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &listRes); err != nil {
+		t.Fatal(err)
+	}
+	if len(listRes.Scopes) != 1 || listRes.Scopes[0].Key != contract.ScopeGeneral {
+		t.Fatalf("expected only default general scope, got %+v", listRes.Scopes)
+	}
+
+	// Part 2: Consumer module registers "shop" via ScopeDrivers; unregistered "cms"
+	// created via EnsureBase also appears as a fallback entry with allow_manual_create=false.
+	root2 := t.TempDir()
+	db2, err := aula.OpenDatabase(ctx, root2, setup.DatabaseConfig{
+		Driver:      "sqlite",
+		DSN:         filepath.Join(root2, "ext.db"),
+		TablePrefix: "test_",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db2.Close(ctx)
+
+	app2 := aula.New().Database(db2).Use(knowledge.Module{IndexPath: ":memory:"})
+	app2.Kit().Auth().Auth("default", auth.AuthFunc(func(any) (*auth.Info, error) {
+		return &auth.Info{Data: map[string]any{"id": 1, "permissions": []string{"*"}}}, nil
+	}))
+	app2.Kit().Events().On(contract.ScopeDrivers, func(_ context.Context, ev *event.EventOf[*contract.Scopes]) error {
+		ev.Payload.Registry.Register(contract.ScopeSpec{
+			Key:               "shop",
+			Label:             "Shop",
+			Tone:              "brand",
+			AllowManualCreate: true,
+			Order:             20,
+		})
+		return nil
+	})
+	if err := app2.Freeze(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer app2.Runa().Shutdown(ctx)
+
+	if _, err := aula.Request(ctx, app2.Kit(), contract.EnsureBase, contract.EnsureBaseInput{
+		Scope:   "cms",
+		ScopeID: "site-1",
+		Name:    "CMS Docs",
+	}); err != nil {
+		t.Fatalf("EnsureBase cms: %v", err)
+	}
+
+	w = req(app2, "GET", "/knowledge-bases")
+	if w.Code != http.StatusOK {
+		t.Fatalf("list ext bases: status=%d body=%s", w.Code, w.Body.String())
+	}
+	listRes.Scopes = nil
+	if err := json.Unmarshal(w.Body.Bytes(), &listRes); err != nil {
+		t.Fatal(err)
+	}
+	if len(listRes.Scopes) != 3 {
+		t.Fatalf("expected 3 scopes (general, shop, cms), got %+v", listRes.Scopes)
+	}
+	if listRes.Scopes[0].Key != "general" || listRes.Scopes[1].Key != "shop" || !listRes.Scopes[1].AllowManualCreate {
+		t.Fatalf("unexpected registered scopes: %+v", listRes.Scopes)
+	}
+	if listRes.Scopes[2].Key != "cms" || listRes.Scopes[2].AllowManualCreate {
+		t.Fatalf("expected fallback cms scope with allow_manual_create=false, got %+v", listRes.Scopes[2])
 	}
 }

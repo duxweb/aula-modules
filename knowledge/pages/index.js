@@ -14,6 +14,7 @@ const STYLE = `
 .kb-list__stats dd{margin:0;font-size:var(--lumi-fs-title);font-variant-numeric:tabular-nums;line-height:var(--lumi-leading-tight)}
 .kb-list__card{transition:border-color .15s}
 .kb-list__card:hover{border-color:color-mix(in oklab,var(--foreground) 18%,var(--border))}
+.kb-list__search{flex:0 1 16rem;width:16rem;min-width:12rem;max-width:100%}
 `
 
 function tileStyle(color) {
@@ -30,10 +31,21 @@ function formatCompact(n) {
   return String(v)
 }
 
-function scopeBadge(t, scope) {
-  if (!scope || scope === 'general') return { label: t('knowledge.scopeGeneral', 'General'), tone: 'neutral' }
-  if (scope === 'admin') return { label: t('knowledge.scopeAdmin', 'Admin'), tone: 'info' }
-  return { label: `${t('knowledge.scopeCustom', 'Extension')}: ${scope}`, tone: 'brand' }
+const DEFAULT_SCOPES = [{
+  key: 'general',
+  label: 'General',
+  label_key: 'knowledge.scopeGeneral',
+  tone: 'neutral',
+  allow_manual_create: true,
+  builtin: true,
+}]
+
+function resolveScope(t, scopeMap, scope) {
+  const key = scope || 'general'
+  const spec = scopeMap[key]
+  const label = spec?.label_key ? t(spec.label_key, spec.label || key) : (spec?.label || (key === 'general' ? t('knowledge.scopeGeneral', 'General') : key))
+  const tone = spec?.tone || (key === 'general' ? 'neutral' : 'brand')
+  return { key, label, tone }
 }
 
 export default function (runtime) {
@@ -43,7 +55,7 @@ export default function (runtime) {
   const useAccess = runtime.lumi.useAccess ?? (() => () => true)
   const Workspace = createWorkspace(runtime)
 
-  function BaseDrawer({ initial, editable, onClose, onSaved }) {
+  function BaseDrawer({ initial, scopes, editable, onClose, onSaved }) {
     const lumi = runtime.lumi.useLumi()
     const toast = runtime.lumi.useToast()
     const { t } = ui.useUiText()
@@ -62,6 +74,28 @@ export default function (runtime) {
       enabled: initial?.enabled ?? true,
     }))
     const set = (k, v) => setValues(cur => ({ ...cur, [k]: v }))
+
+    const scopeList = Array.isArray(scopes) && scopes.length > 0 ? scopes : DEFAULT_SCOPES
+    const scopeMap = useMemo(() => {
+      const m = {}
+      for (const s of scopeList) m[s.key] = s
+      return m
+    }, [scopeList])
+    const selectableScopes = useMemo(() => {
+      const list = scopeList.filter(s => s.allow_manual_create !== false)
+      const curKey = initial?.scope || ''
+      if (curKey && !list.some(s => s.key === curKey)) {
+        list.push(scopeMap[curKey] || { key: curKey, label: curKey, allow_manual_create: false })
+      }
+      return list
+    }, [scopeList, scopeMap, initial?.scope])
+    const scopeLocked = Boolean(initial?.id && initial?.scope && scopeMap[initial.scope] && scopeMap[initial.scope].allow_manual_create === false)
+    const showScopeField = selectableScopes.length > 1 || scopeLocked
+    const showScopeIdField = scopeList.length > 1 || Boolean(values.scope_id)
+    const scopeOptions = selectableScopes.map(s => ({
+      value: s.key,
+      label: s.label_key ? t(s.label_key, s.label || s.key) : (s.label || s.key),
+    }))
 
     async function save() {
       if (saving) return
@@ -108,23 +142,31 @@ export default function (runtime) {
     h('div', { className: 'flex flex-col gap-4' },
       h(ui.LumiFormField, { label: t('knowledge.name', 'Name'), required: true, disabled: !editable, value: values.name, onChange: v => set('name', v) }),
       h(ui.LumiFormField, { label: t('knowledge.description', 'Description'), disabled: !editable, value: values.description, onChange: v => set('description', v) }),
-      h(ui.LumiFormField, { label: t('knowledge.scope', 'Scope') },
-        h(admin.LumiSegmented, {
-          fullWidth: true,
-          value: values.scope === 'admin' ? 'admin' : 'general',
-          options: [
-            { value: 'general', label: t('knowledge.scopeGeneral', 'General') },
-            { value: 'admin', label: t('knowledge.scopeAdmin', 'Admin') },
-          ],
-          onChange: next => { if (editable && next) set('scope', next) },
-        })),
-      h(ui.LumiFormField, {
-        label: t('knowledge.scopeId', 'Scope ID'),
-        help: t('knowledge.scopeIdHelp', 'Optional identifier for extensions to isolate bases by site, project, or tenant'),
-        disabled: !editable,
-        value: values.scope_id,
-        onChange: v => set('scope_id', v),
-      }),
+      showScopeField
+        ? h(ui.LumiFormField, { label: t('knowledge.scope', 'Scope'), disabled: !editable || scopeLocked },
+            scopeOptions.length <= 3
+              ? h(admin.LumiSegmented, {
+                  fullWidth: true,
+                  value: values.scope || 'general',
+                  options: scopeOptions,
+                  onChange: next => { if (editable && !scopeLocked && next) set('scope', next) },
+                })
+              : h(ui.LumiSelect, {
+                  value: values.scope || 'general',
+                  disabled: !editable || scopeLocked,
+                  options: scopeOptions,
+                  onChange: next => { if (next) set('scope', next) },
+                }))
+        : null,
+      showScopeIdField
+        ? h(ui.LumiFormField, {
+            label: t('knowledge.scopeId', 'Scope ID'),
+            help: t('knowledge.scopeIdHelp', 'Optional identifier for extensions to isolate bases by site, project, or tenant'),
+            disabled: !editable,
+            value: values.scope_id,
+            onChange: v => set('scope_id', v),
+          })
+        : null,
       h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, { label: t('knowledge.icon', 'Icon') },
           h(ui.LumiIconPicker, { value: values.icon, color: values.color, disabled: !editable, onChange: v => set('icon', v || 'book-open-01') })),
@@ -164,6 +206,7 @@ export default function (runtime) {
     const can = useAccess()
 
     const [bases, setBases] = useState([])
+    const [scopes, setScopes] = useState(DEFAULT_SCOPES)
     const [loading, setLoading] = useState(true)
     const [scopeFilter, setScopeFilter] = useState('')
     const [search, setSearch] = useState('')
@@ -186,6 +229,9 @@ export default function (runtime) {
       try {
         const res = await lumi.getDataProvider().custom({ url: 'knowledge-bases', method: 'GET' })
         setBases(Array.isArray(res?.data) ? res.data : [])
+        if (Array.isArray(res?.scopes) && res.scopes.length > 0) {
+          setScopes(res.scopes)
+        }
       }
       catch (err) {
         toast.open({ tone: 'danger', message: err?.message || 'Failed to load knowledge bases' })
@@ -233,25 +279,32 @@ export default function (runtime) {
 
     const activeBase = useMemo(() => bases.find(b => b.id === activeId) || null, [bases, activeId])
 
+    const scopeMap = useMemo(() => {
+      const m = {}
+      for (const s of scopes) m[s.key] = s
+      return m
+    }, [scopes])
+    const showScopeFilter = scopes.length > 1
+
     const visibleBases = useMemo(() => {
       const q = search.trim().toLowerCase()
+      const activeScope = showScopeFilter && scopeFilter && scopeMap[scopeFilter] ? scopeFilter : ''
       return bases.filter(b => {
         const sc = b.scope || 'general'
-        if (scopeFilter === 'general' && sc !== 'general') return false
-        if (scopeFilter === 'admin' && sc !== 'admin') return false
-        if (scopeFilter === 'custom' && (sc === 'general' || sc === 'admin')) return false
+        if (activeScope && sc !== activeScope) return false
         if (!q) return true
         return (b.name || '').toLowerCase().includes(q)
           || (b.description || '').toLowerCase().includes(q)
           || sc.toLowerCase().includes(q)
           || (b.scope_id || '').toLowerCase().includes(q)
       })
-    }, [bases, scopeFilter, search])
+    }, [bases, scopeFilter, showScopeFilter, scopeMap, search])
 
     if (activeBase) {
       return h(admin.LumiPage, { stack: true, ariaLabel: activeBase.name },
         h(Workspace, {
           base: activeBase,
+          scopes,
           allow,
           onBack: () => selectBase(0),
           onBaseUpdated: () => { void load() },
@@ -273,22 +326,28 @@ export default function (runtime) {
           : undefined,
       }),
       h('div', { className: 'flex items-center justify-between gap-3 flex-wrap' },
-        h(admin.LumiSegmented, {
-          value: scopeFilter,
-          onChange: next => setScopeFilter(next ?? ''),
-          options: [
-            { value: '', label: t('knowledge.scopeAll', 'All scopes') },
-            { value: 'general', label: t('knowledge.scopeGeneral', 'General') },
-            { value: 'admin', label: t('knowledge.scopeAdmin', 'Admin') },
-            { value: 'custom', label: t('knowledge.scopeCustom', 'Extension') },
-          ],
-        }),
-        h(ui.LumiInput, {
-          value: search,
-          clearable: true,
-          placeholder: t('knowledge.searchPlaceholder', 'Search by name, description, or scope'),
-          onChange: setSearch,
-        })),
+        showScopeFilter
+          ? h(admin.LumiSegmented, {
+              value: scopeFilter && scopeMap[scopeFilter] ? scopeFilter : '',
+              onChange: next => setScopeFilter(next ?? ''),
+              options: [
+                { value: '', label: t('knowledge.scopeAll', 'All scopes') },
+                ...scopes.map(s => ({
+                  value: s.key,
+                  label: s.label_key ? t(s.label_key, s.label || s.key) : (s.label || s.key),
+                })),
+              ],
+            })
+          : null,
+        h('div', { className: 'lumi-list-page__search kb-list__search' },
+          h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
+          h(ui.LumiInput, {
+            value: search,
+            clearable: true,
+            placeholder: t('knowledge.searchPlaceholder', 'Search knowledge bases'),
+            ariaLabel: t('knowledge.searchPlaceholder', 'Search knowledge bases'),
+            onChange: setSearch,
+          }))),
       loading
         ? h(admin.LumiLoadingState, null)
         : visibleBases.length === 0
@@ -296,11 +355,12 @@ export default function (runtime) {
               kind: 'empty',
               surface: 'dashed',
               title: t('knowledge.emptyBases', 'No knowledge bases yet'),
-              reason: t('knowledge.emptyBasesHint', 'Create a general or admin knowledge base for full-text search and AI agents'),
+              reason: t('knowledge.emptyBasesHint', 'Create a knowledge base to import documents for full-text search and AI agents'),
             })
           : h('div', { className: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' },
               visibleBases.map(base => {
-                const sc = scopeBadge(t, base.scope)
+                const sc = resolveScope(t, scopeMap, base.scope)
+                const showBadge = showScopeFilter || (base.scope && base.scope !== 'general') || Boolean(base.scope_id)
                 return h('article', {
                   key: base.id,
                   className: 'kb-list__card lumi-box flex flex-col gap-3',
@@ -315,8 +375,10 @@ export default function (runtime) {
                   h('div', { className: 'min-w-0 flex-1' },
                     h('h3', { className: 'm-0 text-body font-semibold truncate' }, base.name),
                     h('p', { className: 'mt-1 mb-0 text-body text-muted-foreground truncate' }, base.description || (base.scope_id ? `#${base.scope_id}` : t('knowledge.engineTag', 'Bleve FTS'))))),
-                  h('div', { className: 'flex items-center gap-1 shrink-0' },
-                    h(ui.LumiBadge, { label: sc.label, tone: sc.tone, appearance: 'soft' }))),
+                  showBadge
+                    ? h('div', { className: 'flex items-center gap-1 shrink-0' },
+                        h(ui.LumiBadge, { label: sc.label, tone: sc.tone, appearance: 'soft' }))
+                    : null),
                 h('dl', { className: 'kb-list__stats m-0 cursor-pointer', onClick: () => selectBase(base.id) },
                   h('div', null,
                     h('dt', null, t('knowledge.statDocs', 'Docs')),
@@ -372,6 +434,7 @@ export default function (runtime) {
         ? h(BaseDrawer, {
             key: drawer.mode + ':' + (drawer.item?.id ?? 'new'),
             initial: drawer.item,
+            scopes,
             editable: drawer.mode === 'create' ? allow.create : allow.edit,
             onClose: () => setDrawer(null),
             onSaved: () => { void load() },

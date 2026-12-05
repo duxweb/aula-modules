@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/duxweb/aula"
@@ -18,6 +19,7 @@ import (
 type Service struct {
 	Kit       *aula.Kit
 	Parsers   *rag.ParserRegistry
+	Scopes    *contract.ScopeRegistry
 	Index     *BleveEngine
 	IndexPath string
 }
@@ -35,12 +37,16 @@ func resolveIndexPath(explicit string) string {
 	return ":memory:"
 }
 
-func New(kit *aula.Kit, extra map[string]rag.Parser, indexPath string) (*Service, error) {
+func New(kit *aula.Kit, extra map[string]rag.Parser, indexPath string, extraScopes ...contract.ScopeSpec) (*Service, error) {
 	parsers := rag.NewDefaultParserRegistry()
 	for extension, parser := range extra {
 		if err := parsers.Replace(extension, parser); err != nil {
 			return nil, err
 		}
+	}
+	scopes := contract.NewScopeRegistry()
+	for _, spec := range extraScopes {
+		scopes.Register(spec)
 	}
 	resolved := resolveIndexPath(indexPath)
 	engine, err := OpenBleveEngine(resolved)
@@ -50,9 +56,44 @@ func New(kit *aula.Kit, extra map[string]rag.Parser, indexPath string) (*Service
 	return &Service{
 		Kit:       kit,
 		Parsers:   parsers,
+		Scopes:    scopes,
 		Index:     engine,
 		IndexPath: resolved,
 	}, nil
+}
+
+// ListScopes returns all registered scopes plus fallback entries for any
+// unregistered scope strings already stored in knowledge_bases.
+func (state *Service) ListScopes(ctx context.Context) ([]contract.ScopeSpec, error) {
+	registered := state.Scopes.List()
+	seen := make(map[string]struct{}, len(registered))
+	for _, spec := range registered {
+		seen[spec.Key] = struct{}{}
+	}
+	rows, err := state.Kit.DB().Use[model.KnowledgeBase]().Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var extras []contract.ScopeSpec
+	for _, b := range rows {
+		sc := strings.TrimSpace(b.Scope)
+		if sc == "" {
+			sc = contract.ScopeGeneral
+		}
+		if _, ok := seen[sc]; ok {
+			continue
+		}
+		seen[sc] = struct{}{}
+		extras = append(extras, contract.ScopeSpec{
+			Key:               sc,
+			Label:             sc,
+			Tone:              "brand",
+			AllowManualCreate: false,
+			Order:             900,
+		})
+	}
+	sort.Slice(extras, func(i, j int) bool { return extras[i].Key < extras[j].Key })
+	return append(registered, extras...), nil
 }
 
 func (state *Service) Close() error {

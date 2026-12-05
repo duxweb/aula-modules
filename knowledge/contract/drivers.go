@@ -1,18 +1,118 @@
 package contract
 
 import (
+	"sort"
+	"strings"
+	"sync"
+
 	"github.com/duxweb/aula"
 	"github.com/duxweb/runa/ai/rag"
 )
 
 const ParserDrivers = "rag.parsers"
 
-const (
-	ScopeGeneral = "general"
-	ScopeAdmin   = "admin"
-)
+// ScopeDrivers is a source-only event emitted during Boot so external modules
+// can register their own knowledge base domain scopes (label, tone, permissions).
+const ScopeDrivers = "knowledge.scopes"
+
+const ScopeGeneral = "general"
 
 type Parsers struct{ Registry *rag.ParserRegistry }
+
+// ScopeSpec describes a registered knowledge base domain scope.
+type ScopeSpec struct {
+	Key               string `json:"key"`
+	Label             string `json:"label"`
+	LabelKey          string `json:"label_key,omitempty"`
+	Description       string `json:"description,omitempty"`
+	DescriptionKey    string `json:"description_key,omitempty"`
+	Tone              string `json:"tone,omitempty"`
+	AllowManualCreate bool   `json:"allow_manual_create"`
+	Builtin           bool   `json:"builtin,omitempty"`
+	Order             int    `json:"order,omitempty"`
+}
+
+// ScopeRegistry holds the default "general" scope plus any scopes registered by
+// external modules during Boot via ScopeDrivers.
+type ScopeRegistry struct {
+	mu    sync.RWMutex
+	items map[string]ScopeSpec
+}
+
+// NewScopeRegistry creates a registry containing only the standalone "general" scope.
+func NewScopeRegistry() *ScopeRegistry {
+	r := &ScopeRegistry{items: make(map[string]ScopeSpec)}
+	r.Register(ScopeSpec{
+		Key:               ScopeGeneral,
+		Label:             "General",
+		LabelKey:          "knowledge.scopeGeneral",
+		Tone:              "neutral",
+		AllowManualCreate: true,
+		Builtin:           true,
+		Order:             10,
+	})
+	return r
+}
+
+// Register adds or updates a scope specification by Key.
+func (r *ScopeRegistry) Register(spec ScopeSpec) {
+	if r == nil {
+		return
+	}
+	key := strings.TrimSpace(spec.Key)
+	if key == "" {
+		return
+	}
+	spec.Key = key
+	if strings.TrimSpace(spec.Label) == "" {
+		spec.Label = key
+	}
+	if strings.TrimSpace(spec.Tone) == "" {
+		spec.Tone = "brand"
+	}
+	if spec.Order == 0 {
+		spec.Order = 100
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.items == nil {
+		r.items = make(map[string]ScopeSpec)
+	}
+	r.items[key] = spec
+}
+
+// Get returns a registered scope specification by key.
+func (r *ScopeRegistry) Get(key string) (ScopeSpec, bool) {
+	if r == nil {
+		return ScopeSpec{}, false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	spec, ok := r.items[strings.TrimSpace(key)]
+	return spec, ok
+}
+
+// List returns all registered scopes sorted by (Order, Key).
+func (r *ScopeRegistry) List() []ScopeSpec {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	out := make([]ScopeSpec, 0, len(r.items))
+	for _, spec := range r.items {
+		out = append(out, spec)
+	}
+	r.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Order != out[j].Order {
+			return out[i].Order < out[j].Order
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out
+}
+
+type Scopes struct{ Registry *ScopeRegistry }
 
 // BasesList returns summary metadata for knowledge bases, filtered optionally by
 // domain scope / scope_id / explicit IDs so extensions and AI assistants stay isolated.
