@@ -236,13 +236,13 @@ export default function (runtime) {
         {
           field: 'limit',
           label: t('knowledge.hitTopK', 'Top K'),
-          widget: 'select',
+          widget: 'chips',
           options: [5, 8, 12, 20].map(n => ({ label: String(n), value: String(n) })),
         },
         {
           field: 'min_score',
           label: t('knowledge.hitMinScore', 'Min score'),
-          widget: 'select',
+          widget: 'chips',
           options: [
             { label: '≥ 0.1', value: '0.1' },
             { label: '≥ 0.3', value: '0.3' },
@@ -253,7 +253,7 @@ export default function (runtime) {
         {
           field: 'title_boost',
           label: t('knowledge.hitTitleBoost', 'Boost titles & headings'),
-          widget: 'select',
+          widget: 'chips',
           options: [
             { label: t('knowledge.status.enabled', 'Enabled'), value: 'on' },
             { label: t('knowledge.status.disabled', 'Disabled'), value: 'off' },
