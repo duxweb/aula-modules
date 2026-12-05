@@ -288,7 +288,7 @@ export default function (runtime) {
 
     const visibleBases = useMemo(() => {
       const q = search.trim().toLowerCase()
-      const activeScope = showScopeFilter && scopeFilter && scopeMap[scopeFilter] ? scopeFilter : ''
+      const activeScope = scopeFilter && scopeMap[scopeFilter] ? scopeFilter : ''
       return bases.filter(b => {
         const sc = b.scope || 'general'
         if (activeScope && sc !== activeScope) return false
@@ -298,7 +298,7 @@ export default function (runtime) {
           || sc.toLowerCase().includes(q)
           || (b.scope_id || '').toLowerCase().includes(q)
       })
-    }, [bases, scopeFilter, showScopeFilter, scopeMap, search])
+    }, [bases, scopeFilter, scopeMap, search])
 
     if (activeBase) {
       return h(admin.LumiPage, { stack: true, ariaLabel: activeBase.name },
@@ -326,19 +326,17 @@ export default function (runtime) {
           : undefined,
       }),
       h('div', { className: 'flex items-center justify-between gap-3 flex-wrap' },
-        showScopeFilter
-          ? h(admin.LumiSegmented, {
-              value: scopeFilter && scopeMap[scopeFilter] ? scopeFilter : '',
-              onChange: next => setScopeFilter(next ?? ''),
-              options: [
-                { value: '', label: t('knowledge.scopeAll', 'All scopes') },
-                ...scopes.map(s => ({
-                  value: s.key,
-                  label: s.label_key ? t(s.label_key, s.label || s.key) : (s.label || s.key),
-                })),
-              ],
-            })
-          : null,
+        h(admin.LumiSegmented, {
+          value: scopeFilter && scopeMap[scopeFilter] ? scopeFilter : '',
+          onChange: next => setScopeFilter(next ?? ''),
+          options: [
+            { value: '', label: t('knowledge.scopeAll', 'All scopes') },
+            ...scopes.map(s => ({
+              value: s.key,
+              label: s.label_key ? t(s.label_key, s.label || s.key) : (s.label || s.key),
+            })),
+          ],
+        }),
         h('div', { className: 'lumi-list-page__search kb-list__search' },
           h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
           h(ui.LumiInput, {
