@@ -39,6 +39,8 @@ func resolveIndexPath(explicit string) string {
 
 func New(kit *aula.Kit, extra map[string]rag.Parser, indexPath string, extraScopes ...contract.ScopeSpec) (*Service, error) {
 	parsers := rag.NewDefaultParserRegistry()
+	_ = parsers.Replace(".html", htmlFileParser{})
+	_ = parsers.Replace(".htm", htmlFileParser{})
 	for extension, parser := range extra {
 		if err := parsers.Replace(extension, parser); err != nil {
 			return nil, err
