@@ -13,7 +13,6 @@ const DOCS_STYLE = `
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024
 const DOC_ACCEPT = '.md,.markdown,.txt,.pdf,.docx,.pptx,.xlsx,.csv,.json,.yaml,.yml,.html,.log'
-const TEXT_PREVIEW_EXTS = ['.md', '.markdown', '.txt', '.csv', '.json', '.yaml', '.yml', '.html', '.htm', '.log']
 
 function parseTagsValue(raw) {
   if (Array.isArray(raw)) return raw.map(s => String(s).trim()).filter(Boolean)
@@ -92,9 +91,6 @@ export default function (runtime) {
     const [syncInterval, setSyncInterval] = useState('')
     const [urlsInput, setUrlsInput] = useState('')
     const [downloadingTpl, setDownloadingTpl] = useState(false)
-
-    const [previewing, setPreviewing] = useState(false)
-    const [previewData, setPreviewData] = useState(null)
 
     // Keep latest sidebar options in a ref so concurrent queue workers always read fresh values.
     const importOptsRef = useRef({})
@@ -270,55 +266,6 @@ export default function (runtime) {
       }
     }
 
-    async function previewFirstQueued(mode, items) {
-      if (previewing) return
-      const first = Array.isArray(items) && items.length > 0 ? items[0] : null
-      if (!first) {
-        toast.open({ tone: 'info', message: t('knowledge.previewEmpty', 'Add at least one item to the queue before previewing') })
-        return
-      }
-      const opts = importOptsRef.current
-      const payload = {}
-      if (opts.overrideChunk) {
-        payload.chunk_strategy = opts.chunkStrategy || 'heading'
-        payload.chunk_size = Number(opts.chunkSize) || 800
-        payload.chunk_overlap = Number(opts.chunkOverlap) || 0
-        if (opts.chunkDelimiter) payload.chunk_delimiter = opts.chunkDelimiter
-      }
-      let title = first.label || first.file?.name || ''
-      if (mode === 'file' || mode === 'qa') {
-        const file = first.file
-        if (!file) return
-        const name = (file.name || '').toLowerCase()
-        const isTextReadable = TEXT_PREVIEW_EXTS.some(ext => name.endsWith(ext))
-        if (!isTextReadable) {
-          toast.open({ tone: 'info', message: t('knowledge.previewUnsupported', 'Binary files are parsed on the server during import') })
-          return
-        }
-        const rawText = (await file.text()).slice(0, 50000)
-        payload.text = rawText
-        if (mode === 'qa') payload.source_type = 'qa'
-      }
-      else {
-        payload.text = first.payload?.url || first.label || ''
-      }
-      setPreviewing(true)
-      try {
-        const res = await lumi.getDataProvider().custom({
-          url: 'knowledge/preview-chunks',
-          method: 'POST',
-          payload,
-        })
-        setPreviewData({ title, preview: res?.data || { chunks: [], toc: [], total_chunks: 0, total_chars: 0 } })
-      }
-      catch (err) {
-        toast.open({ tone: 'danger', message: err?.message || 'Preview failed' })
-      }
-      finally {
-        setPreviewing(false)
-      }
-    }
-
     const activeFilters = [filterModel.knowledge_base_id, filterModel.source_type].filter(Boolean).length
 
     const goBases = () => {
@@ -440,15 +387,6 @@ export default function (runtime) {
             }))
         : null)
 
-    const renderPreviewButton = (mode, items, disabled) => h(ui.LumiButton, {
-      icon: 'view',
-      appearance: 'outline',
-      loading: previewing,
-      disabled: disabled || !Array.isArray(items) || items.length === 0,
-      label: t('knowledge.previewChunks', 'Preview chunks'),
-      onClick: () => void previewFirstQueued(mode, items),
-    })
-
     const renderBaseField = (disabled) => h(ui.LumiFormField, {
       label: t('knowledge.targetBase', 'Target knowledge base'),
       required: true,
@@ -510,11 +448,10 @@ export default function (runtime) {
         accept: DOC_ACCEPT,
         acceptHint: t('knowledge.fileAcceptHint', 'MD / TXT / PDF / DOCX / XLSX / CSV / HTML, max 20 MB'),
         maxFileSize: MAX_FILE_BYTES,
-        renderSidebar: ({ disabled, items }) => h(Fragment, null,
+        renderSidebar: ({ disabled }) => h(Fragment, null,
           renderBaseField(disabled),
           renderGovernanceFields(disabled, false),
-          renderChunkFields(disabled),
-          renderPreviewButton('file', items, disabled)),
+          renderChunkFields(disabled)),
         onProcessItem: async ({ file }) => {
           const opts = importOptsRef.current
           if (!opts.targetBaseId) throw new Error(t('knowledge.targetBase', 'Target knowledge base'))
@@ -544,7 +481,7 @@ export default function (runtime) {
         accept: '.xlsx,.csv',
         acceptHint: t('knowledge.qaAcceptHint', 'Upload XLSX or CSV with Question and Answer columns'),
         maxFileSize: MAX_FILE_BYTES,
-        renderSidebar: ({ disabled, items }) => h(Fragment, null,
+        renderSidebar: ({ disabled }) => h(Fragment, null,
           renderBaseField(disabled),
           renderGovernanceFields(disabled, false),
           h(ui.LumiButton, {
@@ -553,8 +490,7 @@ export default function (runtime) {
             loading: downloadingTpl,
             label: t('knowledge.downloadQaTemplate', 'Download Q&A template (.xlsx)'),
             onClick: () => void downloadQATemplate(),
-          }),
-          renderPreviewButton('qa', items, disabled)),
+          })),
         onProcessItem: async ({ file }) => {
           const opts = importOptsRef.current
           if (!opts.targetBaseId) throw new Error(t('knowledge.targetBase', 'Target knowledge base'))
@@ -577,7 +513,7 @@ export default function (runtime) {
         kind: 'items',
         emptyTitle: t('knowledge.urlEmptyTitle', 'No URLs queued'),
         emptyDescription: t('knowledge.urlEmptyDesc', 'Enter one or more web URLs on the left and add them to the queue'),
-        renderSidebar: ({ disabled, items, addItems }) => h(Fragment, null,
+        renderSidebar: ({ disabled, addItems }) => h(Fragment, null,
           renderBaseField(disabled),
           h(ui.LumiFormField, {
             label: t('knowledge.urlsLabel', 'Web URLs (one per line)'),
@@ -615,8 +551,7 @@ export default function (runtime) {
             },
           }),
           renderGovernanceFields(disabled, true),
-          renderChunkFields(disabled),
-          renderPreviewButton('url', items, disabled)),
+          renderChunkFields(disabled)),
         onProcessItem: async ({ payload }) => {
           const opts = importOptsRef.current
           if (!opts.targetBaseId) throw new Error(t('knowledge.targetBase', 'Target knowledge base'))
@@ -663,7 +598,6 @@ export default function (runtime) {
       syncInterval,
       urlsInput,
       downloadingTpl,
-      previewing,
       strategyOptions,
       duplicatePolicyOptions,
       syncIntervalOptions,
@@ -959,29 +893,6 @@ export default function (runtime) {
           setBatchDeleteOpen(false)
           void runBatchAction('delete')
         },
-      }),
-      h(ui.LumiDialog, {
-        open: Boolean(previewData),
-        size: 'lg',
-        title: previewData ? `${t('knowledge.previewTitle', 'Chunk preview')}: ${previewData.title}` : '',
-        cancelText: t('knowledge.cancel', 'Cancel'),
-        onOpenChange: next => { if (!next) setPreviewData(null) },
-      },
-      previewData?.preview
-        ? h('div', { className: 'flex flex-col gap-3 max-h-96 overflow-y-auto' },
-            h('div', { className: 'flex items-center gap-4 flex-wrap text-caption text-muted-foreground tabular-nums' },
-              h('span', null, `${previewData.preview.total_chunks ?? 0} ${t('knowledge.statChunks', 'Chunks')}`),
-              h('span', null, `${previewData.preview.total_chars ?? 0} ${t('knowledge.statChars', 'Chars')}`)),
-            Array.isArray(previewData.preview.toc) && previewData.preview.toc.length > 0
-              ? h('div', { className: 'flex flex-wrap gap-1' },
-                  previewData.preview.toc.map(node => h(ui.LumiBadge, { key: node.id, label: node.title, tone: 'neutral', appearance: 'soft' })))
-              : null,
-            (previewData.preview.chunks || []).map(ch => h('div', { key: ch.seq, className: 'flex flex-col gap-1 p-3 border border-border rounded-panel bg-card' },
-              h('div', { className: 'flex items-center gap-2 text-caption text-muted-foreground' },
-                h(ui.LumiBadge, { label: `#${ch.seq}`, tone: 'neutral', appearance: 'soft' }),
-                ch.heading_path ? h('span', { className: 'truncate' }, ch.heading_path) : null,
-                h('span', { className: 'tabular-nums' }, `${ch.char_count} ${t('knowledge.statChars', 'Chars')}`)),
-              h('p', { className: 'm-0 text-sm text-foreground whitespace-pre-wrap break-words' }, ch.content))))
-        : null))
+      }))
   }
 }

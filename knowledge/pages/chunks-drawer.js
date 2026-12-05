@@ -1,11 +1,17 @@
 // Document TOC (PageIndex) and chunk editor drawer: browse outline nodes,
 // search chunks, add/edit/toggle/delete individual chunks with instant Bleve sync.
 const CHUNKS_STYLE = `
+.kb-chunk__card{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card);overflow:hidden;transition:border-color 150ms}
+.kb-chunk__card:hover{border-color:color-mix(in oklab,var(--foreground) 20%,var(--border))}
+.kb-chunk__head{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--border);background:color-mix(in oklab,var(--muted) 32%,var(--card))}
+.kb-chunk__body{display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+.kb-chunk__text{margin:0;font-size:var(--lumi-fs-body);line-height:1.65;color:var(--foreground);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .kb-chunk__clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
-.kb-expand-btn{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--card);font-size:var(--lumi-fs-caption);color:var(--muted-foreground);cursor:pointer;transition:border-color 150ms,color 150ms,background-color 150ms}
-.kb-expand-btn:hover{border-color:color-mix(in oklab,var(--foreground) 22%,var(--border));color:var(--foreground)}
-.kb-expand-btn__chevron{width:12px;height:12px;flex:none;transition:transform 150ms}
-.kb-expand-btn__chevron[data-open="true"]{transform:rotate(180deg)}
+.kb-chunk__answer{padding:10px 12px;border-radius:var(--lumi-radius-control);background:var(--lumi-surface-subtle);font-size:var(--lumi-fs-body);line-height:1.6;color:var(--foreground);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.kb-chunk__toggle{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:8px 16px;border:0;border-top:1px solid var(--border);background:transparent;font-size:var(--lumi-fs-caption);color:var(--muted-foreground);cursor:pointer;transition:background-color 150ms,color 150ms}
+.kb-chunk__toggle:hover{background:color-mix(in oklab,var(--muted) 45%,var(--card));color:var(--foreground)}
+.kb-chunk__chevron{width:12px;height:12px;flex:none;transition:transform 150ms}
+.kb-chunk__chevron[data-open="true"]{transform:rotate(180deg)}
 `
 
 function isCollapsible(text) {
@@ -190,14 +196,14 @@ export function createChunksDrawer(runtime) {
               chunks.map(ch => {
                 const collapsible = isCollapsible(ch.content)
                 const expanded = Boolean(expandedIds[ch.id])
-                return h('div', { key: ch.id, className: 'rounded-panel bg-subtle px-4 py-3 flex flex-col gap-2' },
-                  h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
+                return h('article', { key: ch.id, className: 'kb-chunk__card' },
+                  h('div', { className: 'kb-chunk__head' },
                     h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
                       h(ui.LumiBadge, { label: `#${ch.seq}`, tone: 'neutral', appearance: 'soft' }),
-                      ch.heading_path ? h('span', { className: 'text-caption text-muted-foreground truncate' }, ch.heading_path) : null,
+                      ch.heading_path ? h('span', { className: 'text-sm text-foreground truncate' }, ch.heading_path) : null,
                       h('span', { className: 'text-caption text-muted-foreground tabular-nums' }, `${ch.char_count} ${t('knowledge.statChars', 'Chars')}`),
                       h('span', { className: 'text-caption text-muted-foreground tabular-nums' }, t('knowledge.chunkHits', '{count} hits', { count: ch.hit_count ?? 0 }))),
-                    h('div', { className: 'flex items-center gap-1' },
+                    h('div', { className: 'flex items-center gap-1 shrink-0' },
                       editable ? h(ui.LumiSwitch, { value: Boolean(ch.enabled), onChange: next => void toggleChunk(ch, next) }) : null,
                       editable
                         ? h(ui.LumiButton, {
@@ -217,17 +223,21 @@ export function createChunksDrawer(runtime) {
                             onConfirm: () => void removeChunk(ch),
                           }, h(ui.LumiButton, { icon: 'delete-02', label: t('knowledge.delete', 'Delete'), appearance: 'ghost', size: 'sm', shape: 'square' }))
                         : null)),
-                  h('p', {
-                    className: 'm-0 text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text' + (collapsible && !expanded ? ' kb-chunk__clamp' : ''),
-                  }, ch.content),
+                  h('div', { className: 'kb-chunk__body' },
+                    h('p', {
+                      className: 'kb-chunk__text' + (collapsible && !expanded ? ' kb-chunk__clamp' : ''),
+                    }, ch.content),
+                    ch.answer
+                      ? h('div', { className: 'kb-chunk__answer' }, ch.answer)
+                      : null),
                   collapsible
                     ? h('button', {
                         type: 'button',
-                        className: 'kb-expand-btn',
+                        className: 'kb-chunk__toggle',
                         onClick: () => setExpandedIds(cur => ({ ...cur, [ch.id]: !cur[ch.id] })),
                       },
                       h('svg', {
-                        className: 'kb-expand-btn__chevron',
+                        className: 'kb-chunk__chevron',
                         'data-open': expanded ? 'true' : undefined,
                         viewBox: '0 0 12 12',
                         fill: 'none',
@@ -238,9 +248,6 @@ export function createChunksDrawer(runtime) {
                         'aria-hidden': true,
                       }, h('path', { d: 'M3 4.5L6 7.5L9 4.5' })),
                       expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'))
-                    : null,
-                  ch.answer
-                    ? h('div', { className: 'rounded-control bg-card px-3 py-2 text-sm text-foreground whitespace-pre-wrap break-words select-text' }, ch.answer)
                     : null)
               }))))
   }

@@ -402,6 +402,64 @@ type SearchResponse struct {
 	Engine     string      `json:"engine"`
 }
 
+func buildFieldMatchQuery(term string, op query.MatchQueryOperator, titleBoost bool) query.Query {
+	contentQ := bleve.NewMatchQuery(term)
+	contentQ.SetField("content")
+	contentQ.SetBoost(1.5)
+	contentQ.SetOperator(op)
+
+	answerQ := bleve.NewMatchQuery(term)
+	answerQ.SetField("answer")
+	answerQ.SetBoost(1.0)
+	answerQ.SetOperator(op)
+
+	parts := []query.Query{contentQ, answerQ}
+	if titleBoost {
+		titleQ := bleve.NewMatchQuery(term)
+		titleQ.SetField("title")
+		titleQ.SetBoost(2.5)
+		titleQ.SetOperator(op)
+
+		headingQ := bleve.NewMatchQuery(term)
+		headingQ.SetField("heading_path")
+		headingQ.SetBoost(2.0)
+		headingQ.SetOperator(op)
+
+		parts = append(parts, titleQ, headingQ)
+	}
+	return bleve.NewDisjunctionQuery(parts...)
+}
+
+func buildTextQuery(qText string, titleBoost bool, strictAND bool) query.Query {
+	phraseQ := bleve.NewMatchPhraseQuery(qText)
+	phraseQ.SetField("content")
+	phraseQ.SetBoost(2.0)
+
+	if !strictAND {
+		return bleve.NewDisjunctionQuery(
+			buildFieldMatchQuery(qText, query.MatchQueryOperatorOr, titleBoost),
+			phraseQ,
+		)
+	}
+
+	terms := strings.Fields(qText)
+	var mustQ query.Query
+	if len(terms) <= 1 {
+		mustQ = buildFieldMatchQuery(qText, query.MatchQueryOperatorAnd, titleBoost)
+	} else {
+		conj := bleve.NewConjunctionQuery()
+		for _, term := range terms {
+			conj.AddQuery(buildFieldMatchQuery(term, query.MatchQueryOperatorAnd, titleBoost))
+		}
+		mustQ = conj
+	}
+
+	boolQ := bleve.NewBooleanQuery()
+	boolQ.AddMust(mustQ)
+	boolQ.AddShould(phraseQ)
+	return boolQ
+}
+
 func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchResponse, error) {
 	start := time.Now()
 	qText := strings.TrimSpace(input.Query)
@@ -446,59 +504,35 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 		baseFilter = bleve.NewDisjunctionQuery(baseQueries...)
 	}
 
-	// Build multi-field BM25 content query.
-	contentQ := bleve.NewMatchQuery(qText)
-	contentQ.SetField("content")
-	contentQ.SetBoost(1.5)
-
-	answerQ := bleve.NewMatchQuery(qText)
-	answerQ.SetField("answer")
-	answerQ.SetBoost(1.0)
-
-	matchParts := []query.Query{contentQ, answerQ}
-	if titleBoost {
-		titleQ := bleve.NewMatchQuery(qText)
-		titleQ.SetField("title")
-		titleQ.SetBoost(2.5)
-
-		headingQ := bleve.NewMatchQuery(qText)
-		headingQ.SetField("heading_path")
-		headingQ.SetBoost(2.0)
-
-		matchParts = append(matchParts, titleQ, headingQ)
-	}
-	phraseQ := bleve.NewMatchPhraseQuery(qText)
-	phraseQ.SetField("content")
-	phraseQ.SetBoost(2.0)
-	matchParts = append(matchParts, phraseQ)
-
-	textQuery := bleve.NewDisjunctionQuery(matchParts...)
-
-	conj := bleve.NewConjunctionQuery(baseFilter, textQuery)
-	if input.DocumentID != 0 {
-		docQ := bleve.NewTermQuery(strconv.FormatUint(input.DocumentID, 10))
-		docQ.SetField("doc_id")
-		conj.AddQuery(docQ)
-	}
-	if cleanTags := NormalizeTags(input.Tags); len(cleanTags) > 0 {
-		tagQueries := make([]query.Query, 0, len(cleanTags))
-		for _, tag := range cleanTags {
-			tq := bleve.NewTermQuery(tag)
-			tq.SetField("tags")
-			tagQueries = append(tagQueries, tq)
+	// Build multi-field BM25 query: prefer matching all query terms (AND) across
+	// fields for precision, then automatically fall back to OR recall if 0 hits.
+	buildSearchRequest := func(textQ query.Query) *bleve.SearchRequest {
+		conj := bleve.NewConjunctionQuery(baseFilter, textQ)
+		if input.DocumentID != 0 {
+			docQ := bleve.NewTermQuery(strconv.FormatUint(input.DocumentID, 10))
+			docQ.SetField("doc_id")
+			conj.AddQuery(docQ)
 		}
-		if len(tagQueries) == 1 {
-			conj.AddQuery(tagQueries[0])
-		} else {
-			conj.AddQuery(bleve.NewDisjunctionQuery(tagQueries...))
+		if cleanTags := NormalizeTags(input.Tags); len(cleanTags) > 0 {
+			tagQueries := make([]query.Query, 0, len(cleanTags))
+			for _, tag := range cleanTags {
+				tq := bleve.NewTermQuery(tag)
+				tq.SetField("tags")
+				tagQueries = append(tagQueries, tq)
+			}
+			if len(tagQueries) == 1 {
+				conj.AddQuery(tagQueries[0])
+			} else {
+				conj.AddQuery(bleve.NewDisjunctionQuery(tagQueries...))
+			}
 		}
+		req := bleve.NewSearchRequestOptions(conj, limit*2, 0, false)
+		req.Highlight = bleve.NewHighlightWithStyle(html.Name)
+		req.Highlight.AddField("content")
+		req.Highlight.AddField("answer")
+		req.Highlight.AddField("heading_path")
+		return req
 	}
-
-	req := bleve.NewSearchRequestOptions(conj, limit*2, 0, false)
-	req.Highlight = bleve.NewHighlightWithStyle(html.Name)
-	req.Highlight.AddField("content")
-	req.Highlight.AddField("answer")
-	req.Highlight.AddField("heading_path")
 
 	state.Index.mu.RLock()
 	idx := state.Index.index
@@ -506,7 +540,10 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 		state.Index.mu.RUnlock()
 		return &SearchResponse{Items: []SearchHit{}, Total: 0, DurationMS: time.Since(start).Milliseconds(), Engine: "bleve-bm25"}, nil
 	}
-	res, err := idx.SearchInContext(ctx, req)
+	res, err := idx.SearchInContext(ctx, buildSearchRequest(buildTextQuery(qText, titleBoost, true)))
+	if err == nil && len(res.Hits) == 0 {
+		res, err = idx.SearchInContext(ctx, buildSearchRequest(buildTextQuery(qText, titleBoost, false)))
+	}
 	state.Index.mu.RUnlock()
 	if err != nil {
 		return nil, err

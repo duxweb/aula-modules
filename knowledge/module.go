@@ -75,7 +75,7 @@ func (module Module) Register(_ context.Context, kit *aula.Kit) error {
 	if err := kit.RegisterTool(
 		tool.Define[service.SearchInput, *service.SearchResponse]{
 			Name:        "knowledge.search",
-			Description: "Full-text BM25 search across knowledge bases returning ranked snippets with document IDs and chunk sequence numbers (supports optional tags filter)",
+			Description: "Full-text BM25 search across knowledge bases returning ranked snippets with document IDs and chunk sequence numbers (prefers matching all query terms with automatic OR fallback; leave min_score unset/0 by default since BM25 scores are unbounded TF-IDF values)",
 			Permission:  "knowledge.search",
 			Handler: func(ctx context.Context, input service.SearchInput) (*service.SearchResponse, error) {
 				if input.Source == "" {

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -434,5 +435,62 @@ func TestBatchDocumentsEnableDisableMoveDelete(t *testing.T) {
 	rem, _ := svc.Kit.DB().Use[model.Document]().Where("KnowledgeBaseID", base2.ID).Count(ctx)
 	if rem != 0 {
 		t.Fatalf("expected 0 docs remaining in SQL, got %d", rem)
+	}
+}
+
+func TestSearchANDFirstWithORFallback(t *testing.T) {
+	ctx := context.Background()
+	svc, base, _ := newFeatureTestService(t)
+
+	if _, err := svc.IngestText(ctx, base, "Health Report", "Company: AlphaGroup\nName: Alice Beta", "", nil); err != nil {
+		t.Fatalf("ingest doc1: %v", err)
+	}
+	if _, err := svc.IngestText(ctx, base, "Other Doc", "Company: AlphaGroup\nName: Charlie Delta", "", nil); err != nil {
+		t.Fatalf("ingest doc2: %v", err)
+	}
+	if _, err := svc.IngestText(ctx, base, "Personnel", "姓名: 曲鹏\n单位: 陕鼓集团", "", nil); err != nil {
+		t.Fatalf("ingest doc3: %v", err)
+	}
+	if _, err := svc.IngestText(ctx, base, "Personnel 2", "姓名: 张鹏\n单位: 陕鼓集团", "", nil); err != nil {
+		t.Fatalf("ingest doc4: %v", err)
+	}
+	if _, err := svc.IngestText(ctx, base, "Personnel 3", "姓名: 曲伟\n单位: 陕鼓集团", "", nil); err != nil {
+		t.Fatalf("ingest doc5: %v", err)
+	}
+
+	// 1. Two-term query: strict AND returns only the chunk containing both terms.
+	bothRes, err := svc.Search(ctx, SearchInput{KnowledgeBaseID: base.ID, Query: "AlphaGroup Beta", Limit: 10})
+	if err != nil {
+		t.Fatalf("search both: %v", err)
+	}
+	if len(bothRes.Items) != 1 || !strings.Contains(bothRes.Items[0].Content, "Alice Beta") {
+		t.Fatalf("expected only Alice Beta hit for AND query, got %+v", bothRes.Items)
+	}
+
+	// 2. Cross-field AND: one term in title, one term in content.
+	crossRes, err := svc.Search(ctx, SearchInput{KnowledgeBaseID: base.ID, Query: "Health Beta", Limit: 10})
+	if err != nil {
+		t.Fatalf("search cross-field: %v", err)
+	}
+	if len(crossRes.Items) != 1 || crossRes.Items[0].DocumentTitle != "Health Report" {
+		t.Fatalf("expected Health Report cross-field AND hit, got %+v", crossRes.Items)
+	}
+
+	// 3. Unmatched second term: strict AND returns 0, automatically falls back to OR.
+	fallbackRes, err := svc.Search(ctx, SearchInput{KnowledgeBaseID: base.ID, Query: "AlphaGroup nonexistenttokenxyz", Limit: 10})
+	if err != nil {
+		t.Fatalf("search fallback: %v", err)
+	}
+	if len(fallbackRes.Items) != 2 {
+		t.Fatalf("expected 2 OR-fallback hits for AlphaGroup, got %d", len(fallbackRes.Items))
+	}
+
+	// 4. Multi-char Chinese name: strict AND returns only 曲鹏, not 张鹏 or 曲伟.
+	cnRes, err := svc.Search(ctx, SearchInput{KnowledgeBaseID: base.ID, Query: "曲鹏", Limit: 10})
+	if err != nil {
+		t.Fatalf("search cn name: %v", err)
+	}
+	if len(cnRes.Items) != 1 || !strings.Contains(cnRes.Items[0].Content, "曲鹏") {
+		t.Fatalf("expected only 曲鹏 hit, got %+v", cnRes.Items)
 	}
 }
