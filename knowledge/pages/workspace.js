@@ -2,8 +2,14 @@
 // safe React <mark> highlighting and context viewer), and Settings + Index Rebuild.
 import { createChunksDrawer } from './chunks-drawer.js'
 import { createImportDrawer } from './import-drawer.js'
-
-const SWATCHES = ['#3b82f6', '#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#10b981', '#14b8a6', '#06b6d4']
+import {
+  SWATCHES,
+  createChunkGranularityControl,
+  detectChunkPreset,
+  formatCompact,
+  renderHighlight,
+  resolveScope,
+} from './shared.js'
 
 const WORKSPACE_STYLE = `
 .kb-ws__hit-grid{display:grid;grid-template-columns:17.5rem minmax(0,1fr);gap:var(--lumi-space-4);align-items:start}
@@ -14,40 +20,13 @@ const WORKSPACE_STYLE = `
 @media (max-width:900px){.kb-ws__hit-grid{grid-template-columns:minmax(0,1fr)}}
 `
 
-function formatCompact(n) {
-  const v = Number(n) || 0
-  if (v >= 1000000) return (v / 1000000).toFixed(1).replace(/\.0$/, '') + 'M'
-  if (v >= 1000) return (v / 1000).toFixed(1).replace(/\.0$/, '') + 'k'
-  return String(v)
-}
-
-// Safely parse Bleve HTML <mark>...</mark> highlights into React nodes (no dangerouslySetInnerHTML).
-function renderHighlight(h, text) {
-  if (!text) return null
-  const parts = String(text).split(/(<mark>[\s\S]*?<\/mark>)/g)
-  return parts.map((part, idx) => {
-    if (part.startsWith('<mark>') && part.endsWith('</mark>')) {
-      return h('mark', { key: idx, className: 'kb-ws__mark' }, part.slice(6, -7))
-    }
-    return part
-  })
-}
-
-function resolveScopeLabel(t, scopeMap, scope) {
-  const key = scope || 'general'
-  const spec = scopeMap[key]
-  if (spec?.label_key) return t(spec.label_key, spec.label || key)
-  if (spec?.label) return spec.label
-  if (key === 'general') return t('knowledge.scopeGeneral', 'General')
-  return key
-}
-
 export function createWorkspace(runtime) {
   const { createElement: h, Fragment, useCallback, useEffect, useMemo, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
   const ImportDrawer = createImportDrawer(runtime)
   const ChunksDrawer = createChunksDrawer(runtime)
+  const ChunkGranularityControl = createChunkGranularityControl(runtime)
 
   return function KnowledgeWorkspace({ base, scopes = [], allow, onBack, onBaseUpdated }) {
     const lumi = runtime.lumi.useLumi()
@@ -68,7 +47,6 @@ export function createWorkspace(runtime) {
       return list
     }, [scopes, scopeMap, base.scope])
     const scopeLocked = Boolean(base.scope && scopeMap[base.scope] && scopeMap[base.scope].allow_manual_create === false)
-    const showScopeField = selectableScopes.length > 1 || scopeLocked
     const showScopeIdField = scopes.length > 1 || Boolean(base.scope_id)
 
     const [tab, setTab] = useState('documents')
@@ -110,6 +88,7 @@ export function createWorkspace(runtime) {
       chunk_delimiter: base.chunk_delimiter || '',
       enabled: Boolean(base.enabled),
     }))
+    const [chunkPreset, setChunkPreset] = useState(() => detectChunkPreset(base.chunk_size || 800, base.chunk_overlap ?? 100))
     const [savingSettings, setSavingSettings] = useState(false)
     const [rebuilding, setRebuilding] = useState(false)
 
@@ -127,6 +106,7 @@ export function createWorkspace(runtime) {
         chunk_delimiter: base.chunk_delimiter || '',
         enabled: Boolean(base.enabled),
       })
+      setChunkPreset(detectChunkPreset(base.chunk_size || 800, base.chunk_overlap ?? 100))
     }, [base])
 
     const loadDocs = useCallback(async () => {
@@ -485,7 +465,7 @@ export function createWorkspace(runtime) {
                     h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
                       h(ui.LumiBadge, { label: `#${idx + 1}`, tone: 'brand', appearance: 'soft' }),
                       h(ui.LumiBadge, { label: Number(hit.score).toFixed(3), tone: 'neutral', appearance: 'soft' }),
-                      h('span', { className: 'text-body text-foreground truncate' }, hit.document_title),
+                      h('span', { className: 'text-sm text-foreground truncate' }, hit.document_title),
                       hit.heading_path ? h('span', { className: 'text-caption text-muted-foreground truncate' }, `· ${hit.heading_path}`) : null),
                     h(ui.LumiButton, {
                       icon: 'view',
@@ -494,7 +474,7 @@ export function createWorkspace(runtime) {
                       label: t('knowledge.viewContext', 'View context'),
                       onClick: () => void openContext(hit),
                     })),
-                  h('p', { className: 'm-0 text-body leading-relaxed whitespace-pre-wrap break-words' },
+                  h('p', { className: 'm-0 text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words' },
                     hit.highlight ? renderHighlight(h, hit.highlight) : hit.content),
                   hit.answer
                     ? h('div', { className: 'lumi-box-subtle whitespace-pre-wrap break-words' }, hit.answer)
@@ -502,20 +482,18 @@ export function createWorkspace(runtime) {
 
     const settingsTab = h('div', { className: 'flex flex-col gap-4 pt-4' },
       h('div', { className: 'lumi-box flex flex-col gap-4' },
-        showScopeField
-          ? h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
-              h(ui.LumiFormField, { label: t('knowledge.name', 'Name'), required: true, disabled: !allow.edit, value: form.name, onChange: v => setForm(c => ({ ...c, name: v })) }),
-              h(ui.LumiFormField, { label: t('knowledge.scope', 'Scope'), disabled: !allow.edit || scopeLocked },
-                h(ui.LumiSelect, {
-                  value: form.scope || 'general',
-                  disabled: !allow.edit || scopeLocked,
-                  options: selectableScopes.map(s => ({
-                    value: s.key,
-                    label: s.label_key ? t(s.label_key, s.label || s.key) : (s.label || s.key),
-                  })),
-                  onChange: v => v && setForm(c => ({ ...c, scope: v })),
-                })))
-          : h(ui.LumiFormField, { label: t('knowledge.name', 'Name'), required: true, disabled: !allow.edit, value: form.name, onChange: v => setForm(c => ({ ...c, name: v })) }),
+        h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
+          h(ui.LumiFormField, { label: t('knowledge.name', 'Name'), required: true, disabled: !allow.edit, value: form.name, onChange: v => setForm(c => ({ ...c, name: v })) }),
+          h(ui.LumiFormField, { label: t('knowledge.scope', 'Scope'), disabled: !allow.edit || scopeLocked },
+            h(ui.LumiSelect, {
+              value: form.scope || 'general',
+              disabled: !allow.edit || scopeLocked,
+              options: selectableScopes.map(s => ({
+                value: s.key,
+                label: s.label_key ? t(s.label_key, s.label || s.key) : (s.label || s.key),
+              })),
+              onChange: v => v && setForm(c => ({ ...c, scope: v })),
+            }))),
         showScopeIdField || form.scope_id
           ? h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
               h(ui.LumiFormField, {
@@ -544,18 +522,23 @@ export function createWorkspace(runtime) {
             ],
             onChange: next => { if (allow.edit && next) setForm(c => ({ ...c, chunk_strategy: next })) },
           })),
-        h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
-          h(ui.LumiFormField, { label: t('knowledge.chunkSize', 'Chunk size'), widget: 'NumberInput', fieldType: 'number', min: 100, max: 10000, step: 100, disabled: !allow.edit, value: form.chunk_size, onChange: v => setForm(c => ({ ...c, chunk_size: v ?? 800 })) }),
-          h(ui.LumiFormField, { label: t('knowledge.chunkOverlap', 'Chunk overlap'), widget: 'NumberInput', fieldType: 'number', min: 0, max: 5000, step: 50, disabled: !allow.edit, value: form.chunk_overlap, onChange: v => setForm(c => ({ ...c, chunk_overlap: v ?? 100 })) })),
-        form.chunk_strategy === 'delimiter'
-          ? h(ui.LumiFormField, {
-              label: t('knowledge.chunkDelimiter', 'Delimiter'),
-              help: t('knowledge.chunkDelimiterHelp', 'Supports escaped newlines such as \\n\\n or ---'),
-              disabled: !allow.edit,
-              value: form.chunk_delimiter,
-              onChange: v => setForm(c => ({ ...c, chunk_delimiter: v })),
-            })
-          : null,
+        h(ChunkGranularityControl, {
+          strategy: form.chunk_strategy,
+          preset: chunkPreset,
+          chunkSize: form.chunk_size,
+          chunkOverlap: form.chunk_overlap,
+          delimiter: form.chunk_delimiter,
+          disabled: !allow.edit,
+          onPresetChange: (next, vals) => {
+            setChunkPreset(next)
+            if (vals) {
+              setForm(c => ({ ...c, chunk_size: vals.size, chunk_overlap: vals.overlap }))
+            }
+          },
+          onSizeChange: v => setForm(c => ({ ...c, chunk_size: v })),
+          onOverlapChange: v => setForm(c => ({ ...c, chunk_overlap: v })),
+          onDelimiterChange: v => setForm(c => ({ ...c, chunk_delimiter: v })),
+        }),
         h(ui.LumiSwitch, {
           variant: 'card',
           label: t('knowledge.enabled', 'Enabled'),
@@ -575,7 +558,7 @@ export function createWorkspace(runtime) {
       allow.edit
         ? h('div', { className: 'lumi-box flex items-center justify-between gap-4 flex-wrap' },
             h('div', { className: 'flex flex-col gap-1 min-w-0' },
-              h('span', { className: 'text-body text-foreground' }, t('knowledge.rebuild', 'Rebuild index')),
+              h('span', { className: 'text-sm text-foreground' }, t('knowledge.rebuild', 'Rebuild index')),
               h('span', { className: 'text-label text-muted-foreground' }, t('knowledge.rebuildHint', 'Rebuild the Bleve full-text index from stored SQL chunks'))),
             h(ui.LumiButton, {
               icon: 'refresh',
@@ -591,7 +574,7 @@ export function createWorkspace(runtime) {
       h(admin.LumiPageHeader, {
         title: base.name,
         description: [
-          (scopes.length > 1 || (base.scope && base.scope !== 'general') || base.scope_id) ? resolveScopeLabel(t, scopeMap, base.scope) : '',
+          resolveScope(t, scopeMap, base.scope).label,
           base.scope_id ? `#${base.scope_id}` : '',
           base.description || '',
         ].filter(Boolean).join(' · ') || undefined,
@@ -664,7 +647,7 @@ export function createWorkspace(runtime) {
             h('div', { className: 'flex items-center gap-2 text-caption text-muted-foreground' },
               h(ui.LumiBadge, { label: `#${ch.seq}`, tone: ch.seq === contextModal.hit.seq ? 'brand' : 'neutral', appearance: 'soft' }),
               ch.heading_path ? h('span', { className: 'truncate' }, ch.heading_path) : null),
-            h('p', { className: 'm-0 text-body whitespace-pre-wrap break-words' }, ch.content),
+            h('p', { className: 'm-0 text-sm text-foreground whitespace-pre-wrap break-words' }, ch.content),
             ch.answer ? h('div', { className: 'lumi-box-subtle whitespace-pre-wrap break-words' }, ch.answer) : null)))
         : null))
   }

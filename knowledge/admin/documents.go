@@ -15,6 +15,7 @@ import (
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/knowledge/internal/model"
 	"github.com/duxweb/aula-modules/knowledge/internal/service"
+	"github.com/duxweb/aula/menu"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/route"
 )
@@ -46,7 +47,20 @@ func registerDocuments(kit *aula.Kit) error {
 	if err := kit.Permissions().Resource("knowledge.document", "Documents", "knowledge.documents"); err != nil {
 		return err
 	}
-	return kit.Permissions().Resource("knowledge.chunk", "Chunks", "knowledge.docChunks")
+	if err := kit.Permissions().Resource("knowledge.chunk", "Chunks", "knowledge.docChunks"); err != nil {
+		return err
+	}
+	if err := kit.Pages().Add(aula.PageRoute{
+		Name:     "knowledge.document.list",
+		Path:     "/knowledge/documents",
+		Module:   "pages/documents.js",
+		Title:    "Documents",
+		TitleKey: "knowledge.documents",
+		Icon:     "file-02",
+	}); err != nil {
+		return err
+	}
+	return kit.Menus().Add(menu.Preset("knowledge.document.list").Icon("file-02").Parent("knowledge.content").Sort(20))
 }
 
 func (state *controller) listDocuments(ctx *route.Context) error {

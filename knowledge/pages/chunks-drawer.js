@@ -196,7 +196,7 @@ export function createChunksDrawer(runtime) {
                           onConfirm: () => void removeChunk(ch),
                         }, h(ui.LumiButton, { icon: 'delete-02', label: t('knowledge.delete', 'Delete'), appearance: 'ghost', size: 'sm', shape: 'square' }))
                       : null)),
-                h('p', { className: 'm-0 text-body whitespace-pre-wrap break-words' }, ch.content),
+                h('p', { className: 'm-0 text-sm text-foreground whitespace-pre-wrap break-words' }, ch.content),
                 ch.answer
                   ? h('div', { className: 'lumi-box-subtle whitespace-pre-wrap break-words' }, ch.answer)
                   : null)))))

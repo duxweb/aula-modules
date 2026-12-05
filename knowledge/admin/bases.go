@@ -293,5 +293,5 @@ func registerBases(kit *aula.Kit) error {
 	}); err != nil {
 		return err
 	}
-	return kit.Menus().Add(menu.Preset("knowledge.base.list").Parent("knowledge.content"))
+	return kit.Menus().Add(menu.Preset("knowledge.base.list").Icon("book-open-01").Parent("knowledge.content").Sort(10))
 }

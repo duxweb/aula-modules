@@ -2,8 +2,14 @@
 // (general / admin / extension scopes) and seamless transition into the
 // single-KB 3-tab workspace (Documents, Bleve BM25 Hit Test, Settings).
 import { createWorkspace } from './workspace.js'
-
-const SWATCHES = ['#3b82f6', '#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#10b981', '#14b8a6', '#06b6d4']
+import {
+  DEFAULT_SCOPES,
+  SWATCHES,
+  createChunkGranularityControl,
+  detectChunkPreset,
+  formatCompact,
+  resolveScope,
+} from './shared.js'
 
 const STYLE = `
 .kb-list__tile{display:inline-flex;align-items:center;justify-content:center;width:2.5rem;height:2.5rem;flex:none;border-radius:var(--lumi-radius-control)}
@@ -24,36 +30,13 @@ function tileStyle(color) {
   return { backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }
 }
 
-function formatCompact(n) {
-  const v = Number(n) || 0
-  if (v >= 1000000) return (v / 1000000).toFixed(1).replace(/\.0$/, '') + 'M'
-  if (v >= 1000) return (v / 1000).toFixed(1).replace(/\.0$/, '') + 'k'
-  return String(v)
-}
-
-const DEFAULT_SCOPES = [{
-  key: 'general',
-  label: 'General',
-  label_key: 'knowledge.scopeGeneral',
-  tone: 'neutral',
-  allow_manual_create: true,
-  builtin: true,
-}]
-
-function resolveScope(t, scopeMap, scope) {
-  const key = scope || 'general'
-  const spec = scopeMap[key]
-  const label = spec?.label_key ? t(spec.label_key, spec.label || key) : (spec?.label || (key === 'general' ? t('knowledge.scopeGeneral', 'General') : key))
-  const tone = spec?.tone || (key === 'general' ? 'neutral' : 'brand')
-  return { key, label, tone }
-}
-
 export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
   const useAccess = runtime.lumi.useAccess ?? (() => () => true)
   const Workspace = createWorkspace(runtime)
+  const ChunkGranularityControl = createChunkGranularityControl(runtime)
 
   function BaseDrawer({ initial, scopes, editable, onClose, onSaved }) {
     const lumi = runtime.lumi.useLumi()
@@ -73,6 +56,7 @@ export default function (runtime) {
       chunk_delimiter: initial?.chunk_delimiter || '',
       enabled: initial?.enabled ?? true,
     }))
+    const [chunkPreset, setChunkPreset] = useState(() => detectChunkPreset(initial?.chunk_size || 800, initial?.chunk_overlap ?? 100))
     const set = (k, v) => setValues(cur => ({ ...cur, [k]: v }))
 
     const scopeList = Array.isArray(scopes) && scopes.length > 0 ? scopes : DEFAULT_SCOPES
@@ -90,7 +74,6 @@ export default function (runtime) {
       return list
     }, [scopeList, scopeMap, initial?.scope])
     const scopeLocked = Boolean(initial?.id && initial?.scope && scopeMap[initial.scope] && scopeMap[initial.scope].allow_manual_create === false)
-    const showScopeField = selectableScopes.length > 1 || scopeLocked
     const showScopeIdField = scopeList.length > 1 || Boolean(values.scope_id)
     const scopeOptions = selectableScopes.map(s => ({
       value: s.key,
@@ -142,22 +125,13 @@ export default function (runtime) {
     h('div', { className: 'flex flex-col gap-4' },
       h(ui.LumiFormField, { label: t('knowledge.name', 'Name'), required: true, disabled: !editable, value: values.name, onChange: v => set('name', v) }),
       h(ui.LumiFormField, { label: t('knowledge.description', 'Description'), disabled: !editable, value: values.description, onChange: v => set('description', v) }),
-      showScopeField
-        ? h(ui.LumiFormField, { label: t('knowledge.scope', 'Scope'), disabled: !editable || scopeLocked },
-            scopeOptions.length <= 3
-              ? h(admin.LumiSegmented, {
-                  fullWidth: true,
-                  value: values.scope || 'general',
-                  options: scopeOptions,
-                  onChange: next => { if (editable && !scopeLocked && next) set('scope', next) },
-                })
-              : h(ui.LumiSelect, {
-                  value: values.scope || 'general',
-                  disabled: !editable || scopeLocked,
-                  options: scopeOptions,
-                  onChange: next => { if (next) set('scope', next) },
-                }))
-        : null,
+      h(ui.LumiFormField, { label: t('knowledge.scope', 'Scope'), disabled: !editable || scopeLocked },
+        h(ui.LumiSelect, {
+          value: values.scope || 'general',
+          disabled: !editable || scopeLocked,
+          options: scopeOptions,
+          onChange: next => { if (next) set('scope', next) },
+        })),
       showScopeIdField
         ? h(ui.LumiFormField, {
             label: t('knowledge.scopeId', 'Scope ID'),
@@ -184,18 +158,23 @@ export default function (runtime) {
           ],
           onChange: next => { if (editable && next) set('chunk_strategy', next) },
         })),
-      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
-        h(ui.LumiFormField, { label: t('knowledge.chunkSize', 'Chunk size'), widget: 'NumberInput', fieldType: 'number', min: 100, max: 10000, step: 100, disabled: !editable, value: values.chunk_size, onChange: v => set('chunk_size', v ?? 800) }),
-        h(ui.LumiFormField, { label: t('knowledge.chunkOverlap', 'Chunk overlap'), widget: 'NumberInput', fieldType: 'number', min: 0, max: 5000, step: 50, disabled: !editable, value: values.chunk_overlap, onChange: v => set('chunk_overlap', v ?? 100) })),
-      values.chunk_strategy === 'delimiter'
-        ? h(ui.LumiFormField, {
-            label: t('knowledge.chunkDelimiter', 'Delimiter'),
-            help: t('knowledge.chunkDelimiterHelp', 'Supports escaped newlines such as \\n\\n or ---'),
-            disabled: !editable,
-            value: values.chunk_delimiter,
-            onChange: v => set('chunk_delimiter', v),
-          })
-        : null,
+      h(ChunkGranularityControl, {
+        strategy: values.chunk_strategy,
+        preset: chunkPreset,
+        chunkSize: values.chunk_size,
+        chunkOverlap: values.chunk_overlap,
+        delimiter: values.chunk_delimiter,
+        disabled: !editable,
+        onPresetChange: (next, vals) => {
+          setChunkPreset(next)
+          if (vals) {
+            setValues(cur => ({ ...cur, chunk_size: vals.size, chunk_overlap: vals.overlap }))
+          }
+        },
+        onSizeChange: v => set('chunk_size', v),
+        onOverlapChange: v => set('chunk_overlap', v),
+        onDelimiterChange: v => set('chunk_delimiter', v),
+      }),
       h(ui.LumiSwitch, { variant: 'card', label: t('knowledge.enabled', 'Enabled'), disabled: !editable, value: Boolean(values.enabled), onChange: v => set('enabled', Boolean(v)) })))
   }
 
@@ -358,7 +337,6 @@ export default function (runtime) {
           : h('div', { className: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' },
               visibleBases.map(base => {
                 const sc = resolveScope(t, scopeMap, base.scope)
-                const showBadge = showScopeFilter || (base.scope && base.scope !== 'general') || Boolean(base.scope_id)
                 return h('article', {
                   key: base.id,
                   className: 'kb-list__card lumi-box flex flex-col gap-3',
@@ -371,12 +349,10 @@ export default function (runtime) {
                   h('span', { className: 'kb-list__tile', style: tileStyle(base.color) },
                     h(ui.LumiIcon, { name: base.icon || 'book-open-01', size: 20 })),
                   h('div', { className: 'min-w-0 flex-1' },
-                    h('h3', { className: 'm-0 text-body font-semibold truncate' }, base.name),
-                    h('p', { className: 'mt-1 mb-0 text-body text-muted-foreground truncate' }, base.description || (base.scope_id ? `#${base.scope_id}` : t('knowledge.engineTag', 'Bleve FTS'))))),
-                  showBadge
-                    ? h('div', { className: 'flex items-center gap-1 shrink-0' },
-                        h(ui.LumiBadge, { label: sc.label, tone: sc.tone, appearance: 'soft' }))
-                    : null),
+                    h('h3', { className: 'm-0 text-sm text-foreground truncate' }, base.name),
+                    h('p', { className: 'mt-1 mb-0 text-sm text-muted-foreground truncate' }, base.description || (base.scope_id ? `#${base.scope_id}` : t('knowledge.engineTag', 'Bleve FTS'))))),
+                  h('div', { className: 'flex items-center gap-1 shrink-0' },
+                    h(ui.LumiBadge, { label: sc.label, tone: sc.tone, appearance: 'soft' }))),
                 h('dl', { className: 'kb-list__stats m-0 cursor-pointer', onClick: () => selectBase(base.id) },
                   h('div', null,
                     h('dt', null, t('knowledge.statDocs', 'Docs')),

@@ -1,22 +1,29 @@
 // Multi-source import wizard drawer: batch file upload, manual Markdown text,
 // web URL scraping, and Q&A pairs with live chunk & PageIndex TOC preview.
+import {
+  createChunkGranularityControl,
+  detectChunkPreset,
+  formatBytes,
+} from './shared.js'
+
 export function createImportDrawer(runtime) {
-  const { createElement: h, useRef, useState } = runtime.React
+  const { createElement: h, useMemo, useRef, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
+  const ChunkGranularityControl = createChunkGranularityControl(runtime)
 
-  function formatBytes(n) {
-    const v = Number(n) || 0
-    if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(1) + ' MB'
-    if (v >= 1024) return (v / 1024).toFixed(1) + ' KB'
-    return v + ' B'
-  }
-
-  return function ImportDrawer({ base, onClose, onImported }) {
+  return function ImportDrawer({ base, bases, onClose, onImported }) {
     const lumi = runtime.lumi.useLumi()
     const toast = runtime.lumi.useToast()
     const { t } = ui.useUiText()
     const fileInput = useRef(null)
+
+    const baseList = Array.isArray(bases) && bases.length > 0 ? bases : (base ? [base] : [])
+    const [selectedBaseId, setSelectedBaseId] = useState(() => base?.id || baseList[0]?.id || 0)
+    const targetBase = useMemo(
+      () => baseList.find(b => b.id === Number(selectedBaseId)) || base || baseList[0] || {},
+      [baseList, selectedBaseId, base],
+    )
 
     const [source, setSource] = useState('file')
     const [files, setFiles] = useState([])
@@ -25,10 +32,27 @@ export function createImportDrawer(runtime) {
     const [urlsText, setUrlsText] = useState('')
     const [qaPairs, setQaPairs] = useState([{ _id: 'qa-1', question: '', answer: '' }])
 
-    const [strategy, setStrategy] = useState(base.chunk_strategy || 'heading')
-    const [chunkSize, setChunkSize] = useState(base.chunk_size || 800)
-    const [chunkOverlap, setChunkOverlap] = useState(base.chunk_overlap || 100)
-    const [delimiter, setDelimiter] = useState(base.chunk_delimiter || '')
+    const [strategy, setStrategy] = useState(targetBase.chunk_strategy === 'qa' ? 'heading' : (targetBase.chunk_strategy || 'heading'))
+    const [chunkSize, setChunkSize] = useState(targetBase.chunk_size || 800)
+    const [chunkOverlap, setChunkOverlap] = useState(targetBase.chunk_overlap ?? 100)
+    const [chunkPreset, setChunkPreset] = useState(() => detectChunkPreset(targetBase.chunk_size || 800, targetBase.chunk_overlap ?? 100))
+    const [delimiter, setDelimiter] = useState(targetBase.chunk_delimiter || '')
+
+    function handleSelectBase(nextId) {
+      const id = Number(nextId) || 0
+      setSelectedBaseId(id)
+      const found = baseList.find(b => b.id === id)
+      if (found) {
+        const nextStrategy = found.chunk_strategy === 'qa' ? 'heading' : (found.chunk_strategy || 'heading')
+        const nextSize = found.chunk_size || 800
+        const nextOverlap = found.chunk_overlap ?? 100
+        setStrategy(nextStrategy)
+        setChunkSize(nextSize)
+        setChunkOverlap(nextOverlap)
+        setChunkPreset(detectChunkPreset(nextSize, nextOverlap))
+        setDelimiter(found.chunk_delimiter || '')
+      }
+    }
 
     const [preview, setPreview] = useState(null)
     const [previewing, setPreviewing] = useState(false)
@@ -96,6 +120,10 @@ export function createImportDrawer(runtime) {
 
     async function submit() {
       if (saving) return
+      if (!targetBase?.id) {
+        toast.open({ tone: 'warning', message: t('knowledge.targetBase', 'Target knowledge base') })
+        return
+      }
       setSaving(true)
       try {
         const data = lumi.getDataProvider()
@@ -106,7 +134,7 @@ export function createImportDrawer(runtime) {
             return
           }
           const form = new FormData()
-          form.append('knowledge_base_id', String(base.id))
+          form.append('knowledge_base_id', String(targetBase.id))
           form.append('chunk_strategy', strategy)
           form.append('chunk_size', String(Number(chunkSize) || 800))
           form.append('chunk_overlap', String(Number(chunkOverlap) || 0))
@@ -119,7 +147,7 @@ export function createImportDrawer(runtime) {
             url: 'knowledge/documents/text',
             method: 'POST',
             payload: {
-              knowledge_base_id: base.id,
+              knowledge_base_id: targetBase.id,
               title,
               content,
               chunk_strategy: strategy,
@@ -135,7 +163,7 @@ export function createImportDrawer(runtime) {
             url: 'knowledge/documents/url',
             method: 'POST',
             payload: {
-              knowledge_base_id: base.id,
+              knowledge_base_id: targetBase.id,
               urls,
               chunk_strategy: strategy,
               chunk_size: Number(chunkSize) || 800,
@@ -152,7 +180,7 @@ export function createImportDrawer(runtime) {
             url: 'knowledge/documents/qa',
             method: 'POST',
             payload: {
-              knowledge_base_id: base.id,
+              knowledge_base_id: targetBase.id,
               title,
               pairs,
             },
@@ -191,6 +219,14 @@ export function createImportDrawer(runtime) {
       ],
     },
     h('div', { className: 'flex flex-col gap-5' },
+      Array.isArray(bases) && bases.length > 0
+        ? h(ui.LumiFormField, { label: t('knowledge.targetBase', 'Target knowledge base'), required: true },
+            h(ui.LumiSelect, {
+              value: targetBase?.id ? String(targetBase.id) : null,
+              options: baseList.map(b => ({ value: String(b.id), label: b.name })),
+              onChange: next => { if (next) handleSelectBase(next) },
+            }))
+        : null,
       h('input', {
         ref: fileInput,
         type: 'file',
@@ -217,7 +253,7 @@ export function createImportDrawer(runtime) {
               onDragOver: e => { e.preventDefault() },
               onDrop: e => { e.preventDefault(); pickFiles(e.dataTransfer?.files) },
             },
-            h('p', { className: 'm-0 text-muted-foreground text-body' }, t('knowledge.uploadHint', 'Select or drop .md / .txt / .pdf / .docx / .pptx / .xlsx / .csv / .json / .html files (up to 20 MB each)')),
+            h('p', { className: 'm-0 text-muted-foreground text-sm' }, t('knowledge.uploadHint', 'Select or drop .md / .txt / .pdf / .docx / .pptx / .xlsx / .csv / .json / .html files (up to 20 MB each)')),
             h(ui.LumiButton, {
               icon: 'upload',
               label: t('knowledge.selectFiles', 'Choose files'),
@@ -229,7 +265,7 @@ export function createImportDrawer(runtime) {
                   h('span', { className: 'text-caption text-muted-foreground' }, t('knowledge.selectedFiles', '{count} files selected', { count: files.length })),
                   ...files.map((f, idx) => h('div', { key: f.name + idx, className: 'flex items-center justify-between gap-2 py-2 px-3 border border-border rounded-control bg-subtle' },
                     h('div', { className: 'flex items-center gap-2 min-w-0' },
-                      h('span', { className: 'truncate text-body' }, f.name),
+                      h('span', { className: 'truncate text-sm text-foreground' }, f.name),
                       h('span', { className: 'text-caption text-muted-foreground shrink-0 tabular-nums' }, formatBytes(f.size))),
                     h(ui.LumiButton, {
                       icon: 'delete-02',
@@ -293,17 +329,24 @@ export function createImportDrawer(runtime) {
                   })
                 : null),
             h(admin.LumiSegmented, { fullWidth: true, value: strategy, options: strategyOptions, onChange: next => { if (next) setStrategy(next) } }),
-            h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
-              h(ui.LumiFormField, { label: t('knowledge.chunkSize', 'Chunk size'), widget: 'NumberInput', fieldType: 'number', min: 100, max: 10000, step: 100, value: chunkSize, onChange: v => setChunkSize(v ?? 800) }),
-              h(ui.LumiFormField, { label: t('knowledge.chunkOverlap', 'Chunk overlap'), widget: 'NumberInput', fieldType: 'number', min: 0, max: 5000, step: 50, value: chunkOverlap, onChange: v => setChunkOverlap(v ?? 100) })),
-            strategy === 'delimiter'
-              ? h(ui.LumiFormField, {
-                  label: t('knowledge.chunkDelimiter', 'Delimiter'),
-                  help: t('knowledge.chunkDelimiterHelp', 'Supports escaped newlines such as \\n\\n or ---'),
-                  value: delimiter,
-                  onChange: setDelimiter,
-                })
-              : null)
+            h(ChunkGranularityControl, {
+              strategy,
+              preset: chunkPreset,
+              chunkSize,
+              chunkOverlap,
+              delimiter,
+              disabled: saving,
+              onPresetChange: (next, vals) => {
+                setChunkPreset(next)
+                if (vals) {
+                  setChunkSize(vals.size)
+                  setChunkOverlap(vals.overlap)
+                }
+              },
+              onSizeChange: setChunkSize,
+              onOverlapChange: setChunkOverlap,
+              onDelimiterChange: setDelimiter,
+            }))
         : canPreview
           ? h('div', { className: 'flex justify-end' },
               h(ui.LumiButton, { icon: 'view', label: t('knowledge.preview', 'Preview'), appearance: 'outline', size: 'sm', loading: previewing, onClick: runPreview }))
@@ -321,8 +364,8 @@ export function createImportDrawer(runtime) {
                 h('div', { className: 'flex items-center justify-between gap-2 text-caption text-muted-foreground' },
                   h('span', { className: 'truncate' }, `#${ch.seq}${ch.heading_path ? ' · ' + ch.heading_path : ''}`),
                   h('span', { className: 'shrink-0 tabular-nums' }, `${ch.char_count} ${t('knowledge.statChars', 'Chars')}`)),
-                h('p', { className: 'm-0 text-body whitespace-pre-wrap break-words' }, ch.content),
-                ch.answer ? h('p', { className: 'm-0 text-body text-muted-foreground whitespace-pre-wrap break-words' }, ch.answer) : null))))
+                h('p', { className: 'm-0 text-sm text-foreground whitespace-pre-wrap break-words' }, ch.content),
+                ch.answer ? h('p', { className: 'm-0 text-sm text-muted-foreground whitespace-pre-wrap break-words' }, ch.answer) : null))))
         : null))
   }
 }
