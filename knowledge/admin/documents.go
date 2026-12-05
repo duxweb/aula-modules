@@ -232,15 +232,18 @@ func (state *controller) ingestSingleHeader(ctx context.Context, base *model.Kno
 	if len(data) == 0 || len(data) > 20<<20 {
 		return nil, http.StatusRequestEntityTooLarge, errors.New("a non-empty document of at most 20 MiB is required")
 	}
-	parsedText, err := state.Parsers.Parse(ctx, fh.Filename, data)
-	if err != nil {
-		return nil, http.StatusUnsupportedMediaType, err
+	ext := strings.ToLower(filepath.Ext(fh.Filename))
+	var parsedText string
+	if !service.IsTabularExtension(ext) {
+		parsedText, err = state.Parsers.Parse(ctx, fh.Filename, data)
+		if err != nil {
+			return nil, http.StatusUnsupportedMediaType, err
+		}
 	}
 	contentType := fh.Header.Get("Content-Type")
 	if contentType == "" {
 		contentType = http.DetectContentType(data)
 	}
-	ext := strings.ToLower(filepath.Ext(fh.Filename))
 	doc, err := state.IngestDocument(ctx, base, service.DocumentSource{
 		Filename:    fh.Filename,
 		ContentType: contentType,

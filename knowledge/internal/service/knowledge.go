@@ -43,6 +43,13 @@ func New(kit *aula.Kit, extra map[string]rag.Parser, indexPath string, extraScop
 	_ = parsers.Replace(".htm", htmlFileParser{})
 	_ = parsers.Replace(".xlsx", tabularFileParser{})
 	_ = parsers.Replace(".csv", tabularFileParser{})
+	_ = parsers.Replace(".docx", docxFileParser{})
+	_ = parsers.Replace(".pptx", pptxFileParser{})
+	_ = parsers.Replace(".pdf", pdfFileParser{})
+	_ = parsers.Replace(".json", jsonFileParser{})
+	for _, ext := range []string{".md", ".markdown", ".txt", ".yaml", ".yml", ".log"} {
+		_ = parsers.Replace(ext, cleanTextFileParser{})
+	}
 	for extension, parser := range extra {
 		if err := parsers.Replace(extension, parser); err != nil {
 			return nil, err

@@ -107,16 +107,17 @@ func (state *Service) IngestDocument(ctx context.Context, base *model.KnowledgeB
 		return nil, err
 	}
 
+	if len(source.Data) > 0 && IsTabularExtension(extension) && opts.Strategy != "qa" {
+		sheets, parseErr := ParseTabularFile(source.Filename, source.Data)
+		if parseErr != nil {
+			return nil, state.failDocument(ctx, record, parseErr)
+		}
+		preview := BuildTabularChunks(sheets, opts)
+		return state.finalizePreview(ctx, base, record, preview)
+	}
+
 	text := source.Text
 	if text == "" && len(source.Data) > 0 {
-		if IsTabularExtension(extension) && opts.Strategy != "qa" {
-			sheets, parseErr := ParseTabularFile(source.Filename, source.Data)
-			if parseErr != nil {
-				return nil, state.failDocument(ctx, record, parseErr)
-			}
-			preview := BuildTabularChunks(sheets, opts)
-			return state.finalizePreview(ctx, base, record, preview)
-		}
 		parsed, err := state.Parsers.Parse(ctx, source.Filename, source.Data)
 		if err != nil {
 			return nil, state.failDocument(ctx, record, err)
