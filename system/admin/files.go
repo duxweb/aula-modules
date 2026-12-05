@@ -349,7 +349,7 @@ func fileError(ctx *route.Context, err error) error {
 		return ctx.Error(http.StatusNotFound, "Folder not found")
 	case errors.Is(err, service.ErrFileFolderNotEmpty):
 		return ctx.Error(http.StatusConflict, "Folder is not empty")
-	case errors.Is(err, service.ErrFileFolderName), errors.Is(err, service.ErrFileEdit):
+	case errors.Is(err, service.ErrFileFolderName), errors.Is(err, service.ErrFileFolderFlat), errors.Is(err, service.ErrFileEdit):
 		return ctx.Error(http.StatusBadRequest, err)
 	case errors.Is(err, service.ErrFileInUse):
 		return ctx.Error(http.StatusConflict, "File is referenced by a record")

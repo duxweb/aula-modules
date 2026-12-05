@@ -117,22 +117,15 @@ func TestFileFolderRegistrationAndCapabilities(t *testing.T) {
 	if parent.ID == 0 || parent.ParentID != 0 || parent.Name != "Documents" {
 		t.Fatalf("root folder = %+v", parent)
 	}
-	child := test.createFolder(parent.ID, "Evidence", "owner")
-	row, err := test.db.Use[model.FileFolder]().Where("ID", child.ID).First(context.Background())
+	row, err := test.db.Use[model.FileFolder]().Where("ID", parent.ID).First(context.Background())
 	if err != nil || row == nil || row.OwnerID != owner || row.DepartmentID != dept {
 		t.Fatalf("folder ownership was not server stamped: %+v, %v", row, err)
 	}
+	test.expect(test.json("POST", "/file-folders", map[string]any{"parent_id": parent.ID, "name": "Nested"}, "owner"), 400)
+	test.expect(test.request("GET", fmt.Sprintf("/file-folders?parent_id=%d", parent.ID), nil, "", "owner"), 400)
 	page = test.folders(0, "owner")
 	if !reflect.DeepEqual(page.Data, []folderTestView{parent}) || len(page.Extra.Breadcrumbs) != 0 {
 		t.Fatalf("root listing = %+v", page)
-	}
-	page = test.folders(parent.ID, "owner")
-	if !reflect.DeepEqual(page.Data, []folderTestView{child}) || len(page.Extra.Breadcrumbs) != 1 || page.Extra.Breadcrumbs[0].ID != parent.ID {
-		t.Fatalf("child listing = %+v", page)
-	}
-	page = test.folders(child.ID, "owner")
-	if len(page.Data) != 0 || len(page.Extra.Breadcrumbs) != 2 || page.Extra.Breadcrumbs[0].ID != parent.ID || page.Extra.Breadcrumbs[1].ID != child.ID {
-		t.Fatalf("breadcrumbs = %+v", page)
 	}
 	permissions := test.app.Kit().Permissions().Names()
 	if permissions["system.file.folderList"] || permissions["system.file.folderCreate"] {
@@ -145,7 +138,6 @@ func TestFileFolderFiltersAreAnIntersection(t *testing.T) {
 	owner := test.actor("owner", 0, fileActions, service.RoleDataScope{Resource: service.FileResource, Read: aula.ScopeSelf, Write: aula.ScopeSelf})
 	other := test.actor("other", 0, fileActions, service.RoleDataScope{Resource: service.FileResource, Read: aula.ScopeSelf, Write: aula.ScopeSelf})
 	folder := test.createFolder(0, "Chosen", "owner")
-	child := test.createFolder(folder.ID, "Child", "owner")
 	sibling := test.createFolder(0, "Sibling", "owner")
 	hidden := test.createFolder(0, "Private", "other")
 	var stamp int64
@@ -160,7 +152,6 @@ func TestFileFolderFiltersAreAnIntersection(t *testing.T) {
 		add(id, "report-"+tc.kind, tc.mime, folder.ID, owner, false)
 		add("root-"+tc.kind, "report-"+tc.kind, tc.mime, 0, owner, false)
 		add("sibling-"+tc.kind, "report-"+tc.kind, tc.mime, sibling.ID, owner, false)
-		add("child-"+tc.kind, "report-"+tc.kind, tc.mime, child.ID, owner, false)
 		add("nonkeyword-"+tc.kind, "unrelated", tc.mime, folder.ID, owner, false)
 		add("outside-"+tc.kind, "report-"+tc.kind, tc.mime, folder.ID, other, false)
 		add("hidden-"+tc.kind, "report-"+tc.kind, tc.mime, hidden.ID, owner, false)
@@ -171,7 +162,7 @@ func TestFileFolderFiltersAreAnIntersection(t *testing.T) {
 		if page.Meta.Total != 1 || len(page.Data) != 0 {
 			t.Fatalf("folder/kind/keyword pagination = %+v", page)
 		}
-		all = append(all, id, "root-"+tc.kind, "sibling-"+tc.kind, "child-"+tc.kind, "nonkeyword-"+tc.kind)
+		all = append(all, id, "root-"+tc.kind, "sibling-"+tc.kind, "nonkeyword-"+tc.kind)
 	}
 	assertFolderFileIDs(t, test, "owner", "pageSize=100", all...)
 	assertFolderFileIDs(t, test, "owner", "folder_id=0", "root-image", "root-document", "root-video", "root-audio", "root-other")
@@ -199,10 +190,9 @@ func TestFileFolderInputValidation(t *testing.T) {
 	for _, body := range []any{map[string]any{"name": "invalid", "parent_id": -1}, map[string]any{"name": "invalid", "parent_id": "1"}} {
 		test.expect(test.json("POST", "/file-folders", body, "root"), 400, 422)
 	}
-	for _, path := range []string{"/files?folder_id=999999", "/file-folders?parent_id=999999"} {
-		test.expect(test.request("GET", path, nil, "", "root"), 404)
-	}
-	test.expect(test.json("POST", "/file-folders", map[string]any{"name": "missing", "parent_id": 999999}, "root"), 404)
+	test.expect(test.request("GET", "/files?folder_id=999999", nil, "", "root"), 404)
+	test.expect(test.request("GET", "/file-folders?parent_id=999999", nil, "", "root"), 400)
+	test.expect(test.json("POST", "/file-folders", map[string]any{"name": "missing", "parent_id": 999999}, "root"), 400)
 	test.expect(test.multipart("/files?folder_id=999999", "missing.txt", "text/plain", []byte("data"), "root"), 404)
 	file := test.createFile("root.txt", "root")
 	if file.FolderID != 0 {
@@ -233,9 +223,9 @@ func TestFileFolderAncestryAndWriteScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, folder := range []uint64{hidden.ID, blockedChild.ID, orphan.ID, cycle.ID, cycleChild.ID} {
-		test.expect(test.request("GET", fmt.Sprintf("/file-folders?parent_id=%d", folder), nil, "", "owner"), 404)
+		test.expect(test.request("GET", fmt.Sprintf("/file-folders?parent_id=%d", folder), nil, "", "owner"), 400)
 		test.expect(test.request("GET", fmt.Sprintf("/files?folder_id=%d", folder), nil, "", "owner"), 404)
-		test.expect(test.json("POST", "/file-folders", map[string]any{"name": "denied", "parent_id": folder}, "owner"), 404)
+		test.expect(test.json("POST", "/file-folders", map[string]any{"name": "denied", "parent_id": folder}, "owner"), 400)
 		test.expect(test.multipart(fmt.Sprintf("/files?folder_id=%d", folder), "denied.txt", "text/plain", []byte("data"), "owner"), 404)
 	}
 	page := test.folders(0, "owner")
@@ -246,11 +236,7 @@ func TestFileFolderAncestryAndWriteScopes(t *testing.T) {
 	for _, folder := range []uint64{hidden.ID, blockedChild.ID, orphan.ID, cycle.ID} {
 		test.expect(test.json("PATCH", "/files/"+file.ID, map[string]any{"folder_id": folder}, "owner"), 404)
 	}
-	page = test.folders(visible.ID, "reader")
-	if *page.Extra.CanCreate || *page.Extra.CanUpload || *page.Extra.CanMoveIn {
-		t.Fatalf("readable-only target advertised writes: %+v", page)
-	}
-	test.expect(test.json("POST", "/file-folders", map[string]any{"name": "denied", "parent_id": visible.ID}, "reader"), 403)
+	test.expect(test.json("POST", "/file-folders", map[string]any{"name": "denied", "parent_id": visible.ID}, "reader"), 400)
 	test.expect(test.multipart(fmt.Sprintf("/files?folder_id=%d", visible.ID), "denied.txt", "text/plain", []byte("data"), "reader"), 403)
 	readersFile := test.createFile("reader.txt", "reader")
 	test.expect(test.json("PATCH", "/files/"+readersFile.ID, map[string]any{"folder_id": visible.ID}, "reader"), 403)
@@ -283,17 +269,13 @@ func TestFileFolderDepartmentTreeScope(t *testing.T) {
 	outside := createFileTestRow(t, test.db, &model.Department{Name: "Outside"}).ID
 	owner := test.actor("owner", dept, fileActions, service.RoleDataScope{Resource: service.FileResource, Read: aula.ScopeDepartmentTree, Write: aula.ScopeDepartment})
 	writable := createFileTestRow(t, test.db, &model.FileFolder{Name: "Writable", OwnerID: owner + 100, DepartmentID: dept})
-	readOnly := createFileTestRow(t, test.db, &model.FileFolder{ParentID: writable.ID, Name: "Read only", OwnerID: owner, DepartmentID: child})
+	readOnly := createFileTestRow(t, test.db, &model.FileFolder{Name: "Read only", OwnerID: owner, DepartmentID: child})
 	hidden := createFileTestRow(t, test.db, &model.FileFolder{Name: "Outside", OwnerID: owner, DepartmentID: outside})
-	page := test.folders(writable.ID, "owner")
-	if len(page.Data) != 1 || page.Data[0].ID != readOnly.ID || !*page.Extra.CanUpload || !*page.Extra.CanMoveIn {
-		t.Fatalf("department write scope = %+v", page)
+	page := test.folders(0, "owner")
+	if len(page.Data) != 2 || page.Data[0].ID != writable.ID || page.Data[1].ID != readOnly.ID {
+		t.Fatalf("department-tree flat listing = %+v", page)
 	}
-	page = test.folders(readOnly.ID, "owner")
-	if len(page.Extra.Breadcrumbs) != 2 || *page.Extra.CanCreate || *page.Extra.CanUpload || *page.Extra.CanMoveIn {
-		t.Fatalf("department-tree read intersected with department write = %+v", page)
-	}
-	test.expect(test.request("GET", fmt.Sprintf("/file-folders?parent_id=%d", hidden.ID), nil, "", "owner"), 404)
+	test.expect(test.request("GET", fmt.Sprintf("/files?folder_id=%d", hidden.ID), nil, "", "owner"), 404)
 	file := test.createFile("root.txt", "owner")
 	test.expect(test.json("PATCH", "/files/"+file.ID, map[string]any{"folder_id": readOnly.ID}, "owner"), 403)
 	test.expect(test.json("PATCH", "/files/"+file.ID, map[string]any{"folder_id": writable.ID}, "owner"), 200)

@@ -27,6 +27,7 @@ type fileFolderChildView struct {
 	CanCreate bool   `json:"can_create"`
 	CanRename bool   `json:"can_rename"`
 	CanDelete bool   `json:"can_delete"`
+	CanMoveIn bool   `json:"can_move_in"`
 }
 
 type fileFolderIDInput struct {
@@ -77,7 +78,7 @@ func (state *fileState) registerFolders() {
 	admin.Patch("/file-folders/{id}", state.folderRename).Name("system.file.folderRename").SkipPermission().Use(audited(state.kit)).
 		Schema(route.TypedSchema[renameFileFolderInput, fileFolderOutput]()).Summary("Rename a logical file folder")
 	admin.Delete("/file-folders/{id}", state.folderDelete).Name("system.file.folderDelete").SkipPermission().Use(audited(state.kit)).
-		Schema(route.TypedSchema[fileFolderIDInput, successOutput]()).Summary("Retire an empty logical file folder")
+		Schema(route.TypedSchema[fileFolderIDInput, successOutput]()).Summary("Retire a logical file category and move its files to uncategorized")
 }
 
 func fileFolderQuery(values url.Values, name string) (uint64, bool, error) {
@@ -107,36 +108,33 @@ func (state *fileState) folderList(ctx *route.Context) error {
 	if err != nil {
 		return err
 	}
+	if parentID != 0 {
+		return fileError(ctx, service.ErrFileFolderFlat)
+	}
 	access, err := state.files.Folders(ctx.Context())
 	if err != nil {
 		return fileError(ctx, err)
 	}
-	rows, err := access.Children(parentID)
+	rows, err := access.Children(0)
 	if err != nil {
 		return fileError(ctx, err)
 	}
-	breadcrumbs, err := access.Breadcrumbs(parentID)
-	if err != nil {
-		return fileError(ctx, err)
-	}
-	write := access.Writable(parentID) && access.Grant.Allows(access.Grant.ActorID, access.Grant.DepartmentID, true)
+	write := access.Writable(0) && access.Grant.Allows(access.Grant.ActorID, access.Grant.DepartmentID, true)
 	response := fileFolderListOutput{Data: make([]fileFolderChildView, 0, len(rows)), Extra: fileFolderExtra{
-		Breadcrumbs: make([]fileBreadcrumb, 0, len(breadcrumbs)),
+		Breadcrumbs: []fileBreadcrumb{},
 		CanCreate:   write && aula.Allowed(state.kit, ctx, service.FileResource+".create"),
 		CanUpload:   write && aula.Allowed(state.kit, ctx, service.FileResource+".create"),
-		CanMoveIn:   access.Writable(parentID) && aula.Allowed(state.kit, ctx, service.FileResource+".edit"),
+		CanMoveIn:   access.Writable(0) && aula.Allowed(state.kit, ctx, service.FileResource+".edit"),
 	}}
 	for _, row := range rows {
 		writable := access.Writable(row.ID)
 		response.Data = append(response.Data, fileFolderChildView{
 			ID: row.ID, ParentID: row.ParentID, Name: row.Name,
-			CanCreate: writable && access.Grant.Allows(access.Grant.ActorID, access.Grant.DepartmentID, true) && aula.Allowed(state.kit, ctx, service.FileResource+".create"),
+			CanCreate: false,
 			CanRename: writable && aula.Allowed(state.kit, ctx, service.FileResource+".edit"),
 			CanDelete: writable && aula.Allowed(state.kit, ctx, service.FileResource+".delete"),
+			CanMoveIn: writable && aula.Allowed(state.kit, ctx, service.FileResource+".edit"),
 		})
-	}
-	for _, row := range breadcrumbs {
-		response.Extra.Breadcrumbs = append(response.Extra.Breadcrumbs, fileBreadcrumb{ID: row.ID, Name: row.Name})
 	}
 	return ctx.JSON(response)
 }

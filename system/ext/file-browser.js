@@ -5,7 +5,7 @@
 // a token or a blob. Built from Lumi components; the layout rules use Lumi's
 // theme tokens.
 import { fileFolderDialog } from './file-folder-dialog.js'
-import { folderActionKeys, renameFolderBranches, removeFolderBranches } from './file-folder-tools.js'
+import { folderActionKeys, renameFolderItem, removeFolderItem } from './file-folder-tools.js'
 import { fileTools, previewDialog } from './file-tools.js'
 
 const STYLE = `
@@ -17,12 +17,35 @@ const STYLE = `
 .aula-fb--picker .aula-fb__close{flex:none;margin-inline-start:auto}
 .aula-fb__search{flex:1 1 12.5rem;min-width:0}
 .aula-fb__kind{flex:0 0 9.375rem;min-width:0}
-.aula-fb__spacer{flex:1}
 .aula-fb__file{display:none}
 .aula-fb__sub{display:flex;align-items:center;gap:var(--lumi-space-3);min-height:2.5rem;padding:var(--lumi-space-1) var(--lumi-space-4);border-bottom:1px solid var(--border)}
 .aula-fb__count{color:var(--muted-foreground);font-size:var(--lumi-fs-caption);white-space:nowrap}
 .aula-fb__alert{padding:var(--lumi-space-3) var(--lumi-space-4) 0}
-.aula-fb__main{display:flex;flex:1;min-height:0}
+.aula-fb__main{position:relative;display:flex;flex:1;min-width:0;min-height:0}
+.aula-fb__sidebar{box-sizing:border-box;display:flex;flex:0 0 13.5rem;flex-direction:column;width:13.5rem;min-width:0;min-height:0;border-inline-end:1px solid color-mix(in oklab,var(--border) 60%,transparent);background:var(--card)}
+.aula-fb__sidebar[hidden]{display:none}
+.aula-fb__sidebar-head{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);min-height:2.5rem;padding:var(--lumi-space-1) var(--lumi-space-2) var(--lumi-space-1) var(--lumi-space-3);border-bottom:1px solid color-mix(in oklab,var(--border) 60%,transparent)}
+.aula-fb__sidebar-title{color:var(--muted-foreground);font-size:var(--lumi-fs-caption);font-weight:var(--lumi-font-weight-normal);letter-spacing:.01em}
+.aula-fb__sidebar-actions{display:flex;align-items:center;gap:2px;flex:none}
+.aula-fb__sidebar-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--lumi-space-2)}
+.aula-fb__cat-list{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
+.aula-fb__cat{position:relative;display:flex;align-items:center;gap:2px;min-width:0;min-height:2.125rem;border-radius:var(--lumi-radius-control);transition:background-color .15s}
+.aula-fb__cat:hover{background:var(--lumi-hover-bg)}
+.aula-fb__cat[data-active]{background:var(--lumi-selected-bg)}
+.aula-fb__cat-btn{all:unset;box-sizing:border-box;display:flex;flex:1;align-items:center;gap:var(--lumi-space-2);min-width:0;min-height:2.125rem;padding:0 var(--lumi-space-2);border-radius:inherit;color:var(--muted-foreground);font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.aula-fb__cat-btn:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.aula-fb__cat[data-active] .aula-fb__cat-btn{color:var(--foreground)}
+.aula-fb__cat-icon{display:flex;flex:none;color:var(--muted-foreground)}
+.aula-fb__cat-icon svg{width:1rem;height:1rem}
+.aula-fb__cat[data-active] .aula-fb__cat-icon{color:var(--foreground)}
+.aula-fb__cat-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aula-fb__cat-actions{display:flex;align-items:center;gap:1px;flex:none;padding-inline-end:2px;opacity:0;transition:opacity .15s}
+.aula-fb__cat:hover .aula-fb__cat-actions,.aula-fb__cat:focus-within .aula-fb__cat-actions{opacity:1}
+.aula-fb__cat-sep{height:1px;margin:var(--lumi-space-2) var(--lumi-space-1);background:color-mix(in oklab,var(--border) 70%,transparent)}
+.aula-fb__sidebar-error{display:flex;flex-direction:column;gap:var(--lumi-space-2);padding:var(--lumi-space-2);color:var(--lumi-text-danger);font-size:var(--lumi-fs-caption)}
+.aula-fb__sidebar-toggle{display:flex;flex:none}
+.aula-fb__sidebar-toggle[data-open] button{background:var(--lumi-selected-bg)}
+.aula-fb__pane{position:relative;display:flex;flex:1;flex-direction:column;min-width:0;min-height:0}
 .aula-fb__body{position:relative;flex:1;min-width:0;min-height:15rem;overflow:auto;outline:none}
 .aula-fb__body[aria-busy=true]>.aula-fb__items{opacity:.6;transition:opacity .15s}
 .aula-fb__state{display:flex;align-items:center;justify-content:center;min-height:15rem;padding:var(--lumi-space-4)}
@@ -66,12 +89,10 @@ const STYLE = `
 .aula-fb__item[data-disabled] .aula-fb__check{border-color:var(--border);background:var(--muted);color:var(--muted-foreground)}
 .aula-fb__items--list .aula-fb__check{position:static;flex:0 0 auto}
 .aula-fb__name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal)}
-.aula-fb__meta{display:flex;align-items:center;gap:var(--lumi-space-1);margin-top:2px;overflow:hidden;color:var(--muted-foreground);font-size:var(--lumi-fs-caption);white-space:nowrap}
+.aula-fb__meta{display:flex;align-items:center;gap:var(--lumi-space-2);margin-top:2px;overflow:hidden;color:var(--muted-foreground);font-size:var(--lumi-fs-caption);white-space:nowrap}
 .aula-fb__meta>span{overflow:hidden;text-overflow:ellipsis}
 .aula-fb__tag{flex:0 0 auto;padding:0 var(--lumi-space-1);border-radius:var(--lumi-radius-item);background:var(--muted);color:var(--muted-foreground);font-size:var(--lumi-fs-caption)}
-.aula-fb__folder-more{display:flex;flex:none}
-.aula-fb__folder-editor{display:flex;flex:1;min-width:0;flex-direction:column;gap:var(--lumi-space-1);white-space:normal}
-.aula-fb__item>.aula-fb__folder-editor{padding:var(--lumi-space-2)}
+.aula-fb__folder-editor{display:flex;flex:1;min-width:0;flex-direction:column;gap:var(--lumi-space-1);padding:var(--lumi-space-1);white-space:normal}
 .aula-fb__folder-edit-buttons{display:flex;gap:var(--lumi-space-1);flex-wrap:wrap}
 .aula-fb__folder-error{color:var(--lumi-text-danger);font-size:var(--lumi-fs-caption);overflow-wrap:anywhere}
 .aula-fb__more{opacity:.75}
@@ -86,19 +107,6 @@ const STYLE = `
 .aula-fb__detail-meta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 var(--lumi-space-3);margin:0;color:var(--muted-foreground);font-size:var(--lumi-fs-caption);line-height:var(--lumi-leading-body)}
 .aula-fb__detail-meta time{color:var(--foreground)}
 .aula-fb__detail-meta span+time{margin-inline-start:var(--lumi-space-1)}
-.aula-fb__detail-media{all:unset;box-sizing:border-box;position:relative;display:flex;flex:0 0 auto;border-radius:var(--lumi-radius-control);background:color-mix(in oklab,var(--muted) 70%,transparent);color:var(--muted-foreground);overflow:hidden;transition:background-color .15s}
-button.aula-fb__detail-media{cursor:zoom-in}
-button.aula-fb__detail-media:hover{background:var(--muted)}
-.aula-fb__detail-media:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
-.aula-fb__detail-media .aula-fb__thumb{box-sizing:border-box;width:100%;min-height:6rem;max-height:min(18rem,40dvh);background:none}
-.aula-fb__detail-media .aula-fb__thumb img{width:auto;height:auto;max-width:100%;max-height:min(18rem,40dvh);object-fit:contain}
-.aula-fb__detail-media .aula-fb__thumb svg{width:2.5rem;height:2.5rem}
-.aula-fb__detail-zoom{position:absolute;top:var(--lumi-space-2);inset-inline-end:var(--lumi-space-2);display:flex;padding:var(--lumi-space-1);border-radius:var(--lumi-radius-item);background:color-mix(in oklab,var(--card) 85%,transparent);color:var(--foreground);opacity:0;transition:opacity .15s}
-.aula-fb__detail-zoom svg{width:1rem;height:1rem}
-button.aula-fb__detail-media:hover .aula-fb__detail-zoom,button.aula-fb__detail-media:focus-visible .aula-fb__detail-zoom{opacity:1}
-.aula-fb__detail-hint{position:absolute;inset-inline:var(--lumi-space-2);bottom:var(--lumi-space-2);display:flex;align-items:center;justify-content:center;gap:var(--lumi-space-1);font-size:var(--lumi-fs-caption);text-align:center}
-.aula-fb__detail-hint svg{flex:0 0 auto;width:.875rem;height:.875rem}
-button.aula-fb__detail-media:hover .aula-fb__detail-hint{color:var(--foreground)}
 .aula-fb__detail-actions{display:flex;align-items:center;gap:var(--lumi-space-2)}
 .aula-fb__detail-actions>button{flex:1 1 0;min-width:0}
 .aula-fb__detail-more{display:flex;flex:0 0 auto}
@@ -112,26 +120,21 @@ button.aula-fb__detail-media:hover .aula-fb__detail-hint{color:var(--foreground)
 .aula-fb__menu-sep{height:1px;margin:2px 0;background:var(--border)}
 .aula-fb__form{display:flex;flex-direction:column;gap:var(--lumi-space-4)}
 .aula-fb--page{gap:0;background:none}
-.aula-fb--page .aula-fb__main{position:relative;align-items:stretch;margin-block-start:var(--lumi-space-4)}
-.aula-fb__header-crumbs{min-width:0;max-width:100%}
-.aula-fb__header-crumbs [data-slot="breadcrumb-list"]{gap:var(--lumi-space-1);font-size:var(--lumi-fs-page);line-height:var(--lumi-leading-tight);letter-spacing:-.02em}
-.aula-fb__header-crumbs [data-slot="breadcrumb-link"]{max-width:14rem;padding:2px var(--lumi-space-2);margin-inline:-2px;font-weight:var(--lumi-font-weight-normal);color:var(--muted-foreground);border-radius:var(--lumi-radius-item);transition:color .15s,background-color .15s}
-.aula-fb__header-crumbs [data-slot="breadcrumb-item"]:first-child [data-slot="breadcrumb-link"]{margin-inline-start:-6px}
-.aula-fb__header-crumbs [data-slot="breadcrumb-link"]:hover{color:var(--foreground);background:var(--lumi-hover-bg)}
-.aula-fb__header-crumbs [data-slot="breadcrumb-page"]{max-width:min(24rem,100%);font-weight:var(--lumi-font-weight-semibold);color:var(--foreground)}
-.aula-fb__header-crumbs [data-slot="breadcrumb-separator"] svg{width:1.125rem;height:1.125rem}
-.aula-fb__header-crumbs [data-slot="breadcrumb-overflow"]{width:1.75rem;height:1.75rem}
+.aula-fb--page .aula-fb__main{align-items:stretch;gap:var(--lumi-space-4)}
+.aula-fb--page .aula-fb__sidebar{flex:0 0 14rem;width:14rem;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);overflow:hidden}
+.aula-fb--page .aula-fb__pane{gap:var(--lumi-space-3)}
 .aula-fb__page-tools{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap;min-width:0}
-.aula-fb__page-tools>.lumi-filter-bar{flex:0 1 auto;min-width:0;max-width:100%}
+.aula-fb__page-tools-start{display:flex;align-items:center;gap:var(--lumi-space-2);flex:1 1 auto;min-width:0}
+.aula-fb__page-tools-start>.lumi-filter-bar{flex:0 1 auto;min-width:0;max-width:100%}
 .aula-fb__page-tools [data-slot="filters"][data-layout="inline"] [data-slot="filters-field"][data-widget="select"]{flex:0 0 auto;min-width:0}
 .aula-fb__page-tools [data-slot="filters"][data-layout="inline"] [data-slot="filters-field"][data-widget="search"]{flex:0 1 14rem;width:14rem;min-width:10rem;max-width:14rem}
 .aula-fb__page-views{display:flex;align-items:center;gap:var(--lumi-space-2);flex:0 0 auto;margin-inline-start:auto;min-height:var(--lumi-control-md)}
 .aula-fb--page .aula-fb__alert{padding:0}
 .lumi-admin-page:has(>.aula-files-page){display:flex;flex-direction:column;height:100%;min-height:0}
-.lumi-admin-page:has(>.aula-files-page .aula-fb--page>.aula-fb__foot){padding-block-end:var(--lumi-space-1)}
+.lumi-admin-page:has(>.aula-files-page .aula-fb--page .aula-fb__foot){padding-block-end:var(--lumi-space-1)}
 .aula-files-page{--aula-fb-control:var(--lumi-control-md);--aula-fb-font:var(--lumi-fs-control);flex:1;min-height:0}
 .lumi-admin-page>.aula-files-page .lumi-page-header__actions>*{min-height:0}
-.lumi-admin-page>.aula-files-page :is(.lumi-page-header__actions,.aula-fb__header-crumbs,.aula-fb__page-tools,.aula-fb__foot,.aula-fb__more,.aula-fb__detail-card) :is(button,a,input,select,textarea,[role=tab]){min-width:0;min-height:0}
+.lumi-admin-page>.aula-files-page :is(.lumi-page-header__actions,.aula-fb__page-tools,.aula-fb__foot,.aula-fb__more,.aula-fb__detail-card,.aula-fb__sidebar) :is(button,a,input,select,textarea,[role=tab]){min-width:0;min-height:0}
 .lumi-admin-page>.aula-files-page>.lumi-page-header .lumi-page-header__actions [data-slot="button"],.lumi-admin-page>.aula-files-page .aula-fb__page-tools :is(input,[data-slot="select-trigger"]),.lumi-admin-page>.aula-files-page .aula-fb__foot :is([data-slot="pagination-link"],[data-slot="select-trigger"]){height:var(--aula-fb-control);min-height:var(--aula-fb-control);font-size:var(--aula-fb-font);line-height:var(--lumi-leading-tight)}
 .lumi-admin-page>.aula-files-page .aula-fb__page-views{min-height:var(--aula-fb-control)}
 .lumi-admin-page>.aula-files-page .aula-fb__page-views .lumi-segmented{height:var(--aula-fb-control);min-height:var(--aula-fb-control)}
@@ -162,6 +165,13 @@ button.aula-fb__detail-media:hover .aula-fb__detail-hint{color:var(--foreground)
 .lumi-admin-page>.aula-files-page .aula-fb--page .aula-fb__foot [data-slot="pagination-link"]{min-width:var(--aula-fb-control)}
 .aula-fb--page .aula-fb__foot [data-slot="pagination-page-size-label"]{flex:0 0 auto;max-width:100%;margin-inline-start:auto}
 .aula-fb--page .aula-fb__foot [data-slot="pagination"]{flex:0 1 auto;width:auto;min-width:0;margin-inline:0}
+.aula-fb--picker .aula-fb__sub{min-height:2.25rem;padding:var(--lumi-space-1) var(--lumi-space-3) 0;border-bottom:0;gap:var(--lumi-space-2)}
+.aula-fb--picker .aula-fb__sub .aula-fb__count{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.aula-fb[data-fb-narrow] .aula-fb__sidebar{position:absolute;inset-block:0;inset-inline-start:0;z-index:3;flex:none;width:min(16rem,85%);border:0;border-inline-end:1px solid var(--border);border-radius:0;box-shadow:var(--shadow-overlay)}
+.aula-fb--page[data-fb-narrow] .aula-fb__sidebar{border:1px solid var(--border);border-radius:var(--lumi-radius-panel)}
+.aula-fb__scrim{position:absolute;inset:0;z-index:2;background:color-mix(in oklab,var(--background) 55%,transparent)}
+@media (prefers-reduced-motion:no-preference){.aula-fb[data-fb-narrow] .aula-fb__sidebar:not([hidden]),.aula-fb__scrim{animation:aula-fb-fade .14s ease-out}}
+@keyframes aula-fb-fade{from{opacity:0}}
 @container (width < 640px){
 .aula-fb__detail{width:auto;inset-inline-start:0;pointer-events:auto}
 .aula-fb--detail .aula-fb__body{visibility:hidden}
@@ -172,26 +182,11 @@ button.aula-fb__detail-media:hover .aula-fb__detail-hint{color:var(--foreground)
 .aula-fb--page .aula-fb__foot [data-slot="pagination-controls"]>[data-slot="pagination"]{flex:1 0 100%;justify-content:flex-end}
 .aula-fb__col{display:none}
 .aula-fb__kind{flex:1 1 7.5rem}
-.aula-fb__spacer{display:none}
 .aula-fb__page-tools{flex-direction:column;align-items:stretch}
-.aula-fb__page-tools>.lumi-filter-bar{flex:0 0 auto;max-width:none}
+.aula-fb__page-tools-start>.lumi-filter-bar{flex:1 1 auto;max-width:none}
 .aula-fb--page .aula-fb__items--grid{grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:var(--lumi-space-3) var(--lumi-space-2)}
 }
-@media (hover:none){.aula-fb__detail-zoom,.aula-fb__more{opacity:1}}
-.aula-fb--picker .aula-fb__main{position:relative}
-.aula-fb__tree{box-sizing:border-box;display:flex;flex:0 0 15rem;flex-direction:column;width:15rem;min-width:0;min-height:0;border-inline-end:1px solid color-mix(in oklab,var(--border) 60%,transparent);background:var(--card)}
-.aula-fb__tree[hidden]{display:none}
-.aula-fb__tree-head{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);min-height:2.5rem;padding:var(--lumi-space-1) var(--lumi-space-2) 0 var(--lumi-space-3);color:var(--muted-foreground);font-size:var(--lumi-fs-caption);font-weight:var(--lumi-font-weight-normal)}
-.aula-fb__tree-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--lumi-space-2) var(--lumi-space-1)}
-.aula-fb__pane{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0}
-.aula-fb--picker .aula-fb__sub{min-height:2.25rem;padding:var(--lumi-space-1) var(--lumi-space-3) 0;border-bottom:0;gap:var(--lumi-space-2)}
-.aula-fb--picker .aula-fb__sub .aula-fb__count{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.aula-fb__tree-toggle{display:flex;flex:none}
-.aula-fb__tree-toggle[data-open] button{background:var(--lumi-selected-bg)}
-.aula-fb[data-fb-narrow] .aula-fb__tree{position:absolute;inset-block:0;inset-inline-start:0;z-index:3;flex:none;width:min(17rem,85%);border-inline-end-color:var(--border);box-shadow:var(--shadow-overlay)}
-.aula-fb__scrim{position:absolute;inset:0;z-index:2;background:color-mix(in oklab,var(--background) 55%,transparent)}
-@media (prefers-reduced-motion:no-preference){.aula-fb[data-fb-narrow] .aula-fb__tree:not([hidden]),.aula-fb__scrim{animation:aula-fb-fade .14s ease-out}}
-@keyframes aula-fb-fade{from{opacity:0}}
+@media (hover:none){.aula-fb__more,.aula-fb__cat-actions{opacity:1}}
 `
 
 const KINDS = ['image', 'document', 'video', 'audio', 'other']
@@ -326,12 +321,12 @@ async function copyText(text, host) {
 /**
  * `fileBrowser(runtime)` answers the `FileBrowser` component.
  *
- * - `mode: 'page'`: toolbar, grid by default, media preview or file details;
- *   `initialFileId` opens the file through the authorized show API.
- * - `mode: 'picker'`: compact header (upload, type, search, close), multi-select
- *   across pages and filters, a footer with the count, Cancel and Confirm.
- *   `onConfirm(ids, files)` receives the selected string IDs and the metadata
- *   seen for them. `attachedIds` are shown but cannot be selected.
+ * - `mode: 'page'`: left category sidebar + right toolbar, grid/list files,
+ *   media preview or file details; `initialFileId` opens the file through the
+ *   authorized show API.
+ * - `mode: 'picker'`: compact header (upload, type, search, close), left
+ *   category sidebar + right multi-select files across pages and filters,
+ *   footer with the count, Cancel and Confirm.
  */
 export function fileBrowser(runtime) {
   const { createElement: h, Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } = runtime.React
@@ -372,7 +367,6 @@ export function fileBrowser(runtime) {
         observer.disconnect()
         store.forget(id)
       }
-      // `file` is read once per id: a renamed file keeps its bytes.
     }, [store, id, eligible])
     const entry = eligible ? store.get(id) : undefined
     const state = entry?.status === 'ready' ? 'ready' : entry && entry.status !== 'error' ? 'loading' : 'idle'
@@ -418,7 +412,6 @@ export function fileBrowser(runtime) {
     const uploadRef = useRef(null)
     const downloadRef = useRef(null)
     const previewOrigin = useRef(null)
-    // Focus that a script restores after a pointer gesture keeps the item's colour, not a ring.
     const pointerUsed = useRef(false)
     const setQuiet = (quiet) => {
       pointerUsed.current = quiet
@@ -438,6 +431,7 @@ export function fileBrowser(runtime) {
       uploadRef.current?.abort()
       downloadRef.current?.abort()
     }, [])
+
     const menuRef = useRef(null)
     const focusAfter = useRef(null)
     const known = useRef(new Map())
@@ -452,7 +446,7 @@ export function fileBrowser(runtime) {
       return () => store.close()
     }, [store])
 
-    const [view, setView] = useState(picker ? 'list' : 'grid')
+    const [view, setView] = useState('grid')
     const [search, setSearch] = useState('')
     const [keyword, setKeyword] = useState('')
     const [filterVersion, resetFilterDraft] = useState(0)
@@ -460,37 +454,34 @@ export function fileBrowser(runtime) {
     const [page, setPage] = useState(1)
     const [libraryPageSize, setLibraryPageSize] = useState(PAGE_SIZE.page)
     const pageSize = picker ? PAGE_SIZE.picker : libraryPageSize
-    const [folderId, setFolderId] = useState(0)
-    const [directory, setDirectory] = useState(null)
-    const directoryRef = useRef(directory)
-    directoryRef.current = directory
-    const directoryRequest = useRef(null)
-    const expandedFolder = useRef(null)
-    const [rootFolder, setRootFolder] = useState({ id: 0 })
+
+    // Flat category selection: 'all' (all files), 0 (uncategorized), or category ID (>0).
+    const [category, setCategory] = useState('all')
+    const currentCategory = useRef(category)
+    currentCategory.current = category
+    const [categories, setCategories] = useState([])
+    const [rootCaps, setRootCaps] = useState({ can_create: false, can_upload: false, can_move_in: false })
+    const [categoryError, setCategoryError] = useState('')
+    const [categoryReload, setCategoryReload] = useState(0)
+
     const [folderEdit, setFolderEdit] = useState(null)
     const [folderName, setFolderName] = useState('')
     const [folderError, setFolderError] = useState('')
     const [folderBusy, setFolderBusy] = useState(false)
     const folderMutation = useRef(null)
     const folderOrigin = useRef(null)
-    const currentFolder = useRef(folderId)
-    // Picker folder tree: each loaded branch by parent id, only what file-folders returned.
-    const [branches, setBranches] = useState(() => ({}))
-    const branchesRef = useRef(branches)
-    branchesRef.current = branches
-    const [treeExpanded, setTreeExpanded] = useState(['0'])
-    const [treeOpen, setTreeOpen] = useState(null)
+
+    const [sidebarOpen, setSidebarOpen] = useState(null)
     const [narrow, setNarrow] = useState(false)
-    const branchLoads = useRef(new Map())
-    const treeRef = useRef(null)
-    const treeToggleRef = useRef(null)
-    const treeId = useId() + 'fb-tree'
+    const sidebarRef = useRef(null)
+    const sidebarToggleRef = useRef(null)
+    const sidebarId = useId() + 'fb-sidebar'
+
     const [table, setTable] = useState({ rows: [], total: 0 })
     const [loaded, setLoaded] = useState(false)
     const [fetching, setFetching] = useState(false)
     const [error, setError] = useState('')
     const [reload, setReload] = useState(0)
-    // Upload stays hidden until the first page answers whether it is allowed.
     const [uploadAllowed, setUploadAllowed] = useState(null)
     const [uploading, setUploading] = useState(false)
     const [busy, setBusy] = useState('')
@@ -537,24 +528,49 @@ export function fileBrowser(runtime) {
       return () => clearTimeout(timer)
     }, [search, picker])
 
+    // Fetch flat 1-level categories list.
+    useEffect(() => {
+      if (!canList) return undefined
+      const controller = new AbortController()
+      lumi.getDataProvider().getList({
+        resource: 'file-folders',
+        pagination: false,
+        filters: [{ field: 'parent_id', operator: 'eq', value: '0' }],
+        signal: controller.signal,
+      })
+        .then((result) => {
+          if (controller.signal.aborted) return
+          if (!Array.isArray(result?.data)) throw new Error(tRef.current('system.folderDialog.loadFailed', 'Could not load categories'))
+          setCategories(result.data)
+          setRootCaps({
+            can_create: result.raw?.extra?.can_create === true,
+            can_upload: result.raw?.extra?.can_upload === true,
+            can_move_in: result.raw?.extra?.can_move_in === true,
+          })
+          setCategoryError('')
+        })
+        .catch((failure) => {
+          if (controller.signal.aborted) return
+          setCategoryError(failure?.message || tRef.current('system.folderDialog.loadFailed', 'Could not load categories'))
+        })
+      return () => controller.abort()
+    }, [lumi, canList, categoryReload])
+
+    // Fetch files for the active category ('all', 0, or category ID).
     useEffect(() => {
       if (!canList) {
         setLoaded(true)
         return undefined
       }
       const controller = new AbortController()
-      directoryRequest.current = controller
-      const filters = [{ field: 'folder_id', operator: 'eq', value: String(folderId) }]
+      const filters = []
+      if (category !== 'all') filters.push({ field: 'folder_id', operator: 'eq', value: String(category) })
       if (keyword) filters.push({ field: 'keyword', operator: 'eq', value: keyword })
       if (kind) filters.push({ field: 'kind', operator: 'eq', value: kind })
       setFetching(true)
-      const provider = lumi.getDataProvider()
-      Promise.all([
-        provider.getList({ resource: 'file-folders', pagination: false, filters: [{ field: 'parent_id', operator: 'eq', value: String(folderId) }], signal: controller.signal }),
-        provider.getList({ resource: 'files', pagination: { page, pageSize }, filters, signal: controller.signal }),
-      ])
-        .then(([folders, result]) => {
-          if (controller.signal.aborted || currentFolder.current !== folderId) return
+      lumi.getDataProvider().getList({ resource: 'files', pagination: { page, pageSize }, filters, signal: controller.signal })
+        .then((result) => {
+          if (controller.signal.aborted || currentCategory.current !== category) return
           const rows = result.data ?? []
           const total = result.total ?? 0
           const lastPage = Math.max(1, Math.ceil(total / pageSize))
@@ -562,30 +578,17 @@ export function fileBrowser(runtime) {
             setPage(lastPage)
             return
           }
-          const extra = folders.raw?.extra
-          if (!Array.isArray(folders.data) || !Array.isArray(extra?.breadcrumbs)) throw new Error(tRef.current('system.file.loadFailed', 'Could not load files'))
-          setDirectory({ ...extra, children: folders.data.map(folder => ({ ...folder, parent_id: folderId })) })
-          if (folderId === 0) setRootFolder({ id: 0, can_create: extra.can_create })
-          if (picker) {
-            putBranch(String(folderId), folders.data)
-            if (expandedFolder.current !== folderId) {
-              expandedFolder.current = folderId
-              const ancestors = ['0', ...extra.breadcrumbs.slice(0, -1).map(folder => String(folder.id))]
-              setTreeExpanded(previous => [...previous, ...ancestors.filter(key => !previous.includes(key))])
-            }
-          }
           rows.forEach(remember)
           setTable({ rows, total })
           setError('')
-          setUploadAllowed(extra.can_upload === true && result.raw?.extra?.can_upload === true)
+          setUploadAllowed(result.raw?.extra?.can_upload === true)
           setActive(previous => previous ? rows.find(row => String(row.id) === String(previous.id)) ?? previous : previous)
           const keep = new Set(rows.map(row => String(row.id)))
           if (activeRef.current) keep.add(String(activeRef.current.id))
           store.prune(keep)
         })
         .catch((failure) => {
-          if (controller.signal.aborted || currentFolder.current !== folderId) return
-          setDirectory(null)
+          if (controller.signal.aborted || currentCategory.current !== category) return
           setUploadAllowed(false)
           setTable({ rows: [], total: 0 })
           setError(failure?.message || tRef.current('system.file.loadFailed', 'Could not load files'))
@@ -596,7 +599,7 @@ export function fileBrowser(runtime) {
           setLoaded(true)
         })
       return () => controller.abort()
-    }, [lumi, store, canList, picker, page, pageSize, keyword, kind, folderId, reload])
+    }, [lumi, store, canList, page, pageSize, keyword, kind, category, reload])
 
     // A shared link (`?file=<id>`) opens its file wherever it sits in the list.
     useEffect(() => {
@@ -610,7 +613,7 @@ export function fileBrowser(runtime) {
         .then((result) => {
           if (controller.signal.aborted || !result?.data) return
           remember(result.data)
-          if (result.data.folder_id != null) navigateFolder(result.data.folder_id)
+          if (result.data.folder_id != null) selectCategory(Number(result.data.folder_id))
           activate(result.data)
         })
         .catch((failure) => {
@@ -621,14 +624,15 @@ export function fileBrowser(runtime) {
 
     useLayoutEffect(() => {
       if (bodyRef.current) bodyRef.current.scrollTop = 0
-    }, [picker, page, pageSize, keyword, kind, folderId])
+    }, [picker, page, pageSize, keyword, kind, category])
 
     const rows = table.rows
     const refresh = () => setReload(value => value + 1)
+    const refreshCategories = () => setCategoryReload(value => value + 1)
     const showUpload = allowUpload && canCreate && uploadAllowed === true
+    const uploadFolderId = category === 'all' ? 0 : Number(category)
 
     const mainButton = index => bodyRef.current?.querySelector('[data-fb-main][data-fb-index="' + index + '"]')
-    // Focus that has to wait for the list: a removed file, a new page, a closed detail.
     const queueFocus = (index, now = false) => {
       focusAfter.current = index
       if (now) setFocusTick(value => value + 1)
@@ -662,7 +666,7 @@ export function fileBrowser(runtime) {
       if (canDownload && tools.previewKind(file)) list.push({ key: 'preview', label: t('system.file.preview', 'Preview'), icon: 'view' })
       if (canDownload) list.push({ key: 'download', label: t('system.file.download', 'Download'), icon: 'download' })
       if (canShow) list.push({ key: 'copy', label: t('system.fileBrowser.copyLink', 'Copy link'), icon: 'link-01' })
-      if (!picker && canEdit && isWritable(file)) list.push({ key: 'move', label: t('system.fileBrowser.move', 'Move to…'), icon: 'folder-01' })
+      if (!picker && canEdit && isWritable(file)) list.push({ key: 'move', label: t('system.fileBrowser.move', 'Move to category…'), icon: 'folder-01' })
       if (canEdit && isWritable(file)) list.push({ key: 'rename', label: t('system.file.rename', 'Rename'), icon: 'edit' })
       if (canDelete && isWritable(file)) list.push({ key: 'delete', label: t('system.action.delete', 'Delete'), icon: 'delete-02', tone: 'danger', separatorBefore: list.length > 0 })
       return list
@@ -686,7 +690,7 @@ export function fileBrowser(runtime) {
       previewOrigin.current = null
     }, [preview])
 
-    // --- Context menu: right click, the … button, Shift+F10 or the menu key ---
+    // --- File context menu ---
 
     function openMenu(file, index, point, element) {
       const items = actionsFor(file)
@@ -718,7 +722,6 @@ export function fileBrowser(runtime) {
       let y = menu.y
       if (x + box.width > window.innerWidth - margin) x = Math.max(margin, window.innerWidth - margin - box.width)
       if (y + box.height > window.innerHeight - margin) y = Math.max(margin, y - box.height - 8)
-      // Placed inside the browser, not on the body: a surrounding dialog keeps it in its focus trap.
       setMenu(current => current && { ...current, placed: true, left: x - hostBox.left, top: y - hostBox.top })
     }, [menu])
 
@@ -729,7 +732,6 @@ export function fileBrowser(runtime) {
     const menuOpen = Boolean(menu)
     useEffect(() => {
       if (!menuOpen) return undefined
-      // Captured on window: an enclosing dialog must not close on this Escape.
       const onKey = (event) => {
         if (event.key === 'Escape') {
           event.preventDefault()
@@ -774,14 +776,12 @@ export function fileBrowser(runtime) {
     function choose(key) {
       const current = menu
       if (!current) return
-      // Focus returns to the file first, so a dialog opened next gives it back there.
       restoreFocus(current.origin)
       setMenu(null)
-      if (current.folder) runFolder(key, current.folder, current.folderOrigin)
-      else run(key, current.file, current.index)
+      run(key, current.file, current.index)
     }
 
-    // --- Actions -------------------------------------------------------------
+    // --- File Actions ---
 
     function openPreview(file) {
       if (!canDownload || !tools.previewKind(file)) return
@@ -891,13 +891,11 @@ export function fileBrowser(runtime) {
         setActive(previous => previous && String(previous.id) === id ? null : previous)
         setOpened(previous => previous && String(previous.id) === id ? null : previous)
         setPreview(previous => previous && String(previous.id) === id ? null : previous)
-        // The removed file's element goes with the reload: land on its neighbour.
         queueFocus(typeof index === 'number' ? index : 0)
         if (rows.length === 1 && page > 1) setPage(value => value - 1)
         else refresh()
       }
       catch (failure) {
-        // A file still referenced elsewhere answers with the reason.
         toast.open({ tone: 'danger', message: failure?.message || t('system.file.deleteFailed', 'Could not remove the file') })
       }
       finally {
@@ -908,13 +906,14 @@ export function fileBrowser(runtime) {
     async function send(files) {
       const list = Array.from(files ?? [])
       if (!showUpload || !list.length || uploadRef.current) return
+      const targetCategory = currentCategory.current
       const controller = new AbortController()
       uploadRef.current = controller
       setUploading(true)
       const ids = []
       try {
         for (const file of list) {
-          const body = await core.sendFile(lumi, file, { url: 'files?folder_id=' + folderId, method: 'POST', fieldName: 'file', signal: controller.signal })
+          const body = await core.sendFile(lumi, file, { url: 'files?folder_id=' + uploadFolderId, method: 'POST', fieldName: 'file', signal: controller.signal })
           const data = body?.data
           if (data?.id !== undefined && data?.id !== null) {
             ids.push(String(data.id))
@@ -933,14 +932,14 @@ export function fileBrowser(runtime) {
         if (inputRef.current) inputRef.current.value = ''
         if (ids.length) {
           if (picker) changeSelection([...selectedRef.current, ...ids])
-          else if (currentFolder.current === folderId && ids.length === 1 && known.current.has(ids[0])) activate(known.current.get(ids[0]))
+          else if (currentCategory.current === targetCategory && ids.length === 1 && known.current.has(ids[0])) activate(known.current.get(ids[0]))
           setPage(1)
           refresh()
         }
       }
     }
 
-    // --- Items ---------------------------------------------------------------
+    // --- Items ---
 
     function activate(file) {
       const id = String(file.id)
@@ -974,11 +973,6 @@ export function fileBrowser(runtime) {
 
     function bodyKeyDown(event) {
       const target = event.target
-      if (event.key === 'Backspace' && folderId !== 0 && directory && !event.defaultPrevented) {
-        event.preventDefault()
-        navigateFolder(directory.breadcrumbs.at(-2)?.id ?? 0)
-        return
-      }
       const isMain = target?.dataset?.fbMain !== undefined
       const moreHost = isMain ? null : target?.closest?.('[data-fb-more]')
       const index = isMain ? Number(target.dataset.fbIndex) : moreHost ? Number(moreHost.dataset.fbMore) : Number.NaN
@@ -1048,7 +1042,6 @@ export function fileBrowser(runtime) {
       const tabIndex = index === cursor ? 0 : -1
       const extension = /\.([a-z0-9]{1,8})$/i.exec(file.name)?.[1]
       const format = picker ? file.type : (extension || file.type?.split('/')[1] || '').toUpperCase()
-      const meta = [format, view === 'grid' ? size : ''].filter(Boolean).join(' · ')
       const attachedText = t('system.fileBrowser.attached', 'Attached')
       return h('li', {
         key: id,
@@ -1084,7 +1077,8 @@ export function fileBrowser(runtime) {
         h('span', { className: 'aula-fb__name' }, file.name),
         h('span', { className: 'aula-fb__meta' },
           isAttached ? h('span', { className: 'aula-fb__tag' }, attachedText) : null,
-          meta ? h('span', null, meta) : null)),
+          format ? h('span', null, format) : null,
+          view === 'grid' && size ? h('span', null, size) : null)),
       view === 'list' ? h('span', { className: 'aula-fb__col aula-fb__col--size' }, size) : null,
       view === 'list' ? h('span', { className: 'aula-fb__col aula-fb__col--date' }, formatDate(file.created_at)) : null),
       showMore
@@ -1107,7 +1101,313 @@ export function fileBrowser(runtime) {
         : null)
     }
 
-    // --- Regions -------------------------------------------------------------
+    // --- Categories sidebar ---
+
+    function selectCategory(next) {
+      const normalized = next === 'all' ? 'all' : Number(next)
+      if (normalized !== 'all' && (!Number.isSafeInteger(normalized) || normalized < 0)) return
+      if (normalized === currentCategory.current) return
+      currentCategory.current = normalized
+      setCategory(normalized)
+      setTable({ rows: [], total: 0 })
+      setLoaded(false)
+      setError('')
+      setActive(null)
+      setOpened(null)
+      setPreview(null)
+      setMenu(null)
+      setPage(1)
+      setCursor(0)
+      if (narrow) closeSidebar(false)
+    }
+
+    useLayoutEffect(() => {
+      const node = rootRef.current
+      if (!node || typeof ResizeObserver === 'undefined') return undefined
+      const breakpoint = picker ? 600 : 720
+      const measure = () => setNarrow(node.clientWidth > 0 && node.clientWidth < breakpoint)
+      measure()
+      const observer = new ResizeObserver(measure)
+      observer.observe(node)
+      return () => observer.disconnect()
+    }, [picker])
+    useEffect(() => setSidebarOpen(null), [narrow])
+
+    const sidebarShown = canList && (sidebarOpen ?? !narrow)
+    const drawer = sidebarShown && narrow
+    const focusSidebarToggle = () => sidebarToggleRef.current?.querySelector('button')?.focus({ preventScroll: true })
+    function closeSidebar(restore) {
+      setSidebarOpen(false)
+      if (restore) requestAnimationFrame(focusSidebarToggle)
+    }
+
+    useEffect(() => {
+      if (!drawer) return undefined
+      sidebarRef.current?.querySelector('.aula-fb__cat-btn')?.focus({ preventScroll: true })
+      const onKey = (event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || !sidebarRef.current?.contains(event.target) || event.target.closest('[data-folder-rename]')) return
+        event.preventDefault()
+        event.stopPropagation()
+        closeSidebar(true)
+      }
+      window.addEventListener('keydown', onKey, true)
+      return () => window.removeEventListener('keydown', onKey, true)
+    }, [drawer])
+
+    const folderPermissions = { rename: canEdit, delete: canDelete }
+    function restoreFolderFocus() {
+      requestAnimationFrame(() => {
+        const origin = folderOrigin.current
+        if (origin?.isConnected) origin.focus({ preventScroll: true })
+        else (sidebarRef.current?.querySelector('.aula-fb__cat[data-active] .aula-fb__cat-btn') ?? bodyRef.current)?.focus({ preventScroll: true })
+      })
+    }
+    function startRenameCategory(cat, event) {
+      if (saving || folderMutation.current || !folderActionKeys(cat, folderPermissions).includes('rename')) return
+      event?.stopPropagation()
+      folderOrigin.current = event?.currentTarget ?? document.activeElement
+      setFolderError('')
+      setFolderName(cat.name)
+      setFolderEdit(cat)
+    }
+    function startDeleteCategory(cat, event) {
+      if (saving || folderMutation.current || !folderActionKeys(cat, folderPermissions).includes('delete')) return
+      event?.stopPropagation()
+      folderOrigin.current = event?.currentTarget ?? document.activeElement
+      setFolderError('')
+      setDialog({ kind: 'delete-folder', folder: cat })
+    }
+    function cancelFolderEdit() {
+      if (folderMutation.current) return
+      setFolderEdit(null)
+      setFolderError('')
+      restoreFolderFocus()
+    }
+    useEffect(() => {
+      if (!folderEdit) return undefined
+      const frame = requestAnimationFrame(() => rootRef.current?.querySelector('[data-folder-rename] input')?.focus())
+      return () => cancelAnimationFrame(frame)
+    }, [folderEdit])
+    useEffect(() => () => folderMutation.current?.abort(), [])
+
+    async function mutateCategory(deleting = false) {
+      const cat = deleting ? dialog?.folder : folderEdit
+      if (!cat || folderMutation.current) return
+      const operation = deleting ? 'delete' : 'rename'
+      if (!folderActionKeys(cat, folderPermissions).includes(operation)) return
+      const name = folderName.trim()
+      if (!deleting && !name) {
+        setFolderError(t('system.folderDialog.nameRequired', 'Enter a category name'))
+        return
+      }
+      if (!deleting && name === cat.name) {
+        cancelFolderEdit()
+        return
+      }
+      const controller = new AbortController()
+      folderMutation.current = controller
+      setFolderBusy(true)
+      setFolderError('')
+      try {
+        await lumi.getDataProvider().custom({
+          url: 'file-folders/' + encodeURIComponent(cat.id),
+          method: deleting ? 'DELETE' : 'PATCH',
+          ...(deleting ? {} : { payload: { name } }),
+          signal: controller.signal,
+        })
+        if (controller.signal.aborted) return
+        if (deleting) {
+          setCategories(previous => removeFolderItem(previous, cat.id))
+          if (String(currentCategory.current) === String(cat.id)) {
+            currentCategory.current = 'all'
+            setCategory('all')
+            setPage(1)
+          }
+          setDialog(null)
+          refreshCategories()
+          refresh()
+          toast.open({ tone: 'success', message: t('system.folderActions.deleted', 'Category deleted') })
+        }
+        else {
+          setCategories(previous => renameFolderItem(previous, cat.id, name))
+          setFolderEdit(null)
+          refreshCategories()
+          toast.open({ tone: 'success', message: t('system.folderActions.renamed', 'Category renamed') })
+        }
+        restoreFolderFocus()
+      }
+      catch (failure) {
+        if (!controller.signal.aborted) {
+          setFolderError(failure?.errors?.find(item => item?.path === 'name')?.message || failure?.message || t('system.folderActions.failed', 'Could not update the category. Try again.'))
+        }
+      }
+      finally {
+        if (folderMutation.current === controller) folderMutation.current = null
+        if (!controller.signal.aborted) setFolderBusy(false)
+      }
+    }
+
+    function renderCategoryEditor(cat) {
+      return h('form', {
+        className: 'aula-fb__folder-editor',
+        'data-folder-rename': cat.id,
+        onSubmit: (event) => { event.preventDefault(); event.stopPropagation(); void mutateCategory(false) },
+        onClick: event => event.stopPropagation(),
+        onKeyDown: (event) => {
+          event.stopPropagation()
+          if (event.key === 'Escape') { event.preventDefault(); cancelFolderEdit() }
+        },
+      },
+      h(ui.LumiInput, {
+        value: folderName,
+        onChange: value => { setFolderName(value); setFolderError('') },
+        autoFocus: true,
+        size: 'sm',
+        disabled: folderBusy,
+        invalid: Boolean(folderError),
+        ariaLabel: t('system.folderDialog.name', 'Category name'),
+      }),
+      h('div', { className: 'aula-fb__folder-edit-buttons' },
+        h(ui.LumiButton, { type: 'submit', label: t('system.action.save', 'Save'), appearance: 'ghost', size: 'sm', loading: folderBusy, disabled: saving || !folderName.trim() }),
+        h(ui.LumiButton, { type: 'button', label: t('system.action.cancel', 'Cancel'), appearance: 'ghost', size: 'sm', disabled: folderBusy, onClick: cancelFolderEdit })),
+      folderError ? h('span', { className: 'aula-fb__folder-error', role: 'alert' }, folderError) : null)
+    }
+
+    const sidebarPanel = canList
+      ? h('aside', {
+          ref: sidebarRef,
+          id: sidebarId,
+          className: 'aula-fb__sidebar',
+          'data-fb-sidebar': '',
+          hidden: !sidebarShown,
+          role: drawer ? 'dialog' : undefined,
+          'aria-modal': drawer ? 'true' : undefined,
+          'aria-label': t('system.fileBrowser.categories', 'Categories'),
+        },
+        h('div', { className: 'aula-fb__sidebar-head' },
+          h('span', { className: 'aula-fb__sidebar-title' }, t('system.fileBrowser.categories', 'Categories')),
+          h('div', { className: 'aula-fb__sidebar-actions' },
+            canCreate && rootCaps.can_create === true
+              ? h(ui.LumiButton, {
+                  label: t('system.fileBrowser.newCategory', 'New category'),
+                  icon: 'plus',
+                  appearance: 'ghost',
+                  size: 'sm',
+                  shape: 'square',
+                  disabled: saving,
+                  onClick: () => {
+                    folderOrigin.current = document.activeElement
+                    setDialog({ kind: 'create-folder' })
+                  },
+                })
+              : null,
+            drawer
+              ? h(ui.LumiButton, {
+                  label: t('system.fileBrowser.hideCategories', 'Hide categories'),
+                  icon: 'close',
+                  appearance: 'ghost',
+                  size: 'sm',
+                  shape: 'square',
+                  onClick: () => closeSidebar(true),
+                })
+              : null)),
+        h('div', { className: 'aula-fb__sidebar-body' },
+          h('nav', { 'aria-label': t('system.fileBrowser.categories', 'Categories') },
+            h('ul', { className: 'aula-fb__cat-list' },
+              h('li', { className: 'aula-fb__cat', 'data-category-id': 'all', 'data-active': category === 'all' || undefined },
+                h('button', {
+                  type: 'button',
+                  className: 'aula-fb__cat-btn',
+                  'aria-current': category === 'all' ? 'true' : undefined,
+                  onClick: () => selectCategory('all'),
+                },
+                h('span', { className: 'aula-fb__cat-icon', 'aria-hidden': true }, h(ui.LumiIcon, { name: 'folder-library' })),
+                h('span', { className: 'aula-fb__cat-label' }, t('system.fileBrowser.allFiles', 'All files')))),
+              h('li', { className: 'aula-fb__cat', 'data-category-id': '0', 'data-active': category === 0 || undefined },
+                h('button', {
+                  type: 'button',
+                  className: 'aula-fb__cat-btn',
+                  'aria-current': category === 0 ? 'true' : undefined,
+                  onClick: () => selectCategory(0),
+                },
+                h('span', { className: 'aula-fb__cat-icon', 'aria-hidden': true }, h(ui.LumiIcon, { name: 'inbox' })),
+                h('span', { className: 'aula-fb__cat-label' }, t('system.fileBrowser.uncategorized', 'Uncategorized')))),
+              categories.length > 0 ? h('li', { className: 'aula-fb__cat-sep', role: 'separator', 'aria-hidden': true }) : null,
+              categories.map((cat) => {
+                const isSelected = category !== 'all' && Number(category) === Number(cat.id)
+                const isEditing = folderEdit && String(folderEdit.id) === String(cat.id)
+                const keys = folderActionKeys(cat, folderPermissions)
+                return h('li', {
+                  key: cat.id,
+                  className: 'aula-fb__cat',
+                  'data-category-id': cat.id,
+                  'data-active': isSelected || undefined,
+                },
+                isEditing
+                  ? renderCategoryEditor(cat)
+                  : h(Fragment, null,
+                      h('button', {
+                        type: 'button',
+                        className: 'aula-fb__cat-btn',
+                        title: cat.name,
+                        'aria-current': isSelected ? 'true' : undefined,
+                        onClick: () => selectCategory(Number(cat.id)),
+                      },
+                      h('span', { className: 'aula-fb__cat-icon', 'aria-hidden': true }, h(ui.LumiIcon, { name: isSelected ? 'folder-open' : 'folder-01' })),
+                      h('span', { className: 'aula-fb__cat-label' }, cat.name)),
+                      keys.length > 0
+                        ? h('span', { className: 'aula-fb__cat-actions' },
+                            keys.includes('rename')
+                              ? h(ui.LumiButton, {
+                                  'data-category-action': 'rename',
+                                  label: t('system.file.rename', 'Rename'),
+                                  icon: 'edit',
+                                  appearance: 'ghost',
+                                  size: 'sm',
+                                  shape: 'square',
+                                  disabled: saving || folderBusy,
+                                  onClick: event => startRenameCategory(cat, event),
+                                })
+                              : null,
+                            keys.includes('delete')
+                              ? h(ui.LumiButton, {
+                                  'data-category-action': 'delete',
+                                  label: t('system.action.delete', 'Delete'),
+                                  icon: 'delete-02',
+                                  appearance: 'ghost',
+                                  size: 'sm',
+                                  shape: 'square',
+                                  disabled: saving || folderBusy,
+                                  onClick: event => startDeleteCategory(cat, event),
+                                })
+                              : null)
+                        : null))
+              }))),
+          categoryError
+            ? h('div', { className: 'aula-fb__sidebar-error', role: 'alert' },
+                h('span', null, categoryError),
+                h(ui.LumiButton, { label: t('system.file.retry', 'Try again'), appearance: 'outline', size: 'sm', onClick: refreshCategories }))
+            : null))
+      : null
+
+    const sidebarToggle = canList && narrow
+      ? h('span', { ref: sidebarToggleRef, className: 'aula-fb__sidebar-toggle', 'data-open': sidebarShown || undefined },
+          h(ui.LumiButton, {
+            label: sidebarShown ? t('system.fileBrowser.hideCategories', 'Hide categories') : t('system.fileBrowser.showCategories', 'Show categories'),
+            icon: 'folder-library',
+            appearance: 'ghost',
+            size: 'sm',
+            shape: 'square',
+            'aria-expanded': sidebarShown,
+            'aria-controls': sidebarId,
+            onClick: () => {
+              if (sidebarShown && sidebarRef.current?.contains(document.activeElement)) focusSidebarToggle()
+              setSidebarOpen(!sidebarShown)
+            },
+          }))
+      : null
+
+    // --- Regions ---
 
     const uploadButton = showUpload
       ? h(Fragment, null,
@@ -1148,12 +1448,12 @@ export function fileBrowser(runtime) {
       }))
 
     const pickerHeader = picker && h('div', { className: 'aula-fb__bar' },
-          uploadButton,
-          kindSelect,
-          searchInput,
-          onClose
-            ? h(ui.LumiButton, { className: 'aula-fb__close', label: t('system.fileBrowser.close', 'Close'), icon: 'close', appearance: 'ghost', size: 'sm', shape: 'square', disabled: saving, onClick: onClose })
-            : null)
+      uploadButton,
+      kindSelect,
+      searchInput,
+      onClose
+        ? h(ui.LumiButton, { className: 'aula-fb__close', label: t('system.fileBrowser.close', 'Close'), icon: 'close', appearance: 'ghost', size: 'sm', shape: 'square', disabled: saving, onClick: onClose })
+        : null)
 
     const clearFilters = () => {
       if (!picker) resetFilterDraft(n => n + 1)
@@ -1162,356 +1462,41 @@ export function fileBrowser(runtime) {
       setKeyword('')
       setPage(1)
     }
-    function navigateFolder(id) {
-      const next = Number(id)
-      if (!Number.isSafeInteger(next) || next < 0 || next === currentFolder.current) return
-      currentFolder.current = next
-      setFolderId(next)
-      setDirectory(null)
-      setTable({ rows: [], total: 0 })
-      setLoaded(false)
-      setUploadAllowed(false)
-      setError('')
-      setActive(null)
-      setOpened(null)
-      setPreview(null)
-      setMenu(null)
-      setPage(1)
-      setCursor(0)
-    }
-    function putBranch(key, list) {
-      const children = []
-      for (const folder of list) {
-        const id = Number(folder?.id)
-        if (!Number.isSafeInteger(id) || id <= 0 || typeof folder.name !== 'string') continue
-        children.push({ ...folder, id: String(id), parent_id: Number(key) })
-      }
-      const next = { ...branchesRef.current, [key]: children }
-      branchesRef.current = next
-      setBranches(next)
-    }
-
-    function loadBranch(node, preserveOpen = false) {
-      const key = String(node.value)
-      branchLoads.current.get(key)?.abort()
-      const controller = new AbortController()
-      branchLoads.current.set(key, controller)
-      return lumiRef.current.getDataProvider().getList({ resource: 'file-folders', pagination: false, filters: [{ field: 'parent_id', operator: 'eq', value: key }], signal: controller.signal })
-        .then((result) => {
-          if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError')
-          if (!Array.isArray(result?.data)) throw new Error(tRef.current('system.fileBrowser.treeFailed', 'Could not load subfolders'))
-          putBranch(key, result.data)
-          if (key === '0') setRootFolder({ id: 0, can_create: result.raw?.extra?.can_create })
-        })
-        .catch((failure) => {
-          if (!controller.signal.aborted) {
-            if (!preserveOpen) setTreeExpanded(previous => previous.filter(item => item !== key))
-            toast.open({ tone: 'danger', message: failure?.message || tRef.current('system.fileBrowser.treeFailed', 'Could not load subfolders') })
-          }
-          throw failure
-        })
-        .finally(() => {
-          if (branchLoads.current.get(key) === controller) branchLoads.current.delete(key)
-        })
-    }
-
-    useEffect(() => () => {
-      for (const controller of branchLoads.current.values()) controller.abort()
-      branchLoads.current.clear()
-    }, [])
-
-    useLayoutEffect(() => {
-      const node = rootRef.current
-      if (!picker || !node || typeof ResizeObserver === 'undefined') return undefined
-      const measure = () => setNarrow(node.clientWidth < 600)
-      measure()
-      const observer = new ResizeObserver(measure)
-      observer.observe(node)
-      return () => observer.disconnect()
-    }, [picker])
-    // A changed breakpoint returns to its default: a side column when wide, a closed drawer when narrow.
-    useEffect(() => setTreeOpen(null), [narrow])
-
-    const treeShown = picker && canList && (treeOpen ?? !narrow)
-    const drawer = treeShown && narrow
-    const focusTreeToggle = () => treeToggleRef.current?.querySelector('button')?.focus({ preventScroll: true })
-    function closeTree(restore) {
-      setTreeOpen(false)
-      if (restore) requestAnimationFrame(focusTreeToggle)
-    }
-
-    useEffect(() => {
-      if (!drawer) return undefined
-      treeRef.current?.querySelector('[role=treeitem][tabindex="0"]')?.focus({ preventScroll: true })
-      // Captured on window: the surrounding picker must not close on this Escape.
-      const onKey = (event) => {
-        if (event.key !== 'Escape' || event.defaultPrevented || !treeRef.current?.contains(event.target) || event.target.closest('[data-folder-rename], .lumi-tree__editor, .lumi-tree__action-panel')) return
-        event.preventDefault()
-        event.stopPropagation()
-        closeTree(true)
-      }
-      window.addEventListener('keydown', onKey, true)
-      return () => window.removeEventListener('keydown', onKey, true)
-    }, [drawer])
-
-    const folderPermissions = { create: canCreate, rename: canEdit, delete: canDelete }
-    const folderActions = folder => folderActionKeys(folder, folderPermissions).map(key => ({
-      key,
-      label: key === 'create' ? t('system.folderActions.newChild', 'New subfolder') : key === 'rename' ? t('system.file.rename', 'Rename') : t('system.action.delete', 'Delete'),
-      icon: key === 'create' ? 'folder-01' : key === 'rename' ? 'edit' : 'delete-02',
-      tone: key === 'delete' ? 'danger' : undefined,
-      disabled: saving || folderBusy,
-    }))
-    function restoreFolderFocus() {
-      requestAnimationFrame(() => {
-        const origin = folderOrigin.current
-        if (origin?.isConnected) origin.focus({ preventScroll: true })
-        else (treeRef.current?.querySelector('[role=treeitem][tabindex="0"]') ?? bodyRef.current)?.focus({ preventScroll: true })
-      })
-    }
-    function runFolder(key, folder, origin) {
-      if (saving || folderMutation.current || !folderActionKeys(folder, folderPermissions).includes(key)) return
-      setFolderError('')
-      if (key === 'create') setDialog({ kind: 'create-folder', folder })
-      else if (key === 'rename') {
-        setFolderName(folder.name)
-        setFolderEdit({ folder, origin })
-      }
-      else if (key === 'delete') setDialog({ kind: 'delete-folder', folder })
-    }
-    function openFolderMenu(folder, origin, event) {
-      const items = folderActions(folder)
-      if (saving || folderMutation.current || folderEdit || !items.length) return
-      event.preventDefault()
-      event.stopPropagation()
-      const element = event.currentTarget.closest('[role=treeitem]') ?? event.currentTarget.querySelector('button') ?? event.currentTarget
-      folderOrigin.current = element
-      const box = element.getBoundingClientRect()
-      setMenu({ folder, folderOrigin: origin, file: folder, items, x: event.clientX || box.left, y: event.clientY || box.bottom, origin: { element }, placed: false })
-    }
-    function cancelFolderEdit() {
-      if (folderMutation.current) return
-      setFolderEdit(null)
-      setFolderError('')
-      restoreFolderFocus()
-    }
-    useEffect(() => {
-      if (!folderEdit) return undefined
-      const frame = requestAnimationFrame(() => rootRef.current?.querySelector('[data-folder-rename] input')?.focus())
-      return () => cancelAnimationFrame(frame)
-    }, [folderEdit])
-    useEffect(() => () => folderMutation.current?.abort(), [])
-    async function commitFolder(folder, operation, name) {
-      if (saving || folderMutation.current || !folderActionKeys(folder, folderPermissions).includes(operation)) throw new Error(t('system.folderActions.unavailable', 'This folder action is not available.'))
-      const controller = new AbortController()
-      folderMutation.current = controller
-      setFolderBusy(true)
-      try {
-        await lumi.getDataProvider().custom({
-          url: operation === 'create' ? 'file-folders' : 'file-folders/' + encodeURIComponent(folder.id),
-          method: operation === 'create' ? 'POST' : operation === 'delete' ? 'DELETE' : 'PATCH',
-          ...(operation === 'delete' ? {} : { payload: operation === 'create' ? { parent_id: Number(folder.id), name } : { name } }),
-          signal: controller.signal,
-        })
-        if (controller.signal.aborted) return
-        const key = String(folder.id)
-        if (operation === 'create') {
-          if (branchesRef.current[key] !== undefined && key !== String(currentFolder.current)) await loadBranch({ value: key }, true).catch(() => {})
-        }
-        else {
-          const parent = String(folder.parent_id ?? 0)
-          branchLoads.current.get(parent)?.abort()
-          branchLoads.current.delete(parent)
-          directoryRequest.current?.abort()
-          if (operation === 'delete') {
-            const removed = removeFolderBranches(branchesRef.current, key)
-            for (const id of removed.removed) { branchLoads.current.get(id)?.abort(); branchLoads.current.delete(id) }
-            branchesRef.current = removed.branches
-            setBranches(removed.branches)
-            setTreeExpanded(previous => previous.filter(id => !removed.removed.has(id)))
-            const inside = removed.removed.has(String(currentFolder.current)) || directoryRef.current?.breadcrumbs.some(row => String(row.id) === key)
-            if (inside) navigateFolder(parent)
-            else setDirectory(previous => previous ? { ...previous, children: previous.children.filter(row => String(row.id) !== key) } : previous)
-          }
-          else {
-            const next = renameFolderBranches(branchesRef.current, key, name)
-            branchesRef.current = next
-            setBranches(next)
-            setDirectory(previous => previous ? { ...previous,
-              children: previous.children.map(row => String(row.id) === key ? { ...row, name } : row),
-              breadcrumbs: previous.breadcrumbs.map(row => String(row.id) === key ? { ...row, name } : row),
-            } : previous)
-          }
-        }
-        refresh()
-        toast.open({ tone: 'success', message: operation === 'create' ? t('system.folderDialog.created', 'Folder created') : operation === 'delete' ? t('system.folderActions.deleted', 'Folder deleted') : t('system.folderActions.renamed', 'Folder renamed') })
-      }
-      catch (failure) {
-        if (!controller.signal.aborted) throw new Error(failure?.errors?.find(item => item?.path === 'name')?.message || failure?.message || t('system.folderActions.failed', 'Could not update the folder. Try again.'))
-      }
-      finally {
-        if (folderMutation.current === controller) folderMutation.current = null
-        if (!controller.signal.aborted) setFolderBusy(false)
-      }
-    }
-    async function mutateFolder(deleting = false) {
-      const folder = deleting ? dialog?.folder : folderEdit?.folder
-      if (!folder || folderMutation.current) return
-      const name = folderName.trim()
-      if (!deleting && !name) { setFolderError(t('system.folderDialog.nameRequired', 'Enter a folder name')); return }
-      if (!deleting && name === folder.name) { cancelFolderEdit(); return }
-      setFolderError('')
-      try {
-        await commitFolder(folder, deleting ? 'delete' : 'rename', name)
-        if (deleting) setDialog(null)
-        else setFolderEdit(null)
-        restoreFolderFocus()
-      }
-      catch (failure) { setFolderError(failure.message) }
-    }
-    function folderEditor(folder, origin) {
-      if (folderEdit?.origin !== origin || String(folderEdit.folder.id) !== String(folder.id)) return null
-      return h('form', {
-        className: 'aula-fb__folder-editor', 'data-folder-rename': folder.id,
-        onSubmit: event => { event.preventDefault(); event.stopPropagation(); void mutateFolder() },
-        onClick: event => event.stopPropagation(),
-        onKeyDown: event => {
-          event.stopPropagation()
-          if (event.key === 'Escape') { event.preventDefault(); cancelFolderEdit() }
-        },
-      },
-      h(ui.LumiInput, { value: folderName, onChange: value => { setFolderName(value); setFolderError('') }, autoFocus: true, size: 'sm', disabled: folderBusy, invalid: Boolean(folderError), ariaLabel: t('system.folderDialog.name', 'Folder name') }),
-      h('div', { className: 'aula-fb__folder-edit-buttons' },
-        h(ui.LumiButton, { type: 'submit', label: t('system.action.save', 'Save'), appearance: 'ghost', size: 'sm', loading: folderBusy, disabled: saving || !folderName.trim() }),
-        h(ui.LumiButton, { type: 'button', label: t('system.action.cancel', 'Cancel'), appearance: 'ghost', size: 'sm', disabled: folderBusy, onClick: cancelFolderEdit })),
-      folderError ? h('span', { className: 'aula-fb__folder-error', role: 'alert' }, folderError) : null)
-    }
-    function folderMore(folder, origin) {
-      const items = folderActions(folder)
-      if (!items.length || (folderEdit?.origin === origin && String(folderEdit.folder.id) === String(folder.id))) return null
-      return h('span', {
-        className: origin === 'page' ? 'aula-fb__more' : 'aula-fb__folder-more',
-        onClick: event => event.stopPropagation(), onKeyDown: event => event.stopPropagation(),
-        onPointerDown: event => { folderOrigin.current = event.currentTarget.querySelector('button') },
-        onFocus: event => { if (event.currentTarget.contains(event.target)) folderOrigin.current = event.target },
-      }, h(ui.LumiMenu, {
-        'data-testid': 'folder-more-' + folder.id,
-        label: t('system.folderActions.actionsFor', 'Folder actions for {name}', { name: folder.name }),
-        icon: 'more-horizontal', appearance: 'ghost', size: 'sm', shape: 'square', align: 'end', items,
-        onSelect: key => runFolder(key, folder, origin),
-      }))
-    }
-
-    const rootLabel = t('system.fileBrowser.root', 'Root')
-    const treeItems = useMemo(() => {
-      const build = (key, path) => {
-        const list = branches[key]
-        if (list === undefined) return undefined
-        return list.filter(folder => !path.has(folder.id)).map(folder => ({
-          value: folder.id, label: folder.name, folder, icon: 'folder-01', children: build(folder.id, new Set(path).add(folder.id)),
-        }))
-      }
-      return [{ value: '0', label: rootLabel, folder: { ...rootFolder, name: rootLabel }, icon: 'home-01', children: build('0', new Set(['0'])) }]
-    }, [branches, rootLabel, rootFolder])
-    // Only loaded branches show open; one still loading keeps its place until it answers.
-    const shownExpanded = treeExpanded.filter(key => branches[key] !== undefined)
-
-    const treePanel = picker && canList
-      ? h('aside', {
-          ref: treeRef,
-          id: treeId,
-          className: 'aula-fb__tree',
-          'data-fb-tree': '',
-          hidden: !treeShown,
-          role: drawer ? 'dialog' : undefined,
-          'aria-modal': drawer ? 'true' : undefined,
-          'aria-label': t('system.fileBrowser.folders', 'Folders'),
-        },
-        drawer
-          ? h('div', { className: 'aula-fb__tree-head' },
-              h('span', null, t('system.fileBrowser.folders', 'Folders')),
-              h(ui.LumiButton, { label: t('system.fileBrowser.hideFolders', 'Hide folders'), icon: 'close', appearance: 'ghost', size: 'sm', shape: 'square', onClick: () => closeTree(true) }))
-          : null,
-        h('div', { className: 'aula-fb__tree-body' },
-          h(ui.LumiTree, {
-            items: treeItems,
-            value: String(folderId),
-            expandedValue: shownExpanded,
-            size: 'sm',
-            ariaLabel: t('system.fileBrowser.folders', 'Folders'),
-            onLoadChildren: loadBranch,
-            nodeActions: {
-              isRoot: node => String(node.value) === '0',
-              canCreate: node => !saving && folderActionKeys(node.folder, folderPermissions).includes('create'),
-              canRename: node => !saving && folderActionKeys(node.folder, folderPermissions).includes('rename'),
-              canDelete: node => !saving && folderActionKeys(node.folder, folderPermissions).includes('delete'),
-              create: (node, name) => commitFolder(node.folder, 'create', name),
-              rename: (node, name) => commitFolder(node.folder, 'rename', name),
-              remove: node => commitFolder(node.folder, 'delete'),
-            },
-            onExpandedChange: (next) => {
-              const now = new Set(next.map(String))
-              const before = new Set(shownExpanded)
-              setTreeExpanded(previous => [
-                ...previous.filter(key => !before.has(key) || now.has(key)),
-                ...[...now].filter(key => !previous.includes(key)),
-              ])
-            },
-            onChange: (value) => {
-              if (value === null || value === undefined) return
-              navigateFolder(value)
-              if (narrow) closeTree(true)
-            },
-          })))
-      : null
-    const treeToggle = picker && canList
-      ? h('span', { ref: treeToggleRef, className: 'aula-fb__tree-toggle', 'data-open': treeShown || undefined },
-          h(ui.LumiButton, {
-            label: treeShown ? t('system.fileBrowser.hideFolders', 'Hide folders') : t('system.fileBrowser.showFolders', 'Show folders'),
-            icon: 'folder-tree', appearance: 'ghost', size: 'sm', shape: 'square',
-            'aria-expanded': treeShown, 'aria-controls': treeId,
-            onClick: () => {
-              if (treeShown && treeRef.current?.contains(document.activeElement)) focusTreeToggle()
-              setTreeOpen(!treeShown)
-            },
-          }))
-      : null
 
     const pageTitle = t('system.fileBrowser.title', 'File library')
-    const folderTrail = directory?.breadcrumbs ?? (folderId ? [{ id: folderId, name: t('system.fileBrowser.folder', 'Folder') }] : [])
-    const pageCrumbs = [{ key: '0', label: pageTitle }, ...folderTrail.map(folder => ({ key: String(folder.id), label: folder.name }))]
-    const currentFolderLabel = folderId === 0 ? rootLabel : pageCrumbs.at(-1).label
-    const pageActions = h(Fragment, null, uploadButton,
-      canCreate && directory?.can_create === true && h(ui.LumiButton, {
-        label: t('system.fileBrowser.newFolder', 'New folder'), icon: 'folder-01', appearance: 'outline',
-        onClick: () => { folderOrigin.current = document.activeElement; setDialog({ kind: 'create-folder', folder: { id: folderId, name: currentFolderLabel } }) },
-      }))
     const fileCount = picker && loaded && canList ? h('span', { className: 'aula-fb__count', 'aria-live': 'polite' }, t('system.fileBrowser.total', '{count} files', { count: table.total })) : null
     const viewSwitch = h(admin.LumiSegmented, {
-      value: view, ariaLabel: t('system.fileBrowser.view', 'View'),
+      value: view,
+      ariaLabel: t('system.fileBrowser.view', 'View'),
       options: [{ value: 'grid', label: t('system.fileBrowser.viewGrid', 'Grid') }, { value: 'list', label: t('system.fileBrowser.viewList', 'List') }],
       onChange: setView,
     })
-    const subbar = picker ? h('div', { className: 'aula-fb__sub' },
-      treeToggle,
-      fileCount ?? h('span', { className: 'aula-fb__count' }), viewSwitch)
+
+    const subbar = picker
+      ? h('div', { className: 'aula-fb__sub' },
+          sidebarToggle,
+          fileCount ?? h('span', { className: 'aula-fb__count' }),
+          viewSwitch)
       : h('div', { className: 'aula-fb__page-tools' },
-          h(admin.LumiFilterBar, {
-            key: filterVersion,
-            applyMode: 'immediate', inline: true,
-            schema: { layout: 'inline', fields: [
-              { field: 'kind', label: t('system.fileBrowser.kind', 'File type'), widget: 'select', options: KINDS.map(value => ({ value, label: kindLabel[value] })) },
-              { field: 'keyword', label: t('system.file.search', 'Search by name'), widget: 'search', placeholder: t('system.file.search', 'Search by name') },
-            ] },
-            value: { ...(kind && { kind }), ...(keyword && { keyword }) },
-            onChange: change => {
-              const values = Array.isArray(change) ? Object.fromEntries(change.map(({ field, value }) => [field, value])) : change
-              if (!Object.keys(values).length) resetFilterDraft(n => n + 1)
-              setKind(KINDS.includes(values.kind) ? values.kind : '')
-              setKeyword(String(values.keyword ?? ''))
-              setPage(1)
-            },
-          }),
+          h('div', { className: 'aula-fb__page-tools-start' },
+            sidebarToggle,
+            h(admin.LumiFilterBar, {
+              key: filterVersion,
+              applyMode: 'immediate',
+              inline: true,
+              schema: { layout: 'inline', fields: [
+                { field: 'kind', label: t('system.fileBrowser.kind', 'File type'), widget: 'select', options: KINDS.map(value => ({ value, label: kindLabel[value] })) },
+                { field: 'keyword', label: t('system.file.search', 'Search by name'), widget: 'search', placeholder: t('system.file.search', 'Search by name') },
+              ] },
+              value: { ...(kind && { kind }), ...(keyword && { keyword }) },
+              onChange: (change) => {
+                const values = Array.isArray(change) ? Object.fromEntries(change.map(({ field, value }) => [field, value])) : change
+                if (!Object.keys(values).length) resetFilterDraft(n => n + 1)
+                setKind(KINDS.includes(values.kind) ? values.kind : '')
+                setKeyword(String(values.keyword ?? ''))
+                setPage(1)
+              },
+            })),
           h('div', { className: 'aula-fb__page-views' }, viewSwitch))
 
     function content() {
@@ -1540,24 +1525,13 @@ export function fileBrowser(runtime) {
           onAction: refresh,
         }))
       }
-      const folders = picker ? [] : directory?.children ?? []
-      if (!rows.length && !folders.length) {
+      if (!rows.length) {
         const surface = picker ? 'plain' : 'dashed'
         return h('div', { className: 'aula-fb__state' }, h(admin.LumiEmptyState, keyword || kind
           ? { kind: 'empty', surface, compact: picker, title: t('system.file.noMatch', 'No files match'), reason: t('system.fileBrowser.noMatchHint', 'Try another name or file type'), actionLabel: t('system.fileBrowser.clearFilters', 'Clear filters'), onAction: clearFilters }
           : { kind: 'empty', surface, compact: picker, title: t('system.file.empty', 'No files yet'), reason: showUpload ? t('system.file.emptyHint', 'Upload a file to start') : '' }))
       }
       return h('ul', { className: 'aula-fb__items aula-fb__items--' + view, 'aria-label': t('system.files', 'Files') },
-        folders.map(folder => h('li', {
-          className: 'aula-fb__item', key: 'folder:' + folder.id, 'data-folder-id': folder.id,
-          onContextMenu: event => openFolderMenu(folder, 'page', event),
-          onKeyDown: event => { if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) openFolderMenu(folder, 'page', event) },
-        },
-        folderEditor(folder, 'page') ?? h('button', { className: 'aula-fb__main-btn', 'data-fb-folder': folder.id, type: 'button', title: folder.name, 'aria-label': folder.name, onClick: () => navigateFolder(folder.id) },
-          h('span', { className: 'aula-fb__thumb', 'aria-hidden': true }, h(ui.LumiIcon, { name: 'folder-01' })),
-          h('span', { className: 'aula-fb__text' }, h('span', { className: 'aula-fb__name' }, folder.name),
-            h('span', { className: 'aula-fb__meta' }, t('system.fileBrowser.folder', 'Folder')))),
-        folderMore(folder, 'page'))),
         rows.map(renderItem))
     }
 
@@ -1573,7 +1547,7 @@ export function fileBrowser(runtime) {
       }
       const extension = /\.([a-z0-9]{1,8})$/i.exec(file.name)?.[1]
       const format = (extension || file.type?.split('/')[1] || '').toUpperCase()
-      const facts = [format, tools.bytes(file.size, locale)].filter(Boolean).join(' · ')
+      const size = tools.bytes(file.size, locale)
       const created = formatDate(file.created_at)
       const canPreview = canDownload && Boolean(tools.previewKind(file))
       const extra = actionsFor(file)
@@ -1609,9 +1583,10 @@ export function fileBrowser(runtime) {
           h('h2', { title: file.name }, file.name),
           h('span', { 'data-fb-detail-close': '' },
             h(ui.LumiButton, { label: t('system.fileBrowser.closeDetails', 'Close details'), icon: 'close', appearance: 'ghost', size: 'sm', shape: 'square', onClick: close })),
-          facts || created
+          format || size || created
             ? h('p', { className: 'aula-fb__detail-meta' },
-                facts ? h('span', { title: file.type || undefined }, facts) : null,
+                format ? h('span', { title: file.type || undefined }, format) : null,
+                size ? h('span', null, size) : null,
                 created ? h('span', null, h('span', null, t('system.field.created_at', 'Created')), h('time', { dateTime: file.created_at }, created)) : null)
             : null),
         canDownload || canShow || extra.length
@@ -1676,24 +1651,36 @@ export function fileBrowser(runtime) {
     function dialogs() {
       if (!dialog) return null
       if ((!picker && dialog.kind === 'move') || dialog.kind === 'create-folder') {
-        return h(FolderDialog, { action: dialog, folderId: dialog.folder?.id ?? folderId, onClose: () => setDialog(null), onComplete: () => {
-          if (dialog.kind === 'move') { setOpened(null); setActive(null) }
-          setDialog(null)
-          if (dialog.kind === 'create-folder') {
-            const parent = String(dialog.folder?.id ?? folderId)
-            if (picker && branchesRef.current[parent] !== undefined && parent !== String(currentFolder.current)) void loadBranch({ value: parent }, true).catch(() => {})
-            restoreFolderFocus()
-          }
-          refresh()
-        } })
+        return h(FolderDialog, {
+          action: dialog,
+          folderId: uploadFolderId,
+          onClose: () => setDialog(null),
+          onComplete: () => {
+            if (dialog.kind === 'move') {
+              setOpened(null)
+              setActive(null)
+              setDialog(null)
+              refresh()
+            }
+            else {
+              setDialog(null)
+              refreshCategories()
+              restoreFolderFocus()
+            }
+          },
+        })
       }
       if (dialog.kind === 'delete-folder') {
         return h(ui.LumiDialog, {
-          open: true, size: 'sm', tone: 'danger',
-          title: t('system.folderActions.deleteTitle', 'Delete folder?'),
-          description: t('system.folderActions.deleteNotice', 'Delete “{name}”? Only empty folders can be deleted. This cannot be undone.', { name: dialog.folder.name }),
-          confirmText: t('system.action.delete', 'Delete'), cancelText: t('system.action.cancel', 'Cancel'), loading: folderBusy,
-          onConfirm: () => mutateFolder(true),
+          open: true,
+          size: 'sm',
+          tone: 'danger',
+          title: t('system.folderActions.deleteTitle', 'Delete category?'),
+          description: t('system.folderActions.deleteNotice', 'Delete category “{name}”? Files in this category will move to Uncategorized and will not be removed.', { name: dialog.folder.name }),
+          confirmText: t('system.action.delete', 'Delete'),
+          cancelText: t('system.action.cancel', 'Cancel'),
+          loading: folderBusy,
+          onConfirm: () => mutateCategory(true),
           onCancel: () => { if (!folderMutation.current) { setDialog(null); setFolderError(''); restoreFolderFocus() } },
         }, folderError ? h(ui.LumiAlert, { tone: 'danger', message: folderError }) : null)
       }
@@ -1721,7 +1708,6 @@ export function fileBrowser(runtime) {
         onConfirm: submitRename,
         onCancel: () => setDialog(null),
       },
-      // Enter in the field saves; Escape is the dialog's cancel.
       h('form', { className: 'aula-fb__form', onSubmit: (event) => { event.preventDefault(); submitRename() } },
         h(ui.LumiFormField, { label: t('system.file.name', 'Name'), required: true, error: renameError || undefined },
           h(ui.LumiInput, {
@@ -1744,11 +1730,16 @@ export function fileBrowser(runtime) {
     const showPager = picker ? table.total > pageSize : table.total > PAGE_SIZE_OPTIONS[0] || pageSize !== PAGE_SIZE.page
     const pager = showPager
       ? h(ui.LumiPagination, {
-          page, pageSize, total: table.total, variant: picker ? 'simple' : undefined,
+          page,
+          pageSize,
+          total: table.total,
+          variant: picker ? 'simple' : undefined,
           pageSizeOptions: picker ? undefined : PAGE_SIZE_OPTIONS,
-          showTotal: picker ? undefined : true, disabled: fetching,
-          ariaLabel: t('system.file.pages', 'Pages of files'), onPageChange: turnPage,
-          onPageSizeChange: picker ? undefined : next => {
+          showTotal: picker ? undefined : true,
+          disabled: fetching,
+          ariaLabel: t('system.file.pages', 'Pages of files'),
+          onPageChange: turnPage,
+          onPageSizeChange: picker ? undefined : (next) => {
             setLibraryPageSize(next)
             setPage(1)
             setCursor(0)
@@ -1756,7 +1747,7 @@ export function fileBrowser(runtime) {
         })
       : null
 
-    const footer = picker
+    const pickerFooter = picker
       ? h('footer', { className: 'aula-fb__foot' },
           h('span', { className: 'aula-fb__selected', 'aria-live': 'polite' },
             selected.length
@@ -1775,10 +1766,9 @@ export function fileBrowser(runtime) {
             disabled: !selected.length || saving || uploading,
             onClick: () => onConfirm?.(selectedRef.current, selectedRef.current.map(id => known.current.get(id)).filter(Boolean)),
           }))
-      : pager
-        ? h('footer', { className: 'aula-fb__foot' }, pager)
-        : null
+      : null
 
+    const pageFooter = !picker && pager ? h('footer', { className: 'aula-fb__foot' }, pager) : null
     const alertBar = error && rows.length ? h('div', { className: 'aula-fb__alert' }, h(ui.LumiAlert, { tone: 'danger', message: error })) : null
     const body = h('div', {
       ref: bodyRef,
@@ -1787,24 +1777,25 @@ export function fileBrowser(runtime) {
       'aria-busy': fetching ? 'true' : undefined,
       onKeyDown: bodyKeyDown,
     }, content())
+
     const browser = h('section', {
       ref: rootRef,
       className: ['aula-fb', 'aula-fb--' + (picker ? 'picker' : 'page'), !picker && active ? 'aula-fb--detail' : ''].filter(Boolean).join(' '),
-      'data-fb-narrow': picker && narrow ? '' : undefined,
+      'data-fb-narrow': narrow ? '' : undefined,
       'aria-label': picker ? t('system.fileBrowser.pickerLabel', 'Choose files') : t('system.files', 'Files'),
     },
     h('style', { href: 'aula-file-browser', precedence: 'default' }, STYLE),
     pickerHeader,
-    picker ? null : subbar,
-    !picker && alertBar,
     h('div', { className: 'aula-fb__main' },
-      treePanel,
-      drawer ? h('div', { className: 'aula-fb__scrim', 'aria-hidden': true, onClick: () => closeTree(true) }) : null,
-      picker
-        ? h('div', { className: 'aula-fb__pane', inert: drawer || undefined }, subbar, alertBar, body)
-        : body,
-      detailPanel()),
-    footer,
+      sidebarPanel,
+      drawer ? h('div', { className: 'aula-fb__scrim', 'aria-hidden': true, onClick: () => closeSidebar(true) }) : null,
+      h('div', { className: 'aula-fb__pane', inert: drawer || undefined },
+        subbar,
+        alertBar,
+        body,
+        pageFooter,
+        detailPanel())),
+    pickerFooter,
     menuPanel(),
     dialogs(),
     preview
@@ -1812,27 +1803,14 @@ export function fileBrowser(runtime) {
           file: preview,
           sourceKey: downloadPath(preview),
           load: options => tools.fetchMediaBlob(lumi, downloadPath(preview), options),
-          description: [preview.type, tools.bytes(preview.size, locale)].filter(Boolean).join(' · '),
+          description: [preview.type, tools.bytes(preview.size, locale)].filter(Boolean).join('  '),
           onDownload: canDownload ? item => item.url ? tools.saveUrl(item.url, preview.name) : download(preview) : undefined,
           onUnavailable: () => { setPreview(null); tools.notifyUnavailable(toast, t, preview) },
           onClose: () => setPreview(null),
         })
       : null)
 
-    const pageHeader = folderId === 0
-      ? h(admin.LumiPageHeader, { title: pageTitle, actions: pageActions })
-      : h('header', { className: 'lumi-page-header aula-fb__page-header' },
-          h('div', { className: 'lumi-page-header__copy' },
-            h('div', { className: 'lumi-page-header__title-row' },
-              h('h1', { className: 'sr-only' }, pageCrumbs.map(item => item.label).join(' / ')),
-              h(ui.LumiBreadcrumb, {
-                className: 'aula-fb__header-crumbs',
-                items: pageCrumbs,
-                'aria-label': t('system.fileBrowser.location', 'Location'),
-                onSelect: navigateFolder,
-              }))),
-          h('div', { className: 'lumi-page-header__actions' }, pageActions))
-
+    const pageHeader = h(admin.LumiPageHeader, { title: pageTitle, actions: uploadButton })
     return picker ? browser : h(Fragment, null, pageHeader, browser)
   }
 }

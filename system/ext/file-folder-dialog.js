@@ -1,15 +1,25 @@
 const STYLE = `
-.aula-folder-dialog__list{display:flex;flex-direction:column;gap:var(--lumi-space-1);max-height:min(18rem,40dvh);overflow:auto;margin:0;padding:var(--lumi-space-1);list-style:none;border:1px solid var(--border);border-radius:var(--lumi-radius-control)}
+.aula-folder-dialog__list{display:flex;flex-direction:column;gap:2px;max-height:min(18rem,40dvh);overflow:auto;margin:0;padding:var(--lumi-space-1);list-style:none;border:1px solid var(--border);border-radius:var(--lumi-radius-control)}
+.aula-folder-dialog__item{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:var(--lumi-space-2);width:100%;min-height:2.25rem;padding:0 var(--lumi-space-2);border-radius:var(--lumi-radius-item);color:var(--foreground);font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal);cursor:pointer;transition:background-color .15s}
+.aula-folder-dialog__item:hover:not(:disabled){background:var(--lumi-hover-bg)}
+.aula-folder-dialog__item:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.aula-folder-dialog__item[data-selected]{background:var(--lumi-selected-bg)}
+.aula-folder-dialog__item:disabled{opacity:.5;cursor:not-allowed}
+.aula-folder-dialog__icon{flex:none;color:var(--muted-foreground)}
+.aula-folder-dialog__item[data-selected] .aula-folder-dialog__icon{color:var(--foreground)}
+.aula-folder-dialog__name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aula-folder-dialog__badge{flex:none;padding:0 var(--lumi-space-1);border-radius:var(--lumi-radius-item);background:var(--muted);color:var(--muted-foreground);font-size:var(--lumi-fs-caption)}
+.aula-folder-dialog__check{flex:none;color:var(--primary)}
 `
 
-const folderID = value => value === 'root' ? 0 : Number(value || 0)
+const folderID = value => value === 'root' || value === 'all' ? 0 : Number(value || 0)
 
 export function fileFolderDialog(runtime) {
   const { createElement: h, Fragment, useEffect, useRef, useState } = runtime.React
   const ui = runtime.ui
   const core = runtime.lumi
 
-  function FolderDialogContent({ action, folderId, sourceId, onClose, onComplete }) {
+  function FolderDialogContent({ action, sourceId, onClose, onComplete }) {
     const lumi = core.useLumi()
     const toast = core.useToast()
     const { t } = ui.useUiText()
@@ -27,10 +37,7 @@ export function fileFolderDialog(runtime) {
     const [error, setError] = useState('')
     const [saving, setSaving] = useState(false)
     const [done, setDone] = useState(false)
-    const [location, setLocation] = useState(() => ({
-      id: folderId,
-      path: folderId === 0 ? [] : [{ id: folderId, name: t('system.folderDialog.currentFolder', 'Current folder') }],
-    }))
+    const [selected, setSelected] = useState(sourceId)
     const [listing, setListing] = useState(null)
     const [reload, setReload] = useState(0)
 
@@ -54,53 +61,49 @@ export function fileFolderDialog(runtime) {
           return lumi.getDataProvider().getList({
             resource: 'file-folders',
             pagination: false,
-            filters: [{ field: 'parent_id', operator: 'eq', value: String(location.id) }],
+            filters: [{ field: 'parent_id', operator: 'eq', value: '0' }],
             signal: controller.signal,
           })
         })
         .then(result => {
           if (closed.current || controller.signal.aborted || listRequest.current !== controller) return
-          if (!Array.isArray(result?.data)) throw new Error(text.current('system.folderDialog.loadFailed', 'Could not load folders'))
+          if (!Array.isArray(result?.data)) throw new Error(text.current('system.folderDialog.loadFailed', 'Could not load categories'))
           const extra = result.raw?.extra
           setListing({
-            id: location.id,
             request: controller,
             rows: result.data,
-            path: Array.isArray(extra?.breadcrumbs) ? extra.breadcrumbs : location.path,
-            canMoveIn: extra?.can_move_in === true,
+            canMoveRoot: extra?.can_move_in === true,
           })
         })
         .catch(failure => {
           if (closed.current || controller.signal.aborted || listRequest.current !== controller) return
-          setListing({ id: location.id, error: failure?.message || text.current('system.folderDialog.loadFailed', 'Could not load folders') })
+          setListing({ error: failure?.message || text.current('system.folderDialog.loadFailed', 'Could not load categories') })
         })
       return () => {
         controller.abort()
         if (listRequest.current === controller) listRequest.current = null
       }
-    }, [lumi, moving, location, reload])
+    }, [lumi, moving, reload])
 
-    const current = listing?.id === location.id ? listing : null
-    const loaded = Boolean(current && !current.error)
-    const path = current?.path ?? location.path
-    const sameFolder = location.id === sourceId
-    const canMove = loaded && !sameFolder && current.canMoveIn
+    const loaded = Boolean(listing && !listing.error)
+    const options = loaded ? [
+      { id: 0, name: t('system.fileBrowser.uncategorized', 'Uncategorized'), icon: 'inbox', canMoveIn: listing.canMoveRoot },
+      ...listing.rows.map(row => ({
+        id: Number(row.id),
+        name: row.name,
+        icon: 'folder-01',
+        canMoveIn: row.can_move_in === true,
+      })),
+    ] : []
+    const target = options.find(item => item.id === selected)
+    const sameCategory = selected === sourceId
+    const canMove = loaded && Boolean(target) && !sameCategory && target.canMoveIn
 
     function close() {
       if (mutation.current || closed.current) return
       closed.current = true
       listRequest.current?.abort()
       callbacks.current.onClose?.()
-    }
-
-    function navigate(id, nextPath) {
-      const next = folderID(id)
-      if (mutation.current || closed.current || completed.current || next === location.id) return
-      listRequest.current?.abort()
-      listRequest.current = null
-      setListing(null)
-      setError('')
-      setLocation({ id: next, path: nextPath })
     }
 
     function retry() {
@@ -116,10 +119,10 @@ export function fileFolderDialog(runtime) {
       if (mutation.current || closed.current || completed.current) return
       const trimmed = name.trim()
       if (!moving && !trimmed) {
-        setNameError(t('system.folderDialog.nameRequired', 'Enter a folder name'))
+        setNameError(t('system.folderDialog.nameRequired', 'Enter a category name'))
         return
       }
-      if (moving && (!canMove || current.request !== listRequest.current || current.request.signal.aborted)) return
+      if (moving && (!canMove || listing.request !== listRequest.current || listing.request.signal.aborted)) return
       const controller = new AbortController()
       mutation.current = controller
       setSaving(true)
@@ -130,12 +133,12 @@ export function fileFolderDialog(runtime) {
         result = await lumi.getDataProvider().custom(moving ? {
           url: 'files/' + encodeURIComponent(action.file.id),
           method: 'PATCH',
-          payload: { folder_id: location.id },
+          payload: { folder_id: selected },
           signal: controller.signal,
         } : {
           url: 'file-folders',
           method: 'POST',
-          payload: { name: trimmed, parent_id: folderId },
+          payload: { name: trimmed, parent_id: 0 },
           signal: controller.signal,
         })
       }
@@ -145,7 +148,7 @@ export function fileFolderDialog(runtime) {
         if (field?.message) setNameError(field.message)
         else setError(failure?.message || (moving
           ? t('system.folderDialog.moveFailed', 'Could not move the file')
-          : t('system.folderDialog.createFailed', 'Could not create the folder')))
+          : t('system.folderDialog.createFailed', 'Could not create the category')))
         return
       }
       finally {
@@ -159,16 +162,15 @@ export function fileFolderDialog(runtime) {
       setDone(true)
       toast.open({ tone: 'success', message: moving
         ? t('system.folderDialog.moved', 'File moved')
-        : t('system.folderDialog.created', 'Folder created') })
+        : t('system.folderDialog.created', 'Category created') })
       callbacks.current.onComplete?.(result.data)
     }
 
-    const root = { key: 'root', label: t('system.folderDialog.root', 'Root'), icon: 'folder-01' }
-    const crumbs = [root, ...path.map(folder => ({ key: String(folder.id), label: folder.name }))]
     const footer = h(Fragment, null,
       h(ui.LumiButton, { appearance: 'outline', label: t('system.folderDialog.cancel', 'Cancel'), disabled: saving, onClick: close }),
       h(ui.LumiButton, {
-        label: moving ? t('system.folderDialog.moveHere', 'Move here') : t('system.folderDialog.create', 'Create folder'),
+        appearance: 'brand',
+        label: moving ? t('system.folderDialog.moveAction', 'Move') : t('system.folderDialog.create', 'Create'),
         loading: saving,
         disabled: done || (moving && !canMove),
         onClick: submit,
@@ -176,8 +178,8 @@ export function fileFolderDialog(runtime) {
 
     return h(ui.LumiDialog, {
       open: true,
-      size: moving ? 'md' : 'sm',
-      title: moving ? t('system.folderDialog.moveTitle', 'Move file') : t('system.folderDialog.createTitle', 'New folder'),
+      size: 'sm',
+      title: moving ? t('system.folderDialog.moveTitle', 'Move to category') : t('system.folderDialog.createTitle', 'New category'),
       loading: saving,
       onCancel: close,
       footerEnd: footer,
@@ -186,34 +188,32 @@ export function fileFolderDialog(runtime) {
     h('div', { className: 'flex flex-col gap-4 min-w-0' },
       error ? h(ui.LumiAlert, { tone: 'danger', message: error }) : null,
       moving ? h(Fragment, null,
-        h(ui.LumiBreadcrumb, {
-          items: crumbs,
-          'aria-label': t('system.folderDialog.location', 'Destination folder'),
-          onSelect: key => {
-            if (key === 'root') navigate(0, [])
-            else {
-              const index = path.findIndex(folder => String(folder.id) === key)
-              if (index >= 0) navigate(path[index].id, path.slice(0, index + 1))
-            }
-          },
-        }),
-        current?.error ? h(Fragment, null,
-          h(ui.LumiAlert, { tone: 'danger', title: t('system.folderDialog.loadFailed', 'Could not load folders'), message: current.error }),
+        listing?.error ? h(Fragment, null,
+          h(ui.LumiAlert, { tone: 'danger', title: t('system.folderDialog.loadFailed', 'Could not load categories'), message: listing.error }),
           h(ui.LumiButton, { appearance: 'outline', icon: 'refresh', label: t('system.folderDialog.retry', 'Try again'), onClick: retry }))
-          : !loaded ? h('p', { className: 'm-0 p-3 text-muted-foreground text-label', role: 'status', 'aria-live': 'polite' }, t('system.folderDialog.loading', 'Loading folders'))
-          : h(Fragment, null,
-            sameFolder ? h(ui.LumiAlert, { tone: 'info', message: t('system.folderDialog.sameFolder', 'Choose a different folder. The file is already here.') })
-              : !current.canMoveIn ? h(ui.LumiAlert, { tone: 'info', message: t('system.folderDialog.moveDenied', 'You cannot move files into this folder. You can still browse its subfolders.') }) : null,
-            current.rows.length ? h('ul', { className: 'aula-folder-dialog__list', 'aria-label': t('system.folderDialog.subfolders', 'Subfolders') },
-              current.rows.map(folder => h('li', { key: folder.id },
-                h(ui.LumiButton, {
-                  appearance: 'ghost', icon: 'folder-01', className: 'justify-start w-full min-w-0', disabled: saving || done,
-                  'aria-label': t('system.folderDialog.openFolder', 'Open folder {name}', { name: folder.name }),
-                  onClick: () => navigate(folder.id, [...path, folder]),
-                }, h('span', { className: 'truncate' }, folder.name)))))
-              : h('p', { className: 'm-0 p-3 text-muted-foreground text-label', role: 'status' }, t('system.folderDialog.empty', 'No subfolders'))))
+          : !loaded ? h('p', { className: 'm-0 p-3 text-muted-foreground text-sm', role: 'status', 'aria-live': 'polite' }, t('system.folderDialog.loading', 'Loading categories'))
+          : h('ul', { className: 'aula-folder-dialog__list', role: 'listbox', 'aria-label': t('system.folderDialog.location', 'Target category') },
+            options.map(option => {
+              const isSelected = option.id === selected
+              const isCurrent = option.id === sourceId
+              const disabled = saving || done || !option.canMoveIn
+              return h('li', { key: option.id },
+                h('button', {
+                  type: 'button',
+                  role: 'option',
+                  'aria-selected': isSelected,
+                  className: 'aula-folder-dialog__item',
+                  'data-selected': isSelected || undefined,
+                  disabled,
+                  onClick: () => { setSelected(option.id); setError('') },
+                },
+                h('span', { className: 'aula-folder-dialog__icon', 'aria-hidden': true }, h(ui.LumiIcon, { name: option.icon })),
+                h('span', { className: 'aula-folder-dialog__name' }, option.name),
+                isCurrent ? h('span', { className: 'aula-folder-dialog__badge' }, t('system.folderDialog.current', 'Current')) : null,
+                isSelected && !isCurrent ? h('span', { className: 'aula-folder-dialog__check', 'aria-hidden': true }, h(ui.LumiIcon, { name: 'check' })) : null))
+            })))
         : h('form', { noValidate: true, onSubmit: event => { event.preventDefault(); event.stopPropagation(); submit() } },
-          h(ui.LumiFormField, { name: 'name', label: t('system.folderDialog.name', 'Folder name'), required: true, error: nameError || undefined },
+          h(ui.LumiFormField, { name: 'name', label: t('system.folderDialog.name', 'Category name'), required: true, error: nameError || undefined },
             h(ui.LumiInput, {
               value: name,
               name: 'name',
@@ -221,18 +221,17 @@ export function fileFolderDialog(runtime) {
               autoComplete: 'off',
               disabled: saving || done,
               invalid: Boolean(nameError),
-              ariaLabel: t('system.folderDialog.name', 'Folder name'),
+              ariaLabel: t('system.folderDialog.name', 'Category name'),
               onChange: value => { setName(value); setNameError(''); setError('') },
             })))))
   }
 
   return function FolderDialog({ action, folderId = 0, onClose, onComplete }) {
     if (!action || !['create-folder', 'move'].includes(action.kind)) return null
-    const start = folderID(folderId)
-    const source = folderID(action.file?.folder_id ?? start)
+    const source = folderID(action.file?.folder_id ?? folderId)
     return h(FolderDialogContent, {
-      key: JSON.stringify([action.kind, action.file?.id, start, source]),
-      action, folderId: start, sourceId: source, onClose, onComplete,
+      key: JSON.stringify([action.kind, action.file?.id, source]),
+      action, sourceId: source, onClose, onComplete,
     })
   }
 }

@@ -16,6 +16,7 @@ var (
 	ErrFileFolderNotFound = errors.New("folder not found")
 	ErrFileFolderName     = errors.New("a valid folder name is required")
 	ErrFileFolderNotEmpty = errors.New("folder is not empty")
+	ErrFileFolderFlat     = errors.New("nested folders are not supported")
 	ErrFileEdit           = errors.New("name or folder_id is required")
 )
 
@@ -37,20 +38,10 @@ func (files *Files) Folders(ctx context.Context) (*FileFolderAccess, error) {
 	if err != nil {
 		return nil, err
 	}
-	children := make(map[uint64][]*model.FileFolder)
-	for _, row := range rows {
-		if row.ID != 0 {
-			children[row.ParentID] = append(children[row.ParentID], row)
-		}
-	}
 	access := &FileFolderAccess{Grant: grant, rows: make(map[uint64]*model.FileFolder)}
-	ids := []uint64{0}
-	for i := 0; i < len(ids); i++ {
-		for _, row := range children[ids[i]] {
-			if access.rows[row.ID] == nil {
-				access.rows[row.ID] = row
-				ids = append(ids, row.ID)
-			}
+	for _, row := range rows {
+		if row.ID != 0 && row.ParentID == 0 {
+			access.rows[row.ID] = row
 		}
 	}
 	return access, nil
@@ -148,6 +139,9 @@ func (access *FileFolderAccess) Breadcrumbs(id uint64) ([]*model.FileFolder, err
 }
 
 func (files *Files) CreateFolder(ctx context.Context, parentID uint64, name string) (*model.FileFolder, error) {
+	if parentID != 0 {
+		return nil, ErrFileFolderFlat
+	}
 	name, err := FileName(name)
 	if err != nil {
 		return nil, ErrFileFolderName
@@ -156,7 +150,7 @@ func (files *Files) CreateFolder(ctx context.Context, parentID uint64, name stri
 	if err != nil {
 		return nil, err
 	}
-	if err := access.Require(parentID, true); err != nil {
+	if err := access.Require(0, true); err != nil {
 		return nil, err
 	}
 	grant := access.Grant
@@ -164,10 +158,10 @@ func (files *Files) CreateFolder(ctx context.Context, parentID uint64, name stri
 		return nil, aula.ErrDataScopeDenied
 	}
 	var result *model.FileFolder
-	err = files.withFoldersForWrite(ctx, access, []uint64{parentID}, func(tx *oro.DB) error {
+	err = files.withFoldersForWrite(ctx, access, []uint64{0}, func(tx *oro.DB) error {
 		var err error
 		result, err = tx.Use[model.FileFolder]().Create(ctx, &model.FileFolder{
-			ParentID: parentID, Name: name, OwnerID: grant.ActorID, DepartmentID: grant.DepartmentID,
+			ParentID: 0, Name: name, OwnerID: grant.ActorID, DepartmentID: grant.DepartmentID,
 		})
 		return err
 	})
@@ -216,19 +210,8 @@ func (files *Files) DeleteFolder(ctx context.Context, id uint64) error {
 		return aula.ErrDataScopeDenied
 	}
 	return files.withFoldersForWrite(ctx, access, []uint64{id}, func(tx *oro.DB) error {
-		child, err := tx.Use[model.FileFolder]().Where("ParentID", id).Where("Retired", false).LockForUpdate().First(ctx)
-		if err != nil {
+		if _, err := tx.Use[model.UploadedFile]().Where("FolderID", id).Where("Retired", false).Update(ctx, oro.Map{"FolderID": uint64(0)}); err != nil {
 			return err
-		}
-		if child != nil {
-			return ErrFileFolderNotEmpty
-		}
-		file, err := tx.Use[model.UploadedFile]().Where("FolderID", id).Where("Retired", false).LockForUpdate().First(ctx)
-		if err != nil {
-			return err
-		}
-		if file != nil {
-			return ErrFileFolderNotEmpty
 		}
 		changed, err := activeFolderAtOwnership(tx, access.rows[id]).Update(ctx, oro.Map{"Retired": true})
 		if err == nil && changed == 0 {

@@ -30,21 +30,36 @@ async function fixture(mode, width = 900, embedded = false) {
   ui ??= await import('../../../dux-js/packages/ui/dist/index.js')
   const calls = []
   let failure = null, selected, closed = 0
-  const folders = [{ id: 1, parent_id: 0, name: 'Alpha', can_create: true, can_rename: true, can_delete: true }, { id: 2, parent_id: 0, name: 'Locked', can_create: false, can_rename: false, can_delete: false }]
+  let nextId = 3
+  const folders = [
+    { id: 1, parent_id: 0, name: 'Alpha', can_create: false, can_rename: true, can_delete: true, can_move_in: true },
+    { id: 2, parent_id: 0, name: 'Locked', can_create: false, can_rename: false, can_delete: false, can_move_in: false },
+  ]
   const provider = {
     async getList(params) {
       calls.push(params)
-      if (params.resource === 'files') return { data: [], total: 0, raw: { extra: { can_upload: false } } }
-      const parent = Number(params.filters[0].value)
-      return { data: folders.filter(folder => folder.parent_id === parent), raw: { extra: { can_create: true, breadcrumbs: parent ? folders.filter(folder => folder.id === parent).map(folder => ({ id: folder.id, name: folder.name })) : [] } } }
+      if (params.resource === 'files') return { data: [], total: 0, raw: { extra: { can_upload: true } } }
+      return { data: folders.map(f => ({ ...f })), raw: { extra: { can_create: true, can_upload: true, can_move_in: true, breadcrumbs: [] } } }
     },
     async custom(params) {
       calls.push(params)
       if (failure) throw new Error(failure)
       const id = Number(params.url.split('/')[1])
-      if (params.method === 'POST') folders.push({ id: 3, ...params.payload, can_create: true, can_rename: true, can_delete: true })
-      if (params.method === 'PATCH') folders.find(folder => folder.id === id).name = params.payload.name
-      if (params.method === 'DELETE') folders.splice(folders.findIndex(folder => folder.id === id), 1)
+      if (params.method === 'POST') {
+        const created = { id: nextId++, parent_id: 0, name: params.payload.name, can_create: false, can_rename: true, can_delete: true, can_move_in: true }
+        folders.push(created)
+        return { data: created }
+      }
+      if (params.method === 'PATCH') {
+        const row = folders.find(folder => folder.id === id)
+        if (row) row.name = params.payload.name
+        return { data: row }
+      }
+      if (params.method === 'DELETE') {
+        const index = folders.findIndex(folder => folder.id === id)
+        if (index >= 0) folders.splice(index, 1)
+        return { data: { ok: true } }
+      }
       return { data: {} }
     },
   }
@@ -54,22 +69,13 @@ async function fixture(mode, width = 900, embedded = false) {
   const runtime = { React, ui, admin, lumi: { useLumi: () => lumi, useAccess: () => () => true, useToast: () => ({ open() {} }) } }
   const Browser = mode === 'picker' ? filePicker(runtime) : fileBrowser(runtime)
   const root = createRoot(document.getElementById('app'))
-  await act(async () => { root.render(h(Browser, { mode, open: true, selectedIds: ['99'], onClose: () => { closed++ }, onConfirm: ids => { selected = ids } })); await wait() })
+  await act(async () => { root.render(h(Browser, { mode, open: true, allowUpload: true, selectedIds: ['99'], onClose: () => { closed++ }, onConfirm: ids => { selected = ids } })); await wait() })
   const click = async element => { assert.ok(element, 'interactive target exists'); await act(async () => { element.click(); await wait() }) }
   const button = (name, scope = document) => [...scope.querySelectorAll('button')].find(element => element.getAttribute('aria-label') === name || element.textContent.trim() === name)
-  const action = async (key, name = 'Alpha') => {
-    if (mode === 'picker') await click(button('Actions for ' + name))
-    else await act(async () => {
-      const row = [...document.querySelectorAll('[data-folder-id]')].find(element => element.textContent.includes(name))
-      assert.ok(row)
-      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 60 }))
-      await wait()
-    })
-    const label = key === 'create' ? 'New subfolder' : key === 'rename' ? (mode === 'picker' ? 'Rename folder' : 'Rename') : (mode === 'picker' ? 'Delete folder' : 'Delete')
-    await click([...document.querySelectorAll('[role=menuitem]')].find(element => element.textContent.trim() === label))
-  }
+  const categoryRow = id => document.querySelector(`[data-category-id="${id}"]`)
+  const topDialog = () => [...document.querySelectorAll('[role=dialog]')].at(-1)
   const input = async value => {
-    const element = document.querySelector('.lumi-tree__editor input, .lumi-tree__create input, [data-folder-rename] input') ?? document.querySelector('[role=dialog] input')
+    const element = document.querySelector('[data-folder-rename] input') ?? topDialog()?.querySelector('input[name="name"], input:not([type="search"])')
     assert.ok(element, 'name input exists')
     await act(async () => {
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(element, value)
@@ -79,139 +85,94 @@ async function fixture(mode, width = 900, embedded = false) {
     })
   }
   const key = async (element, value, extra = {}) => { await act(async () => { element.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true, ...extra })); await wait() }) }
-  return { calls, folders, action, click, button, input, key, get selection() { return selected }, get closed() { return closed }, fail(value) { failure = value },
+  return { calls, folders, categoryRow, topDialog, click, button, input, key, get selection() { return selected }, get closed() { return closed }, fail(value) { failure = value },
     async close() { await act(async () => root.unmount()); dom.window.close() },
   }
 }
 
-for (const mode of ['picker', 'page']) test(`real UI ${mode}: permission hiding, rejected changes, rename, create and delete`, async () => {
+for (const mode of ['picker', 'page']) test(`unified ${mode}: flat category sidebar CRUD, permissions, filtering and delete fallback`, async () => {
   const app = await fixture(mode)
   try {
-    assert.equal(app.button(mode === 'picker' ? 'Actions for Locked' : 'Folder actions for Locked'), undefined)
-    if (mode === 'picker') {
-      await app.click(app.button('Actions for Root'))
-      assert.deepEqual([...document.querySelectorAll('[role=menuitem]')].map(element => element.textContent.trim()), ['New subfolder'])
-      await app.key(document.activeElement, 'Escape')
-    }
-    else {
-      assert.equal(app.button('Folder actions for Root'), undefined)
-      assert.equal(document.querySelector('.aula-fb__sub'), null)
-    }
-    await app.action('rename')
+    // Sidebar renders All files (default active), Uncategorized, and flat categories
+    const sidebar = document.querySelector('[data-fb-sidebar]')
+    assert.ok(sidebar && sidebar.hidden === false)
+    assert.equal(app.categoryRow('all').hasAttribute('data-active'), true)
+    assert.ok(app.categoryRow('0'))
+    assert.ok(app.categoryRow('1'))
+    assert.ok(app.categoryRow('2'))
+
+    // Initial files call omits folder_id for 'All files'
+    const firstFilesCall = app.calls.find(call => call.resource === 'files')
+    assert.deepEqual(firstFilesCall.filters, [])
+
+    // Locked category exposes no rename/delete actions; Alpha exposes both
+    assert.equal(app.categoryRow('2').querySelector('[data-category-action]'), null)
+    assert.ok(app.categoryRow('1').querySelector('[data-category-action="rename"]'))
+    assert.ok(app.categoryRow('1').querySelector('[data-category-action="delete"]'))
+
+    // Selecting Uncategorized passes folder_id=0; selecting Alpha passes folder_id=1
+    await app.click(app.categoryRow('0').querySelector('.aula-fb__cat-btn'))
+    assert.equal(app.categoryRow('0').hasAttribute('data-active'), true)
+    assert.ok(app.calls.some(call => call.resource === 'files' && call.filters.some(f => f.field === 'folder_id' && f.value === '0')))
+
+    await app.click(app.categoryRow('1').querySelector('.aula-fb__cat-btn'))
+    assert.equal(app.categoryRow('1').hasAttribute('data-active'), true)
+    assert.ok(app.calls.some(call => call.resource === 'files' && call.filters.some(f => f.field === 'folder_id' && f.value === '1')))
+
+    // Inline rename with error recovery
+    await app.click(app.categoryRow('1').querySelector('[data-category-action="rename"]'))
     await app.input('Renamed')
-    app.fail('Duplicate folder name')
-    await app.click(app.button('Save', document.querySelector('.lumi-tree__editor, [data-folder-rename]')))
-    assert.match(document.querySelector('[role=alert]').textContent, /Duplicate folder name/)
+    app.fail('Duplicate category name')
+    await app.click(app.button('Save', document.querySelector('[data-folder-rename]')))
+    assert.match(document.querySelector('[role=alert]').textContent, /Duplicate category name/)
     assert.equal(app.folders[0].name, 'Alpha')
     app.fail(null)
-    await app.click(app.button('Save', document.querySelector('.lumi-tree__editor, [data-folder-rename]')))
-    assert.equal(document.querySelector('.lumi-tree__editor, [data-folder-rename]'), null)
+    await app.click(app.button('Save', document.querySelector('[data-folder-rename]')))
+    assert.equal(document.querySelector('[data-folder-rename]'), null)
     assert.equal(app.folders[0].name, 'Renamed')
-    await app.action('create', 'Renamed')
-    await app.input('Child')
-    await app.click(app.button(mode === 'picker' ? 'Save' : 'Create folder', document.querySelector(mode === 'picker' ? '.lumi-tree__action-panel' : '[role=dialog]')))
-    assert.ok(app.calls.some(call => call.method === 'POST' && call.payload.parent_id === 1 && call.payload.name === 'Child'))
-    await app.action('delete', 'Renamed')
-    assert.match(document.querySelector(mode === 'picker' ? '[role=alertdialog]' : '[role=dialog]').textContent, /Only empty folders/)
-    app.fail('Folder is not empty')
-    await app.click(app.button('Delete', document.querySelector(mode === 'picker' ? '[role=alertdialog]' : '[role=dialog]')))
-    assert.match(document.querySelector('[role=alert]').textContent, /Folder is not empty/)
-    assert.equal(app.folders[0].name, 'Renamed')
-    app.fail(null)
-    await app.click(app.button('Delete', document.querySelector(mode === 'picker' ? '[role=alertdialog]' : '[role=dialog]')))
-    assert.ok(!app.folders.some(folder => folder.id === 1))
+    assert.equal(app.categoryRow('1').hasAttribute('data-active'), true)
+
+    // Create top-level category via sidebar '+' button (always parent_id: 0)
+    await app.click(app.button('New category', sidebar))
+    await app.input('Banners')
+    await app.click(app.button('Create', app.topDialog()))
+    assert.ok(app.calls.some(call => call.method === 'POST' && call.payload.parent_id === 0 && call.payload.name === 'Banners'))
+
+    // Delete active category: notice explains files move to Uncategorized, and selection returns to 'all'
+    await app.click(app.categoryRow('1').querySelector('[data-category-action="delete"]'))
+    assert.match(app.topDialog().textContent, /Uncategorized/)
+    await app.click(app.button('Delete', app.topDialog()))
+    assert.equal(app.categoryRow('1'), null)
+    assert.equal(app.categoryRow('all').hasAttribute('data-active'), true)
+
     if (mode === 'picker') {
       await app.click(app.button('Confirm (1)'))
       assert.deepEqual(app.selection, ['99'])
       assert.equal(app.closed, 0)
     }
+
+    // All file-folders calls strictly query parent_id=0
     for (const call of app.calls.filter(call => call.resource === 'file-folders')) {
       assert.deepEqual(call.filters.map(filter => filter.field), ['parent_id'])
-      assert.ok(['0', '1'].includes(String(call.filters[0].value)))
+      assert.equal(String(call.filters[0].value), '0')
     }
   }
   finally { await app.close() }
 })
 
-test('real narrow picker: keyboard context menu, inline Escape and root create preserve picker and drawer', async () => {
+test('narrow picker: drawer toggle, inline rename Escape preserves drawer and picker', async () => {
   const app = await fixture('picker', 420, true)
   try {
-    await app.click(app.button('Show folders'))
-    const tree = document.querySelector('[data-fb-tree]')
-    assert.equal(tree.hidden, false)
-    const row = app.button('Actions for Alpha').closest('[role=treeitem]')
-    await act(async () => row.focus())
-    await app.key(row, 'F10', { shiftKey: true })
-    await app.click([...document.querySelectorAll('[role=menuitem]')].find(element => element.textContent === 'Rename folder'))
-    await app.key(document.querySelector('.lumi-tree__editor input'), 'Escape')
-    assert.equal(document.querySelector('.lumi-tree__editor'), null)
-    assert.equal(tree.hidden, false)
+    const sidebar = document.querySelector('[data-fb-sidebar]')
+    assert.equal(sidebar.hidden, true)
+    await app.click(app.button('Show categories'))
+    assert.equal(sidebar.hidden, false)
+    await app.click(app.categoryRow('1').querySelector('[data-category-action="rename"]'))
+    await app.key(document.querySelector('[data-folder-rename] input'), 'Escape')
+    assert.equal(document.querySelector('[data-folder-rename]'), null)
+    assert.equal(sidebar.hidden, false)
     assert.equal(app.closed, 0)
     assert.ok(!app.calls.some(call => call.method === 'PATCH'))
-    await app.action('create', 'Root')
-    await app.input('Root child')
-    await app.click(app.button('Save', document.querySelector('.lumi-tree__action-panel')))
-    assert.ok(app.calls.some(call => call.method === 'POST' && call.payload.parent_id === 0 && call.payload.name === 'Root child'))
-    assert.equal(tree.hidden, false)
-    assert.equal(app.closed, 0)
-  }
-  finally { await app.close() }
-})
-
-test('real picker preserves current folder, expansions and focus; deleting current folder returns to its parent', async () => {
-  const app = await fixture('picker')
-  try {
-    const rootRow = app.button('Actions for Root').closest('[role=treeitem]')
-    await app.click(app.button('Actions for Alpha').closest('[role=treeitem]').querySelector('.lumi-tree__row'))
-    assert.equal(app.button('Actions for Alpha').closest('[role=treeitem]').getAttribute('aria-selected'), 'true')
-    const expanded = rootRow.getAttribute('aria-expanded')
-    await app.action('rename')
-    await app.input('Current renamed')
-    await app.click(app.button('Save', document.querySelector('.lumi-tree__editor')))
-    const currentRow = app.button('Actions for Current renamed').closest('[role=treeitem]')
-    assert.equal(currentRow.getAttribute('aria-selected'), 'true')
-    assert.equal(rootRow.getAttribute('aria-expanded'), expanded)
-    assert.equal(document.activeElement, currentRow)
-    await app.action('create', 'Root')
-    await app.input('Sibling')
-    await app.click(app.button('Save', document.querySelector('.lumi-tree__action-panel')))
-    assert.equal(currentRow.getAttribute('aria-selected'), 'true')
-    assert.equal(rootRow.getAttribute('aria-expanded'), expanded)
-    await app.action('delete', 'Current renamed')
-    await app.click(app.button('Delete', document.querySelector('[role=alertdialog]')))
-    assert.equal(rootRow.getAttribute('aria-selected'), 'true')
-    assert.equal(app.button('Actions for Current renamed'), undefined)
-    await app.click(app.button('Confirm (1)'))
-    assert.deepEqual(app.selection, ['99'])
-  }
-  finally { await app.close() }
-})
-
-test('real management-page overflow menu exposes only the permitted folder operations', async () => {
-  const app = await fixture('page')
-  try {
-    const trigger = app.button('Folder actions for Alpha')
-    assert.ok(trigger)
-    await act(async () => { trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); await wait() })
-    assert.deepEqual([...document.querySelectorAll('[role=menuitem]')].map(element => element.textContent.trim()), ['New subfolder', 'Rename', 'Delete'])
-    await app.key(document.activeElement, 'Escape')
-    assert.equal(document.querySelector('[role=menu]'), null)
-  }
-  finally { await app.close() }
-})
-
-test('real management-page shows breadcrumb in page header only inside subfolders and returns to root on click', async () => {
-  const app = await fixture('page')
-  try {
-    assert.equal(document.querySelector('.aula-fb__sub'), null)
-    assert.equal(document.querySelector('.aula-fb__header-crumbs'), null)
-    await app.click(document.querySelector('[data-fb-folder="1"]'))
-    const crumbs = document.querySelector('.aula-fb__header-crumbs')
-    assert.ok(crumbs)
-    assert.deepEqual([...crumbs.querySelectorAll('[data-slot="breadcrumb-item"]')].map(el => el.textContent.trim()), ['File library', 'Alpha'])
-    await app.click(app.button('File library', crumbs))
-    assert.equal(document.querySelector('.aula-fb__header-crumbs'), null)
-    assert.ok(document.querySelector('[data-fb-folder="1"]'))
   }
   finally { await app.close() }
 })

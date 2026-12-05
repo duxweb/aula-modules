@@ -22,7 +22,7 @@ func TestFileKindsScopedPages(t *testing.T) {
 	test.actor("no-actions", dept, nil, service.RoleDataScope{Resource: service.FileResource, Read: aula.ScopeAll, Write: aula.ScopeAll})
 	test.actor("no-scope", dept, fileActions)
 	folder := test.createFolder(0, "Chosen", "owner")
-	child := test.createFolder(folder.ID, "Child", "owner")
+	child := test.createFolder(0, "Other", "owner")
 	sibling := test.createFolder(0, "Sibling", "owner")
 	hidden := test.createFolder(0, "Hidden", "outside")
 	var stamp int64
