@@ -116,7 +116,7 @@ export function createChunksDrawer(runtime) {
     return h(ui.LumiDrawer, {
       open: true,
       size: 'xl',
-      title: `${t('knowledge.chunksTitle', 'Chunks & TOC')} · ${doc.title || doc.filename}`,
+      title: doc.title || doc.filename || t('knowledge.chunksTitle', 'Chunks & TOC'),
       onOpenChange: next => { if (!next) onClose() },
       footerStart: h('span', { className: 'text-caption text-muted-foreground tabular-nums' }, `${total} ${t('knowledge.statChunks', 'Chunks')}`),
       footerEnd: [

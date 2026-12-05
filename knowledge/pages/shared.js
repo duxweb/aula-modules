@@ -150,22 +150,22 @@ export function createChunkGranularityControl(runtime) {
 
 export const SHELF_LIST_STYLE = `
 .kb-shelf{margin:calc(var(--lumi-space-4) * -1)}
-.kb-shelf__row{display:flex;align-items:center;gap:var(--lumi-space-6);padding:var(--lumi-space-4) var(--lumi-space-5);transition:background-color .15s}
+.kb-shelf__row{display:flex;align-items:center;gap:var(--lumi-space-8);padding:var(--lumi-space-4) var(--lumi-space-5);transition:background-color .15s}
 .kb-shelf__row+.kb-shelf__row{border-top:1px solid var(--border)}
 .kb-shelf__row:hover{background:color-mix(in oklab,var(--muted) 42%,var(--card))}
 .kb-shelf__spine{width:3px;height:2.25rem;flex:none;border-radius:999px}
 .kb-shelf__tile{display:inline-flex;align-items:center;justify-content:center;width:2.25rem;height:2.25rem;flex:none;border-radius:var(--lumi-radius-control)}
 .kb-shelf__main{display:flex;align-items:center;gap:var(--lumi-space-3);flex:1 1 auto;min-width:0}
 .kb-shelf__main[data-clickable="true"]{cursor:pointer}
-.kb-shelf__metrics{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(5rem,auto);gap:var(--lumi-space-5);align-items:center;flex:none;font-size:var(--lumi-fs-caption);color:var(--muted-foreground);font-variant-numeric:tabular-nums;white-space:nowrap}
+.kb-shelf__metrics{display:flex;align-items:center;gap:var(--lumi-space-4);flex:none;font-size:var(--lumi-fs-caption);color:var(--muted-foreground);font-variant-numeric:tabular-nums;white-space:nowrap}
 .kb-shelf__metrics[data-clickable="true"]{cursor:pointer}
-.kb-shelf__metric{display:inline-flex;align-items:baseline;justify-content:flex-end;gap:6px}
+.kb-shelf__metric{display:inline-flex;align-items:baseline;gap:4px}
 .kb-shelf__metric strong{font-weight:var(--lumi-font-weight-normal);color:var(--foreground);font-size:var(--lumi-fs-body)}
-.kb-shelf__actions{display:flex;align-items:center;gap:var(--lumi-space-3);flex:none}
+.kb-shelf__status{display:flex;align-items:center;flex:none}
+.kb-shelf__actions{display:flex;align-items:center;gap:var(--lumi-space-1);flex:none}
 @media (max-width:768px){
-  .kb-shelf__row{flex-wrap:wrap;row-gap:var(--lumi-space-3);column-gap:var(--lumi-space-4)}
-  .kb-shelf__metrics{order:3;display:flex;flex-wrap:wrap;gap:var(--lumi-space-4);width:100%;padding-inline-start:calc(3px + var(--lumi-space-4) + 2.25rem + var(--lumi-space-3))}
-  .kb-shelf__metric{justify-content:flex-start}
+  .kb-shelf__row{flex-wrap:wrap;row-gap:var(--lumi-space-3);column-gap:var(--lumi-space-5)}
+  .kb-shelf__metrics{order:3;flex-wrap:wrap;width:100%;padding-inline-start:calc(3px + var(--lumi-space-5) + 2.25rem + var(--lumi-space-3))}
 }
 `
 
@@ -190,6 +190,7 @@ export function createShelfList(runtime) {
     renderTitle,
     renderSubtitle,
     renderMetrics,
+    renderStatus,
     renderActions,
   }) {
     const clickable = typeof onItemClick === 'function'
@@ -215,6 +216,9 @@ export function createShelfList(runtime) {
             'data-clickable': clickable ? 'true' : undefined,
             onClick: clickable ? () => onItemClick(item) : undefined,
           }, renderMetrics(item))
+        : null,
+      renderStatus
+        ? h('div', { className: 'kb-shelf__status', onClick: e => e.stopPropagation() }, renderStatus(item))
         : null,
       renderActions
         ? h('div', { className: 'kb-shelf__actions', onClick: e => e.stopPropagation() }, renderActions(item))

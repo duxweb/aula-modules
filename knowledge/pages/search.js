@@ -218,11 +218,10 @@ export default function (runtime) {
                   title: t('knowledge.hitEmpty', 'No matching chunks'),
                 })
               : h('div', { className: 'flex flex-col gap-3' },
-                  h('span', { className: 'text-caption text-muted-foreground tabular-nums' },
-                    t('knowledge.hitSummary', '{count} hits · {ms} ms · Bleve BM25', {
-                      count: result.total,
-                      ms: result.duration_ms ?? 0,
-                    })),
+                  h('div', { className: 'flex items-center gap-4 flex-wrap text-caption text-muted-foreground tabular-nums' },
+                    h('span', null, t('knowledge.hitCount', '{count} hits', { count: result.total })),
+                    h('span', null, `${result.duration_ms ?? 0} ms`),
+                    h('span', null, 'Bleve BM25')),
                   result.items.map(hit => {
                     const kb = baseMap[hit.knowledge_base_id]
                     return h('article', { key: hit.chunk_id, className: 'lumi-box flex flex-col gap-2' },
@@ -231,7 +230,7 @@ export default function (runtime) {
                           kb ? h(ui.LumiBadge, { label: kb.name, tone: 'brand', appearance: 'soft' }) : null,
                           h(ui.LumiBadge, { label: `#${hit.seq}`, tone: 'neutral', appearance: 'soft' }),
                           h('span', { className: 'text-sm text-foreground truncate' }, hit.document_title),
-                          hit.heading_path ? h('span', { className: 'text-caption text-muted-foreground truncate' }, `· ${hit.heading_path}`) : null),
+                          hit.heading_path ? h('span', { className: 'text-caption text-muted-foreground truncate' }, hit.heading_path) : null),
                         h('div', { className: 'flex items-center gap-2 shrink-0' },
                           h(ui.LumiBadge, { label: `${Number(hit.score || 0).toFixed(2)}`, tone: 'info', appearance: 'soft' }),
                           h(ui.LumiButton, {
@@ -257,7 +256,7 @@ export default function (runtime) {
       h(ui.LumiDialog, {
         open: Boolean(contextModal),
         size: 'lg',
-        title: contextModal ? `${t('knowledge.contextTitle', 'Document context')} · ${contextModal.data?.title || contextModal.hit.document_title}` : '',
+        title: contextModal ? (contextModal.data?.title || contextModal.hit.document_title || t('knowledge.contextTitle', 'Document context')) : '',
         cancelText: t('knowledge.cancel', 'Cancel'),
         onOpenChange: next => { if (!next) setContextModal(null) },
       },

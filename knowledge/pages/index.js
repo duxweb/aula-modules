@@ -20,7 +20,7 @@ function tileStyle(color) {
   return { backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }
 }
 
-function strategySummary(t, base) {
+function strategyParts(t, base) {
   const st = base.chunk_strategy || 'heading'
   const stLabel = st === 'fixed'
     ? t('knowledge.strategyFixed', 'Fixed length')
@@ -29,7 +29,7 @@ function strategySummary(t, base) {
       : st === 'delimiter'
         ? t('knowledge.strategyDelimiter', 'Custom delimiter')
         : t('knowledge.strategyHeading', 'Heading / paragraph')
-  if (st === 'qa') return stLabel
+  if (st === 'qa') return [stLabel]
   const preset = detectChunkPreset(base.chunk_size || 800, base.chunk_overlap ?? 100)
   const pLabel = preset === 'compact'
     ? t('knowledge.presetCompact', 'Compact')
@@ -38,7 +38,7 @@ function strategySummary(t, base) {
       : preset === 'long'
         ? t('knowledge.presetLong', 'Long')
         : `${base.chunk_size || 800}`
-  return `${stLabel} · ${pLabel}`
+  return [stLabel, pLabel]
 }
 
 export default function (runtime) {
@@ -332,8 +332,10 @@ export default function (runtime) {
                 h(ui.LumiBadge, { label: sc.label, tone: sc.tone, appearance: 'soft' }),
                 base.scope_id ? h('span', { className: 'text-caption text-muted-foreground truncate' }, `#${base.scope_id}`) : null)
             },
-            renderSubtitle: base => h('p', { className: 'mt-1 mb-0 text-caption text-muted-foreground truncate' },
-              base.description || strategySummary(t, base)),
+            renderSubtitle: base => base.description
+              ? h('p', { className: 'mt-1 mb-0 text-caption text-muted-foreground truncate' }, base.description)
+              : h('div', { className: 'mt-1 flex items-center gap-3 text-caption text-muted-foreground truncate' },
+                  strategyParts(t, base).map((part, idx) => h('span', { key: idx }, part))),
             renderMetrics: base => [
               h('span', { key: 'docs', className: 'kb-shelf__metric' },
                 h('strong', null, formatCompact(base.doc_count)),
@@ -345,8 +347,8 @@ export default function (runtime) {
                 h('strong', null, formatCompact(base.char_count)),
                 t('knowledge.statChars', 'Chars')),
             ],
+            renderStatus: base => h(ui.LumiSwitch, { value: Boolean(base.enabled), disabled: !allow.edit, onChange: next => void toggleEnabled(base, next) }),
             renderActions: base => [
-              h(ui.LumiSwitch, { key: 'sw', value: Boolean(base.enabled), disabled: !allow.edit, onChange: next => void toggleEnabled(base, next) }),
               allow.edit
                 ? h(ui.LumiButton, {
                     key: 'edit',

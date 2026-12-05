@@ -79,7 +79,7 @@ func (state *Service) EnsureBase(ctx context.Context, input contract.EnsureBaseI
 	if name == "" {
 		name = scope
 		if scopeID != "" {
-			name += " · " + scopeID
+			name += " " + scopeID
 		}
 	}
 	created, err := state.CreateBase(ctx, &model.KnowledgeBase{

@@ -353,16 +353,16 @@ export function createImportDrawer(runtime) {
           : null,
       preview
         ? h('div', { className: 'lumi-box flex flex-col gap-3' },
-            h('span', { className: 'text-caption text-muted-foreground tabular-nums' },
-              t('knowledge.previewSummary', '{chunks} chunks · {chars} chars · {toc} TOC nodes', {
-                chunks: preview.total_chunks || 0,
-                chars: preview.total_chars || 0,
-                toc: preview.toc?.length || 0,
-              })),
+            h('div', { className: 'flex items-center gap-4 flex-wrap text-caption text-muted-foreground tabular-nums' },
+              h('span', null, t('knowledge.previewChunks', '{count} chunks', { count: preview.total_chunks || 0 })),
+              h('span', null, t('knowledge.previewChars', '{count} chars', { count: preview.total_chars || 0 })),
+              h('span', null, t('knowledge.previewToc', '{count} TOC nodes', { count: preview.toc?.length || 0 }))),
             h('div', { className: 'flex flex-col gap-2 max-h-72 overflow-y-auto' },
               (preview.chunks || []).map(ch => h('div', { key: ch.seq, className: 'flex flex-col gap-1 p-3 border border-border rounded-control bg-subtle' },
                 h('div', { className: 'flex items-center justify-between gap-2 text-caption text-muted-foreground' },
-                  h('span', { className: 'truncate' }, `#${ch.seq}${ch.heading_path ? ' · ' + ch.heading_path : ''}`),
+                  h('div', { className: 'flex items-center gap-2 min-w-0' },
+                    h('span', { className: 'shrink-0' }, `#${ch.seq}`),
+                    ch.heading_path ? h('span', { className: 'truncate' }, ch.heading_path) : null),
                   h('span', { className: 'shrink-0 tabular-nums' }, `${ch.char_count} ${t('knowledge.statChars', 'Chars')}`)),
                 h('p', { className: 'm-0 text-sm text-foreground whitespace-pre-wrap break-words' }, ch.content),
                 ch.answer ? h('p', { className: 'm-0 text-sm text-muted-foreground whitespace-pre-wrap break-words' }, ch.answer) : null))))

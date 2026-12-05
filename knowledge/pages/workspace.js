@@ -462,18 +462,17 @@ export function createWorkspace(runtime) {
                 title: t('knowledge.hitEmpty', 'No matching chunks'),
               })
             : h('div', { className: 'flex flex-col gap-3' },
-                h('span', { className: 'text-caption text-muted-foreground tabular-nums' },
-                  t('knowledge.hitSummary', '{count} hits · {ms} ms · Bleve BM25', {
-                    count: hitResult.total,
-                    ms: hitResult.duration_ms ?? 0,
-                  })),
+                h('div', { className: 'flex items-center gap-4 flex-wrap text-caption text-muted-foreground tabular-nums' },
+                  h('span', null, t('knowledge.hitCount', '{count} hits', { count: hitResult.total })),
+                  h('span', null, `${hitResult.duration_ms ?? 0} ms`),
+                  h('span', null, 'Bleve BM25')),
                 ...hitResult.items.map((hit, idx) => h('article', { key: hit.chunk_id, className: 'lumi-box flex flex-col gap-2' },
                   h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
                     h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
                       h(ui.LumiBadge, { label: `#${idx + 1}`, tone: 'brand', appearance: 'soft' }),
                       h(ui.LumiBadge, { label: Number(hit.score).toFixed(3), tone: 'neutral', appearance: 'soft' }),
                       h('span', { className: 'text-sm text-foreground truncate' }, hit.document_title),
-                      hit.heading_path ? h('span', { className: 'text-caption text-muted-foreground truncate' }, `· ${hit.heading_path}`) : null),
+                      hit.heading_path ? h('span', { className: 'text-caption text-muted-foreground truncate' }, hit.heading_path) : null),
                     h(ui.LumiButton, {
                       icon: 'view',
                       size: 'sm',
@@ -579,11 +578,14 @@ export function createWorkspace(runtime) {
       h('style', { href: 'knowledge-workspace', precedence: 'default' }, WORKSPACE_STYLE),
       h(admin.LumiPageHeader, {
         title: base.name,
-        description: [
-          resolveScope(t, scopeMap, base.scope).label,
-          base.scope_id ? `#${base.scope_id}` : '',
-          base.description || '',
-        ].filter(Boolean).join(' · ') || undefined,
+        description: base.description || undefined,
+        meta: h('div', { className: 'flex items-center gap-2' },
+          h(ui.LumiBadge, {
+            label: resolveScope(t, scopeMap, base.scope).label,
+            tone: resolveScope(t, scopeMap, base.scope).tone,
+            appearance: 'soft',
+          }),
+          base.scope_id ? h('span', { className: 'text-caption text-muted-foreground' }, `#${base.scope_id}`) : null),
         actions: h('div', { className: 'flex items-center gap-2' },
           h(ui.LumiButton, {
             icon: 'arrow-left-01',
@@ -638,7 +640,7 @@ export function createWorkspace(runtime) {
       h(ui.LumiDialog, {
         open: Boolean(contextModal),
         size: 'lg',
-        title: contextModal ? `${t('knowledge.contextTitle', 'Document context')} · ${contextModal.data?.title || contextModal.hit.document_title}` : '',
+        title: contextModal ? (contextModal.data?.title || contextModal.hit.document_title || t('knowledge.contextTitle', 'Document context')) : '',
         cancelText: t('knowledge.cancel', 'Cancel'),
         onOpenChange: next => { if (!next) setContextModal(null) },
       },
