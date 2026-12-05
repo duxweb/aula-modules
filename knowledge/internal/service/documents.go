@@ -109,6 +109,14 @@ func (state *Service) IngestDocument(ctx context.Context, base *model.KnowledgeB
 
 	text := source.Text
 	if text == "" && len(source.Data) > 0 {
+		if IsTabularExtension(extension) && opts.Strategy != "qa" {
+			sheets, parseErr := ParseTabularFile(source.Filename, source.Data)
+			if parseErr != nil {
+				return nil, state.failDocument(ctx, record, parseErr)
+			}
+			preview := BuildTabularChunks(sheets, opts)
+			return state.finalizePreview(ctx, base, record, preview)
+		}
 		parsed, err := state.Parsers.Parse(ctx, source.Filename, source.Data)
 		if err != nil {
 			return nil, state.failDocument(ctx, record, err)
@@ -284,6 +292,10 @@ func (state *Service) DeleteByExternalID(ctx context.Context, input contract.Del
 
 func (state *Service) finalizeIngest(ctx context.Context, base *model.KnowledgeBase, record *model.Document, text string, pairs []QAPair, opts ChunkOptions) (*model.Document, error) {
 	preview := BuildChunks(text, pairs, opts)
+	return state.finalizePreview(ctx, base, record, preview)
+}
+
+func (state *Service) finalizePreview(ctx context.Context, base *model.KnowledgeBase, record *model.Document, preview ChunkPreview) (*model.Document, error) {
 	if len(preview.Chunks) == 0 {
 		return nil, state.failDocument(ctx, record, errors.New("no indexable content found"))
 	}
@@ -429,6 +441,7 @@ func (state *Service) RechunkDocument(ctx context.Context, id uint64, override *
 
 	var text string
 	var pairs []QAPair
+	var tabularPreview *ChunkPreview
 	switch doc.SourceType {
 	case "url":
 		title, md, err := FetchWebPage(ctx, doc.SourceURL)
@@ -449,11 +462,20 @@ func (state *Service) RechunkDocument(ctx context.Context, id uint64, override *
 			if err != nil {
 				return nil, state.failDocument(ctx, doc, err)
 			}
-			parsed, err := state.Parsers.Parse(ctx, doc.Filename, data)
-			if err != nil {
-				return nil, state.failDocument(ctx, doc, err)
+			if IsTabularExtension(filepath.Ext(doc.Filename)) && effective.Strategy != "qa" {
+				sheets, parseErr := ParseTabularFile(doc.Filename, data)
+				if parseErr != nil {
+					return nil, state.failDocument(ctx, doc, parseErr)
+				}
+				p := BuildTabularChunks(sheets, effective)
+				tabularPreview = &p
+			} else {
+				parsed, err := state.Parsers.Parse(ctx, doc.Filename, data)
+				if err != nil {
+					return nil, state.failDocument(ctx, doc, err)
+				}
+				text = parsed
 			}
-			text = parsed
 		}
 	case "qa":
 		chunks, _ := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).OrderBy("Seq").Get(ctx)
@@ -483,6 +505,9 @@ func (state *Service) RechunkDocument(ctx context.Context, id uint64, override *
 		"Status":      "processing",
 		"Error":       "",
 	})
+	if tabularPreview != nil {
+		return state.finalizePreview(ctx, base, doc, *tabularPreview)
+	}
 	return state.finalizeIngest(ctx, base, doc, text, pairs, effective)
 }
 

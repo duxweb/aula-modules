@@ -240,6 +240,7 @@ func (e *BleveEngine) IndexChunks(chunks []*model.Chunk, scope, scopeID, docTitl
 	if scope == "" {
 		scope = "general"
 	}
+	const bleveBatchSize = 250
 	batch := e.index.NewBatch()
 	for _, ch := range chunks {
 		if ch == nil || ch.ID == 0 {
@@ -247,22 +248,31 @@ func (e *BleveEngine) IndexChunks(chunks []*model.Chunk, scope, scopeID, docTitl
 		}
 		if !ch.Enabled {
 			batch.Delete(chunkBleveID(ch.ID))
-			continue
+		} else {
+			if err := batch.Index(chunkBleveID(ch.ID), chunkIndexDoc{
+				Type:        "chunk",
+				BaseID:      strconv.FormatUint(ch.KnowledgeBaseID, 10),
+				Scope:       scope,
+				ScopeID:     scopeID,
+				DocID:       strconv.FormatUint(ch.DocumentID, 10),
+				SourceType:  sourceType,
+				Title:       docTitle,
+				HeadingPath: ch.HeadingPath,
+				Content:     ch.Content,
+				Answer:      ch.Answer,
+			}); err != nil {
+				return err
+			}
 		}
-		if err := batch.Index(chunkBleveID(ch.ID), chunkIndexDoc{
-			Type:        "chunk",
-			BaseID:      strconv.FormatUint(ch.KnowledgeBaseID, 10),
-			Scope:       scope,
-			ScopeID:     scopeID,
-			DocID:       strconv.FormatUint(ch.DocumentID, 10),
-			SourceType:  sourceType,
-			Title:       docTitle,
-			HeadingPath: ch.HeadingPath,
-			Content:     ch.Content,
-			Answer:      ch.Answer,
-		}); err != nil {
-			return err
+		if batch.Size() >= bleveBatchSize {
+			if err := e.index.Batch(batch); err != nil {
+				return err
+			}
+			batch = e.index.NewBatch()
 		}
+	}
+	if batch.Size() == 0 {
+		return nil
 	}
 	return e.index.Batch(batch)
 }
@@ -285,9 +295,19 @@ func (e *BleveEngine) DeleteChunks(chunkIDs []uint64) error {
 	if e.index == nil {
 		return nil
 	}
+	const deleteBatchSize = 500
 	batch := e.index.NewBatch()
 	for _, id := range chunkIDs {
 		batch.Delete(chunkBleveID(id))
+		if batch.Size() >= deleteBatchSize {
+			if err := e.index.Batch(batch); err != nil {
+				return err
+			}
+			batch = e.index.NewBatch()
+		}
+	}
+	if batch.Size() == 0 {
+		return nil
 	}
 	return e.index.Batch(batch)
 }

@@ -41,6 +41,8 @@ func New(kit *aula.Kit, extra map[string]rag.Parser, indexPath string, extraScop
 	parsers := rag.NewDefaultParserRegistry()
 	_ = parsers.Replace(".html", htmlFileParser{})
 	_ = parsers.Replace(".htm", htmlFileParser{})
+	_ = parsers.Replace(".xlsx", tabularFileParser{})
+	_ = parsers.Replace(".csv", tabularFileParser{})
 	for extension, parser := range extra {
 		if err := parsers.Replace(extension, parser); err != nil {
 			return nil, err
