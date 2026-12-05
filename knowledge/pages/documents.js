@@ -92,8 +92,8 @@ export default function (runtime) {
       }
     }, [lumi, toast])
 
-    const loadDocs = useCallback(async () => {
-      setLoading(true)
+    const loadDocs = useCallback(async (opts = {}) => {
+      if (!opts.silent) setLoading(true)
       try {
         const qs = new URLSearchParams({
           page: String(page),
@@ -109,15 +109,24 @@ export default function (runtime) {
         setTotal(Number(res?.meta?.total ?? list.length))
       }
       catch (err) {
-        toast.open({ tone: 'danger', message: err?.message || 'Failed to load documents' })
+        if (!opts.silent) {
+          toast.open({ tone: 'danger', message: err?.message || 'Failed to load documents' })
+        }
       }
       finally {
-        setLoading(false)
+        if (!opts.silent) setLoading(false)
       }
     }, [filterModel.knowledge_base_id, filterModel.source_type, view, keyword, page, pageSize, lumi, toast])
 
     useEffect(() => { void loadBases() }, [loadBases])
     useEffect(() => { void loadDocs() }, [loadDocs])
+
+    const hasProcessing = useMemo(() => docs.some(d => d.status === 'processing'), [docs])
+    useEffect(() => {
+      if (!hasProcessing) return undefined
+      const timer = setInterval(() => { void loadDocs({ silent: true }) }, 2500)
+      return () => clearInterval(timer)
+    }, [hasProcessing, loadDocs])
 
     const enabledBases = useMemo(() => bases.filter(b => b.enabled !== false), [bases])
     const baseMap = useMemo(() => {
@@ -189,8 +198,9 @@ export default function (runtime) {
         await lumi.getDataProvider().custom({
           url: 'knowledge/documents/' + row.id + '/rechunk',
           method: 'POST',
+          payload: { async: true },
         })
-        toast.open({ tone: 'success', message: t('knowledge.rechunked', 'Document re-chunked and indexed') })
+        toast.open({ tone: 'info', message: t('knowledge.rechunkQueued', 'Background re-chunking started') })
         await loadDocs()
       }
       catch (err) {

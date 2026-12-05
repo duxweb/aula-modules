@@ -63,5 +63,6 @@ func (svc *Service) RevokeSessions(ctx context.Context, actorID, targetID uint64
 	if err != nil {
 		return 0, err
 	}
+	svc.InvalidateAdminSessions(targetID)
 	return revoked, nil
 }

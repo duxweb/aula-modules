@@ -239,8 +239,29 @@ func (state *controller) deleteBase(ctx *route.Context) error {
 	})
 }
 
+type rebuildBaseInput struct {
+	Async bool `json:"async,omitempty"`
+}
+
 func (state *controller) rebuildBase(ctx *route.Context) error {
 	id := ctx.Param[uint64]("id")
+	var asyncFlag bool
+	if ctx.Request().ContentLength > 0 {
+		if parsed, err := ctx.Input[rebuildBaseInput](); err == nil {
+			asyncFlag = parsed.Async
+		}
+	}
+	if wantsAsync(ctx, asyncFlag) {
+		jobID, err := state.QueueRebuildBase(ctx.Context(), id)
+		if err != nil {
+			if errors.Is(err, service.ErrBaseNotFound) {
+				return ctx.Error(http.StatusNotFound, err)
+			}
+			return err
+		}
+		ctx.Status(http.StatusAccepted)
+		return ctx.JSON(map[string]any{"data": map[string]any{"status": "processing", "job_id": jobID}})
+	}
 	return state.baseLock(ctx, id, func() error {
 		if _, err := state.KnowledgeBaseAny(ctx.Context(), id); err != nil {
 			if errors.Is(err, service.ErrBaseNotFound) {

@@ -12,9 +12,12 @@ import (
 
 func TestWebhookDelivery(t *testing.T) {
 	ctx := context.Background()
-	if conn, err := publicWebhookDial(ctx, "tcp", "127.0.0.1:80"); err == nil {
+	if conn, err := aula.SafeHTTPTransport().DialContext(ctx, "tcp", "127.0.0.1:80"); err == nil {
 		conn.Close()
 		t.Fatal("unexpected loopback connection")
+	}
+	if err := sendWebhook(ctx, "http://127.0.0.1:80/hook", aula.CMSEntryCreatedEvent, aula.CMSEntryEventPayload{}); err == nil {
+		t.Fatal("accepted loopback webhook destination")
 	}
 	if err := sendWebhook(ctx, "file:///unused", aula.CMSEntryCreatedEvent, aula.CMSEntryEventPayload{}); err == nil {
 		t.Fatal("accepted an invalid destination")

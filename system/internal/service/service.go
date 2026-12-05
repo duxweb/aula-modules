@@ -5,11 +5,12 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -22,7 +23,13 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-type Service struct{ DB *oro.DB }
+type Service struct {
+	DB           *oro.DB
+	DisableCache bool
+
+	cacheOnce sync.Once
+	cache     *authCache
+}
 
 var dummyPasswordHash = func() []byte {
 	hash, _ := bcrypt.GenerateFromPassword([]byte("aula-dummy-password-check"), bcrypt.DefaultCost)
@@ -69,6 +76,7 @@ func (svc *Service) CreateFirstAdmin(ctx context.Context, input contract.CreateA
 	if err != nil {
 		return contract.Admin{}, err
 	}
+	svc.InvalidateAdmin(admin.ID)
 	return contract.Admin{ID: admin.ID, Username: admin.Username, Name: admin.Name}, nil
 }
 
@@ -120,19 +128,18 @@ func (svc *Service) Permissions(ctx context.Context, admin *model.Administrator)
 	if admin.Superuser {
 		return []string{"*"}, nil
 	}
-	role, err := svc.DB.Use[model.Role]().UsePrimary().Where("ID", admin.RoleID).First(ctx)
+	role, err := svc.loadRole(ctx, admin.RoleID)
 	if err != nil || role == nil {
 		return []string{}, err
 	}
-	var permissions []string
-	if err := json.Unmarshal([]byte(role.Permissions), &permissions); err != nil {
-		return nil, fmt.Errorf("role %d has invalid permissions: %w", role.ID, err)
+	if role.permErr != nil {
+		return nil, role.permErr
 	}
-	return permissions, nil
+	return slices.Clone(role.permissions), nil
 }
 
 func (svc *Service) PermissionsFor(ctx context.Context, adminID uint64) ([]string, error) {
-	admin, err := svc.DB.Use[model.Administrator]().UsePrimary().Where("ID", adminID).First(ctx)
+	admin, err := svc.loadAdmin(ctx, adminID)
 	if err != nil {
 		return nil, err
 	}
@@ -143,8 +150,8 @@ func (svc *Service) PermissionsFor(ctx context.Context, adminID uint64) ([]strin
 }
 
 func (svc *Service) ReportAdministrator(ctx context.Context, id uint64) (*aula.ReportAdministrator, error) {
-	admin, err := svc.DB.Use[model.Administrator]().UsePrimary().Where("ID", id).Where("Enabled", true).First(ctx)
-	if err != nil || admin == nil {
+	admin, err := svc.loadAdmin(ctx, id)
+	if err != nil || admin == nil || !admin.Enabled {
 		return nil, err
 	}
 	permissions, err := svc.Permissions(ctx, admin)
@@ -159,7 +166,7 @@ func (svc *Service) Authenticate(value any) (*auth.Info, error) {
 	if err != nil {
 		return nil, err
 	}
-	admin, err := svc.DB.Use[model.Administrator]().UsePrimary().Where("ID", session.AdminID).First(ctx)
+	admin, err := svc.loadAdmin(ctx, session.AdminID)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +188,7 @@ func (svc *Service) ValidateSession(value any) error {
 	if err != nil {
 		return err
 	}
-	admin, err := svc.DB.Use[model.Administrator]().Select("Enabled").Where("ID", session.AdminID).UsePrimary().First(ctx)
+	admin, err := svc.loadAdmin(ctx, session.AdminID)
 	if err != nil {
 		return err
 	}
@@ -204,7 +211,7 @@ func (svc *Service) authenticatedSession(value any) (context.Context, *model.Ses
 		return nil, nil, auth.ErrNoCredentials{}
 	}
 	ctx := request.Context()
-	session, err := svc.DB.Use[model.Session]().UsePrimary().Where("TokenHash", TokenHash(token)).First(ctx)
+	session, err := svc.loadSession(ctx, TokenHash(token))
 	if err != nil {
 		return nil, nil, err
 	}

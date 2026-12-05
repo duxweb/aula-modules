@@ -44,8 +44,8 @@ func administratorNames(ctx *crud.Context[model.Administrator], kit *aula.Kit) r
 	return names
 }
 
-func registerAdministrators(kit *aula.Kit) error {
-	registerSessionRevocation(kit)
+func registerAdministrators(kit *aula.Kit, authSvc *service.Service) error {
+	registerSessionRevocation(kit, authSvc)
 	return aula.Resource[model.Administrator](kit, "system.administrator", "/administrators").
 		Summary("Administrator").
 		Label("Administrators", "system.administrators").
@@ -114,13 +114,15 @@ func registerAdministrators(kit *aula.Kit) error {
 				return nil
 			}, crud.CreateAction, crud.EditAction)
 			userCRUD.After(func(ctx *crud.Context[model.Administrator]) error {
+				authSvc.InvalidateAdmin(ctx.Model.ID)
 				if ctx.Action == crud.DeleteAction || (ctx.Action == crud.EditAction && !ctx.Model.Enabled) {
 					if _, err := orostore.Database(ctx, kit.DB()).Use[model.Session]().Where("AdminID", ctx.Model.ID).Delete(ctx.Context.Context()); err != nil {
 						return err
 					}
+					authSvc.InvalidateAdminSessions(ctx.Model.ID)
 				}
 				return nil
-			}, crud.EditAction, crud.DeleteAction)
+			}, crud.CreateAction, crud.EditAction, crud.DeleteAction)
 			// Deleting a superuser or oneself would lock the panel out, as disabling would.
 			userCRUD.Before(func(ctx *crud.Context[model.Administrator]) error {
 				if ctx.Model.Superuser || ctx.Model.ID == signedInID(ctx.Context) {

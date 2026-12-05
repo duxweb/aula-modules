@@ -165,6 +165,23 @@ func parseChunkFormOverride(r *http.Request) *service.ChunkOptions {
 	}
 }
 
+func wantsAsync(ctx *route.Context, bodyFlag bool) bool {
+	if bodyFlag {
+		return true
+	}
+	q := strings.ToLower(strings.TrimSpace(ctx.Query[string]("async")))
+	if q == "1" || q == "true" {
+		return true
+	}
+	if r := ctx.Request(); r != nil && r.MultipartForm != nil {
+		fv := strings.ToLower(strings.TrimSpace(r.FormValue("async")))
+		if fv == "1" || fv == "true" {
+			return true
+		}
+	}
+	return false
+}
+
 func (state *controller) uploadDocument(ctx *route.Context) error {
 	ctx.Request().Body = http.MaxBytesReader(ctx.Response(), ctx.Request().Body, (50<<20)+(1<<20))
 	if err := ctx.Request().ParseMultipartForm(4 << 20); err != nil {
@@ -190,6 +207,33 @@ func (state *controller) uploadDocument(ctx *route.Context) error {
 	}
 	if len(headers) == 0 {
 		return ctx.Error(http.StatusBadRequest, "A document file is required")
+	}
+	if wantsAsync(ctx, false) {
+		base, err := state.KnowledgeBase(ctx.Context(), baseID)
+		if err != nil {
+			return ctx.Error(http.StatusNotFound, err)
+		}
+		created := make([]*model.Document, 0, len(headers))
+		jobIDs := make([]string, 0, len(headers))
+		for _, fh := range headers {
+			doc, jobID, status, err := state.queueSingleHeader(ctx.Context(), base, fh, override)
+			if err != nil {
+				if len(headers) == 1 {
+					return ctx.Error(status, err)
+				}
+				continue
+			}
+			created = append(created, doc)
+			jobIDs = append(jobIDs, jobID)
+		}
+		if len(created) == 0 {
+			return ctx.Error(http.StatusBadRequest, "No files could be imported")
+		}
+		ctx.Status(http.StatusAccepted)
+		if len(headers) == 1 {
+			return ctx.JSON(map[string]any{"data": created[0], "job_id": jobIDs[0], "status": "processing"})
+		}
+		return ctx.JSON(map[string]any{"data": created, "job_ids": jobIDs, "status": "processing"})
 	}
 	return state.baseLock(ctx, baseID, func() error {
 		workCtx, cancel := context.WithTimeout(ctx.Context(), 3*time.Minute)
@@ -265,6 +309,42 @@ func (state *controller) ingestSingleHeader(ctx context.Context, base *model.Kno
 	return doc, http.StatusCreated, nil
 }
 
+func (state *controller) queueSingleHeader(ctx context.Context, base *model.KnowledgeBase, fh *multipart.FileHeader, override *service.ChunkOptions) (*model.Document, string, int, error) {
+	if fh.Size > 20<<20 {
+		return nil, "", http.StatusRequestEntityTooLarge, errors.New("file exceeds 20 MiB limit")
+	}
+	f, err := fh.Open()
+	if err != nil {
+		return nil, "", http.StatusBadRequest, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, (20<<20)+1))
+	if err != nil {
+		return nil, "", http.StatusBadRequest, err
+	}
+	if len(data) == 0 || len(data) > 20<<20 {
+		return nil, "", http.StatusRequestEntityTooLarge, errors.New("a non-empty document of at most 20 MiB is required")
+	}
+	ext := strings.ToLower(filepath.Ext(fh.Filename))
+	contentType := fh.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = http.DetectContentType(data)
+	}
+	doc, jobID, err := state.QueueIngestFile(ctx, base, service.DocumentSource{
+		Filename:    fh.Filename,
+		ContentType: contentType,
+		Data:        data,
+	}, ext, override)
+	if err != nil {
+		var writeErr *service.WriteError
+		if errors.As(err, &writeErr) {
+			return nil, "", writeErr.ErrorStatus(), writeErr
+		}
+		return nil, "", http.StatusInternalServerError, err
+	}
+	return doc, jobID, http.StatusAccepted, nil
+}
+
 type importTextInput struct {
 	KnowledgeBaseID uint64 `json:"knowledge_base_id"`
 	Title           string `json:"title"`
@@ -298,6 +378,7 @@ func (state *controller) importText(ctx *route.Context) error {
 type importURLInput struct {
 	KnowledgeBaseID uint64   `json:"knowledge_base_id"`
 	URLs            []string `json:"urls"`
+	Async           bool     `json:"async,omitempty"`
 	service.ChunkOptions
 }
 
@@ -320,6 +401,35 @@ func (state *controller) importURLs(ctx *route.Context) error {
 	}
 	if len(cleanURLs) > 20 {
 		return ctx.Error(http.StatusBadRequest, "at most 20 URLs per batch")
+	}
+	if wantsAsync(ctx, input.Async) {
+		base, err := state.KnowledgeBase(ctx.Context(), input.KnowledgeBaseID)
+		if err != nil {
+			return ctx.Error(http.StatusNotFound, err)
+		}
+		created := make([]*model.Document, 0, len(cleanURLs))
+		jobIDs := make([]string, 0, len(cleanURLs))
+		var firstErr error
+		for _, rawURL := range cleanURLs {
+			doc, jobID, err := state.QueueIngestURL(ctx.Context(), base, rawURL, &input.ChunkOptions)
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			created = append(created, doc)
+			jobIDs = append(jobIDs, jobID)
+		}
+		if len(created) == 0 && firstErr != nil {
+			var writeErr *service.WriteError
+			if errors.As(firstErr, &writeErr) {
+				return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
+			}
+			return ctx.Error(http.StatusBadRequest, firstErr)
+		}
+		ctx.Status(http.StatusAccepted)
+		return ctx.JSON(map[string]any{"data": created, "job_ids": jobIDs, "status": "processing"})
 	}
 	return state.baseLock(ctx, input.KnowledgeBaseID, func() error {
 		base, err := state.KnowledgeBase(ctx.Context(), input.KnowledgeBaseID)
@@ -482,13 +592,31 @@ func (state *controller) updateDocument(ctx *route.Context) error {
 	return ctx.JSON(map[string]any{"data": doc})
 }
 
+type rechunkDocumentInput struct {
+	Async bool `json:"async,omitempty"`
+	service.ChunkOptions
+}
+
 func (state *controller) rechunkDocument(ctx *route.Context) error {
 	id := ctx.Param[uint64]("id")
 	var opts *service.ChunkOptions
+	var asyncFlag bool
 	if ctx.Request().ContentLength > 0 {
-		if parsed, err := ctx.Input[service.ChunkOptions](); err == nil {
-			opts = parsed
+		if parsed, err := ctx.Input[rechunkDocumentInput](); err == nil {
+			asyncFlag = parsed.Async
+			if parsed.Strategy != "" || parsed.ChunkSize > 0 || parsed.ChunkOverlap > 0 || parsed.Delimiter != "" || parsed.NormalizeWhitespace != nil {
+				copied := parsed.ChunkOptions
+				opts = &copied
+			}
 		}
+	}
+	if wantsAsync(ctx, asyncFlag) {
+		doc, jobID, err := state.QueueRechunkDocument(ctx.Context(), id, opts)
+		if err != nil {
+			return writeServiceError(ctx, err)
+		}
+		ctx.Status(http.StatusAccepted)
+		return ctx.JSON(map[string]any{"data": doc, "job_id": jobID, "status": "processing"})
 	}
 	doc, err := state.RechunkDocument(ctx.Context(), id, opts)
 	if err != nil {

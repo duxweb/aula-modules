@@ -34,8 +34,7 @@ type meOutput struct {
 	Data core.Map `json:"data"`
 }
 
-func registerAuthentication(kit *aula.Kit) error {
-	svc := &service.Service{DB: kit.DB()}
+func registerAuthentication(kit *aula.Kit, svc *service.Service) error {
 	if err := kit.SetDataScopeResolver(svc.ResolveDataScope); err != nil {
 		return err
 	}
@@ -69,7 +68,11 @@ func registerAuthentication(kit *aula.Kit) error {
 		return &meOutput{Data: core.Map{"user": core.Map{"id": info.Data["id"], "name": info.Data["name"], "avatar": info.Data["avatar"], "username": info.Data["username"]}, "permissions": info.Data["permissions"]}}, nil
 	}).Name("system.auth.me").Summary("Current administrator").SkipPermission()
 	route.Post[emptyInput, successOutput](admin, "/logout", func(ctx *route.Context, _ *emptyInput) (*successOutput, error) {
-		_, err := kit.DB().Use[model.Session]().Where("TokenHash", service.TokenHash(auth.Header("Authorization").Token(ctx))).Delete(ctx.Context())
+		tokenHash := service.TokenHash(auth.Header("Authorization").Token(ctx))
+		_, err := kit.DB().Use[model.Session]().Where("TokenHash", tokenHash).Delete(ctx.Context())
+		if err == nil {
+			svc.InvalidateSession(tokenHash)
+		}
 		return &successOutput{Data: map[string]bool{"ok": true}}, err
 	}).Name("system.auth.logout").Summary("Sign out").SkipPermission()
 	admin.Get("/permissions", func(ctx *route.Context) error {

@@ -131,5 +131,8 @@
   "knowledge.presetBalanced": "均衡",
   "knowledge.presetLong": "长段",
   "knowledge.presetCustom": "自定义",
-  "knowledge.chunkQaAutoHint": "每组问答将自动作为独立分段索引，无需设置分段长度"
+  "knowledge.chunkQaAutoHint": "每组问答将自动作为独立分段索引，无需设置分段长度",
+  "knowledge.queue.worker": "知识库工作进程",
+  "knowledge.queue.name": "知识库任务队列",
+  "knowledge.rechunkQueued": "已提交后台重新切片任务"
 }

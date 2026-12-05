@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -111,45 +109,16 @@ func (s *Service) deliverWebhook(ctx context.Context, job hookJob) error {
 	return sendWebhook(ctx, job.Hooks.WebhookURL, job.Event, job.Payload)
 }
 
-// Resolve once per connection and dial that exact address. Redirects do not inherit the entry payload.
-func publicWebhookDial(ctx context.Context, network, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return nil, err
-	}
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil {
-		return nil, err
-	}
-	var failures error
-	for _, ip := range ips {
-		ip = ip.Unmap()
-		if !ip.IsGlobalUnicast() || ip.IsPrivate() || blockedHookIP(ip) {
-			continue
-		}
-		conn, e := (&net.Dialer{Timeout: 4 * time.Second}).DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-		if e == nil {
-			return conn, nil
-		}
-		failures = errors.Join(failures, e)
-	}
-	if failures != nil {
-		return nil, failures
-	}
-	return nil, errors.New("webhook must resolve to a public address")
+var hookClient = &http.Client{
+	Timeout:       10 * time.Second,
+	Transport:     aula.SafeHTTPTransport(),
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
-
-var reservedHookNets = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("240.0.0.0/4"), netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48"), netip.MustParsePrefix("2002::/16"),
-}
-
-func blockedHookIP(ip netip.Addr) bool {
-	return slices.ContainsFunc(reservedHookNets, func(n netip.Prefix) bool { return n.Contains(ip) })
-}
-
-var hookClient = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DialContext: publicWebhookDial, IdleConnTimeout: 30 * time.Second, TLSHandshakeTimeout: 4 * time.Second}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func sendWebhook(ctx context.Context, rawURL, event string, payload aula.CMSEntryEventPayload) error {
+	if _, err := aula.ValidatePublicURL(rawURL); err != nil {
+		return err
+	}
 	return postWebhook(ctx, hookClient, rawURL, event, payload)
 }
 

@@ -76,5 +76,8 @@ func Boot(ctx context.Context, kit *aula.Kit) error {
 	if err := kit.Events().Emit(ctx, contract.ScopeDrivers, &contract.Scopes{Registry: state.Scopes}); err != nil {
 		return err
 	}
-	return state.SyncFromDB(ctx)
+	if err := state.SyncFromDB(ctx); err != nil {
+		return err
+	}
+	return state.RecoverStalledDocuments(ctx)
 }

@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/ai/internal/model"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/ai/tool"
-	invopopschema "github.com/invopop/jsonschema"
 )
 
 // ValidateMCPEndpoint verifies that an MCP server URL uses http or https with a valid host.
@@ -118,19 +118,22 @@ func (state *Service) mcpCall(ctx context.Context, server *model.MCPServer, head
 	if state.AllowPrivateMCP {
 		client = http.Client{Timeout: timeout, Transport: http.DefaultTransport}
 	} else {
-		client = *publicSkillHTTPClient()
-		client.Timeout = timeout
+		client = http.Client{Timeout: timeout, Transport: aula.SafeHTTPTransport()}
 	}
 	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
 			return errors.New("too many redirects")
 		}
+		if !state.AllowPrivateMCP {
+			if _, err := aula.ValidatePublicURL(next.URL.String()); err != nil {
+				return err
+			}
+		}
 		if len(via) > 0 && !sameURLOrigin(via[0].URL.String(), next.URL.String()) {
 			for k := range headers {
 				next.Header.Del(k)
 			}
-			next.Header.Del("Authorization")
-			next.Header.Del("Cookie")
+			aula.StripSensitiveHeaders(next.Header)
 			next.Header.Del("Mcp-Session-Id")
 		}
 		return nil
@@ -407,7 +410,7 @@ func (state *Service) registerBoundMCPTools(ctx context.Context, registry *tool.
 		if server == nil || !wanted[item.ServerID][item.Name] {
 			continue
 		}
-		var schema invopopschema.Schema
+		var schema tool.Schema
 		if err := json.Unmarshal([]byte(item.InputSchema), &schema); err != nil {
 			_ = json.Unmarshal([]byte(`{"type":"object","properties":{}}`), &schema)
 		}

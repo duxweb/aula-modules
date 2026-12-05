@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"path"
 	"sort"
@@ -47,42 +45,7 @@ var blockedScriptExts = map[string]bool{
 // skillHTTPClient can be overridden in tests to point at local httptest servers.
 var skillHTTPClient *http.Client
 
-var defaultSkillHTTPClient = newPublicSkillHTTPClient()
-
-func newPublicSkillHTTPClient() *http.Client {
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	return &http.Client{
-		Timeout: 30 * time.Second,
-		Transport: &http.Transport{
-			MaxIdleConns:        32,
-			MaxIdleConnsPerHost: 8,
-			IdleConnTimeout:     60 * time.Second,
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				host, port, err := net.SplitHostPort(addr)
-				if err != nil {
-					return nil, err
-				}
-				ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-				if err != nil {
-					return nil, err
-				}
-				if len(ips) == 0 {
-					return nil, errors.New("no IP addresses resolved")
-				}
-				for _, ip := range ips {
-					ip = ip.Unmap()
-					if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-						return nil, fmt.Errorf("blocked non-public address %s", ip.String())
-					}
-					if ip.Is4() && netip.MustParsePrefix("100.64.0.0/10").Contains(ip) {
-						return nil, fmt.Errorf("blocked shared address %s", ip.String())
-					}
-				}
-				return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
-			},
-		},
-	}
-}
+var defaultSkillHTTPClient = aula.NewSafeHTTPClient(30*time.Second, 5)
 
 func publicSkillHTTPClient() *http.Client {
 	if skillHTTPClient != nil {
@@ -336,9 +299,18 @@ func ImportSkillFromURL(ctx context.Context, rawURL, token string) (ParsedSkill,
 		return parsed, nil
 	}
 
-	u, err := url.Parse(trimmed)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return ParsedSkill{}, errors.New("enter a valid HTTP(S) URL or GitHub repository path")
+	var u *url.URL
+	var err error
+	if skillHTTPClient == nil {
+		u, err = aula.ValidatePublicURL(trimmed)
+	} else {
+		u, err = url.Parse(trimmed)
+		if err == nil && ((u.Scheme != "http" && u.Scheme != "https") || u.Host == "") {
+			err = errors.New("enter a valid HTTP(S) URL or GitHub repository path")
+		}
+	}
+	if err != nil {
+		return ParsedSkill{}, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, trimmed, nil)
 	if err != nil {

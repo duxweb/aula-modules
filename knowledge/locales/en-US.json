@@ -131,5 +131,8 @@
   "knowledge.presetBalanced": "Balanced",
   "knowledge.presetLong": "Long",
   "knowledge.presetCustom": "Custom",
-  "knowledge.chunkQaAutoHint": "Each Q&A pair is indexed as an independent chunk automatically"
+  "knowledge.chunkQaAutoHint": "Each Q&A pair is indexed as an independent chunk automatically",
+  "knowledge.queue.worker": "Knowledge worker",
+  "knowledge.queue.name": "Knowledge jobs",
+  "knowledge.rechunkQueued": "Background re-chunking started"
 }

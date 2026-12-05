@@ -42,3 +42,21 @@ go test -run '^$' -bench 'BenchmarkUsageStats$' -benchmem -benchtime=250ms -coun
 ## 验证范围
 
 在 `/Volumes/Web/aula-starter` 工作区完整通过 `go test -race -count=1 github.com/duxweb/aula-modules/...` 与 `go vet github.com/duxweb/aula-modules/...`，所有新增回归测试均通过。实测覆盖本地 SQLite 与内存队列，未在本次覆盖多节点 MySQL/PostgreSQL 主从延迟及真实外部模型网络抖动场景。
+
+## 架构深度重构
+
+本轮在保持全部对外导出 API 向后兼容的前提下，完成三项跨模块架构深化：
+
+1. **统一 SSRF 安全 HTTP 客户端（Arch #4b）**：将 `knowledge/internal/service/fetcher.go`、`ai/internal/service/skill_import.go`、`ai/internal/service/mcp_client.go`、`data/internal/cmsservice/jobs.go`、`extensions/internal/service/market.go` 中各自维护的私网 IP 段表、DNS 防重绑定拨号器与重定向校验统一收敛到 `aula.ValidatePublicURL`、`aula.SafeHTTPTransport()`、`aula.SafeHTTPClient()`、`aula.NewSafeHTTPClient` 与 `aula.StripSensitiveHeaders`，累计删除约 168 行重复 SSRF 样板代码，同时保留 `AllowPrivateMCP` 及测试桩覆盖能力。
+2. **事件驱动失效的短 TTL RBAC 与部门树缓存（Arch #4c）**：在 `system/internal/service/auth_cache.go` 中为 `Session`、`Administrator`、`Role`（预解析权限列表与数据范围规则）及完整 `Department` 树引入 30 秒短 TTL 线程安全缓存，并结合 `oro.DB` 生命周期事件（`AfterCreate`/`AfterUpdate`/`AfterDelete`/`AfterRestore`）与 `system/admin` CRUD `After` 钩子实现同步精确失效，确保角色权限撤销、管理员停用、会话注销及部门调整零延迟生效。
+3. **知识库重任务持久化异步队列（Arch #2）**：在 `knowledge/module.go` 与 `knowledge/internal/service/jobs.go` 注册 `knowledge` 队列（`Concurrency: 2, Retry: 2, TimeoutSec: 300`）与四项内部持久化任务（`knowledge.document.rechunk`、`knowledge.base.rebuild`、`knowledge.document.ingest_file`、`knowledge.document.ingest_url`），提供 `QueueRechunkDocument`、`QueueRebuildBase`、`QueueIngestFile`、`QueueIngestURL` 与启动期 `RecoverStalledDocuments`。管理端上传、网页导入、重新切片与重建索引支持 `?async=1` 或 JSON `async: true` 立即返回 `202 Accepted`（`status: "processing"`），默认同步路径保持 100% 兼容；`knowledge/pages/documents.js` 的「重新切片」已切换为异步触发并在存在 `processing` 文档时按 2.5s 静默轮询刷新（组件卸载自动清理）。
+
+### RBAC 与数据范围基准测试
+
+Apple M4 Pro，`-benchmem -benchtime=250ms -count=5 -cpu=1`（26 节点三层部门树，五次运行中位数）：
+
+| 场景 | 基线（无缓存） | 缓存后 | 加速 | 内存与分配变化 |
+| --- | ---: | ---: | ---: | ---: |
+| `BenchmarkAuthenticateRequest` | 30.03 µs | 0.78 µs | 38.6× | 17,750 → 952 B/op（253 → 13 allocs） |
+| `BenchmarkResolveDataScope` | 40.33 µs | 1.45 µs | 27.8× | 22,711 → 1,680 B/op（290 → 13 allocs） |
+

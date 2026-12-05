@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 
 	"github.com/duxweb/aula"
-	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/runa/auth"
 	"github.com/duxweb/runa/core"
 )
@@ -46,9 +44,8 @@ func (svc *Service) ResolveDataScope(ctx context.Context, resource string) (aula
 	if id == 0 {
 		return grant, nil
 	}
-	admin, err := svc.DB.Use[model.Administrator]().UsePrimary().Select("ID", "RoleID", "DepartmentID", "Superuser").
-		Where("ID", id).Where("Enabled", true).First(ctx)
-	if err != nil || admin == nil {
+	admin, err := svc.loadAdmin(ctx, id)
+	if err != nil || admin == nil || !admin.Enabled {
 		return grant, err
 	}
 	grant.ActorID = admin.ID
@@ -57,16 +54,15 @@ func (svc *Service) ResolveDataScope(ctx context.Context, resource string) (aula
 		if admin.RoleID == 0 {
 			return grant, nil
 		}
-		role, err := svc.DB.Use[model.Role]().UsePrimary().Select("DataScopes").Where("ID", admin.RoleID).First(ctx)
-		if err != nil || role == nil || len(role.DataScopes) == 0 {
+		role, err := svc.loadRole(ctx, admin.RoleID)
+		if err != nil || role == nil || len(role.scopes) == 0 {
 			return grant, err
 		}
-		rules, _ := DecodeRoleDataScopes(role.DataScopes)
-		index := slices.IndexFunc(rules, func(rule RoleDataScope) bool { return rule.Resource == resource })
-		if index < 0 {
+		rule, ok := role.scopes[resource]
+		if !ok {
 			return grant, nil
 		}
-		read, write = rules[index].Read, rules[index].Write
+		read, write = rule.Read, rule.Write
 	}
 	if read == aula.ScopeNone && write == aula.ScopeNone {
 		return grant, nil
@@ -97,42 +93,15 @@ func (svc *Service) scopeDepartments(ctx context.Context, departmentID uint64, t
 	if departmentID == 0 {
 		return nil, nil
 	}
-	if !tree {
-		department, err := svc.DB.Use[model.Department]().UsePrimary().Select("ID").Where("ID", departmentID).First(ctx)
-		if err != nil || department == nil {
-			return nil, err
-		}
-		return []uint64{departmentID}, nil
-	}
-	departments, err := svc.DB.Use[model.Department]().UsePrimary().Select("ID", "ParentID").Get(ctx)
+	parents, children, err := svc.loadDepartmentTree(ctx)
 	if err != nil {
 		return nil, err
 	}
-	parents := make(map[uint64]uint64, len(departments))
-	children := make(map[uint64][]uint64)
-	for _, department := range departments {
-		parents[department.ID] = department.ParentID
-		children[department.ParentID] = append(children[department.ParentID], department.ID)
-	}
-	seen := make(map[uint64]bool)
-	for id := departmentID; id != 0; id = parents[id] {
-		if _, exists := parents[id]; !exists || seen[id] {
+	if !tree {
+		if _, exists := parents[departmentID]; !exists {
 			return nil, nil
 		}
-		seen[id] = true
+		return []uint64{departmentID}, nil
 	}
-	clear(seen)
-	ids := []uint64{departmentID}
-	seen[departmentID] = true
-	for i := 0; i < len(ids); i++ {
-		for _, child := range children[ids[i]] {
-			if child == 0 || seen[child] {
-				return nil, nil
-			}
-			seen[child] = true
-			ids = append(ids, child)
-		}
-	}
-	slices.Sort(ids)
-	return ids, nil
+	return resolveSubtreeFromMaps(departmentID, parents, children), nil
 }

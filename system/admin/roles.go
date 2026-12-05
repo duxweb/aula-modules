@@ -21,7 +21,7 @@ import (
 
 type roleController struct{ kit *aula.Kit }
 
-func registerRoles(kit *aula.Kit) error {
+func registerRoles(kit *aula.Kit, authSvc *service.Service) error {
 	c := &roleController{kit: kit}
 	// Choices share the role editor's permissions, rather than requiring a second grant.
 	kit.Admin().Get("/system/roles/permissions", c.permissions).Name("system.role.permissions").Summary("List role permission choices").Meta("module", "system").SkipPermission().Schema(route.TypedSchema[emptyInput, core.Map]())
@@ -49,7 +49,10 @@ func registerRoles(kit *aula.Kit) error {
 					if ctx.Has("data_scopes") {
 						fields.Field("data_scopes").To(&ctx.Model.DataScopes).Set(func() oro.JSONRaw { return ctx.Get[oro.JSONRaw]("data_scopes") })
 					}
-				}).TransformMap(c.describe)
+				}).After(func(ctx *crud.Context[model.Role]) error {
+				authSvc.InvalidateRole(ctx.Model.ID)
+				return nil
+			}, crud.CreateAction, crud.EditAction, crud.DeleteAction).TransformMap(c.describe)
 		}).Register()
 }
 

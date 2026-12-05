@@ -31,6 +31,15 @@ func (module Module) Register(_ context.Context, kit *aula.Kit) error {
 		return err
 	}
 	kit.RouteRegistry().Service(state, "aula.knowledge")
+	if err := kit.AddQueueWorker(aula.WorkerDefinition{Name: service.QueueKnowledge, Label: "Knowledge worker", LabelKey: "knowledge.queue.worker", Concurrency: 2}); err != nil {
+		return err
+	}
+	if err := kit.AddQueue(aula.QueueDefinition{Name: service.QueueKnowledge, Label: "Knowledge jobs", LabelKey: "knowledge.queue.name", Workers: []string{service.QueueKnowledge}, Retry: 2, TimeoutSec: 300}); err != nil {
+		return err
+	}
+	if err := state.RegisterJobs(); err != nil {
+		return err
+	}
 	moduleevent.Register(kit, state)
 	if err := kit.Menus().Add(menu.Dir("knowledge", "Knowledge").LabelKey("knowledge.title").Icon("book-open-01").Sort(300).Children(
 		menu.Dir("knowledge.content", "Content").LabelKey("knowledge.group.content").Sort(10),

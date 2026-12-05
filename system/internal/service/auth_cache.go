@@ -1,0 +1,362 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/duxweb/aula-modules/system/internal/model"
+	"github.com/duxweb/oro"
+)
+
+const defaultAuthCacheTTL = 30 * time.Second
+
+type cachedSession struct {
+	session  model.Session
+	cachedAt time.Time
+}
+
+type cachedAdmin struct {
+	admin    model.Administrator
+	cachedAt time.Time
+}
+
+type cachedRole struct {
+	permissions []string
+	permErr     error
+	scopes      map[string]RoleDataScope
+	cachedAt    time.Time
+}
+
+type cachedDeptTree struct {
+	loaded   bool
+	cachedAt time.Time
+	parents  map[uint64]uint64
+	children map[uint64][]uint64
+}
+
+type authCache struct {
+	mu          sync.RWMutex
+	ttl         time.Duration
+	sessions    map[string]cachedSession
+	admins      map[uint64]cachedAdmin
+	roles       map[uint64]cachedRole
+	departments cachedDeptTree
+}
+
+func newAuthCache(ttl time.Duration) *authCache {
+	if ttl <= 0 {
+		ttl = defaultAuthCacheTTL
+	}
+	return &authCache{
+		ttl:      ttl,
+		sessions: make(map[string]cachedSession),
+		admins:   make(map[uint64]cachedAdmin),
+		roles:    make(map[uint64]cachedRole),
+	}
+}
+
+func (svc *Service) getCache() *authCache {
+	if svc == nil || svc.DisableCache {
+		return nil
+	}
+	svc.cacheOnce.Do(func() {
+		svc.cache = newAuthCache(defaultAuthCacheTTL)
+		if svc.DB != nil {
+			handler := func(_ context.Context, event *oro.Event) error {
+				if event == nil {
+					return nil
+				}
+				switch event.Table {
+				case "system_administrators":
+					if a, ok := event.Model.(*model.Administrator); ok && a != nil && a.ID != 0 {
+						svc.InvalidateAdmin(a.ID)
+					} else {
+						svc.InvalidateAdmin(0)
+					}
+				case "system_roles":
+					if r, ok := event.Model.(*model.Role); ok && r != nil && r.ID != 0 {
+						svc.InvalidateRole(r.ID)
+					} else {
+						svc.InvalidateRole(0)
+					}
+				case "system_departments":
+					svc.InvalidateDepartments()
+				case "system_sessions":
+					if s, ok := event.Model.(*model.Session); ok && s != nil && s.TokenHash != "" {
+						svc.InvalidateSession(s.TokenHash)
+					} else {
+						svc.InvalidateSession("")
+					}
+				}
+				return nil
+			}
+			svc.DB.On(oro.AfterCreate, handler)
+			svc.DB.On(oro.AfterUpdate, handler)
+			svc.DB.On(oro.AfterDelete, handler)
+			svc.DB.On(oro.AfterRestore, handler)
+		}
+	})
+	return svc.cache
+}
+
+// InvalidateAdmin evicts a single administrator (or all administrators when id == 0).
+func (svc *Service) InvalidateAdmin(id uint64) {
+	c := svc.getCache()
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if id == 0 {
+		clear(c.admins)
+		return
+	}
+	delete(c.admins, id)
+}
+
+// InvalidateRole evicts a single role (or all roles when id == 0).
+func (svc *Service) InvalidateRole(id uint64) {
+	c := svc.getCache()
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if id == 0 {
+		clear(c.roles)
+		return
+	}
+	delete(c.roles, id)
+}
+
+// InvalidateDepartments evicts the cached department hierarchy tree.
+func (svc *Service) InvalidateDepartments() {
+	c := svc.getCache()
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.departments = cachedDeptTree{}
+}
+
+// InvalidateSession evicts a single session by token hash (or all sessions when empty).
+func (svc *Service) InvalidateSession(tokenHash string) {
+	c := svc.getCache()
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if tokenHash == "" {
+		clear(c.sessions)
+		return
+	}
+	delete(c.sessions, tokenHash)
+}
+
+// InvalidateAdminSessions evicts all cached sessions belonging to adminID.
+func (svc *Service) InvalidateAdminSessions(adminID uint64) {
+	c := svc.getCache()
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if adminID == 0 {
+		clear(c.sessions)
+		return
+	}
+	for hash, entry := range c.sessions {
+		if entry.session.AdminID == adminID {
+			delete(c.sessions, hash)
+		}
+	}
+}
+
+// InvalidateAuthCache clears all cached RBAC, session, and department entries.
+func (svc *Service) InvalidateAuthCache() {
+	c := svc.getCache()
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.sessions)
+	clear(c.admins)
+	clear(c.roles)
+	c.departments = cachedDeptTree{}
+}
+
+func (svc *Service) loadSession(ctx context.Context, tokenHash string) (*model.Session, error) {
+	now := time.Now()
+	if c := svc.getCache(); c != nil {
+		c.mu.RLock()
+		entry, ok := c.sessions[tokenHash]
+		ttl := c.ttl
+		c.mu.RUnlock()
+		if ok && now.Sub(entry.cachedAt) < ttl {
+			if entry.session.Expires <= now.Unix() {
+				svc.InvalidateSession(tokenHash)
+				return nil, nil
+			}
+			s := entry.session
+			return &s, nil
+		}
+	}
+
+	session, err := svc.DB.Use[model.Session]().UsePrimary().Where("TokenHash", tokenHash).First(ctx)
+	if err != nil || session == nil {
+		return session, err
+	}
+	if session.Expires > now.Unix() {
+		if c := svc.getCache(); c != nil {
+			c.mu.Lock()
+			c.sessions[tokenHash] = cachedSession{session: *session, cachedAt: now}
+			c.mu.Unlock()
+		}
+	}
+	return session, nil
+}
+
+func (svc *Service) loadAdmin(ctx context.Context, id uint64) (*model.Administrator, error) {
+	if id == 0 {
+		return nil, nil
+	}
+	now := time.Now()
+	if c := svc.getCache(); c != nil {
+		c.mu.RLock()
+		entry, ok := c.admins[id]
+		ttl := c.ttl
+		c.mu.RUnlock()
+		if ok && now.Sub(entry.cachedAt) < ttl {
+			a := entry.admin
+			return &a, nil
+		}
+	}
+
+	admin, err := svc.DB.Use[model.Administrator]().UsePrimary().Where("ID", id).First(ctx)
+	if err != nil || admin == nil {
+		return admin, err
+	}
+	if c := svc.getCache(); c != nil {
+		snapshot := *admin
+		snapshot.PasswordHash = ""
+		c.mu.Lock()
+		c.admins[id] = cachedAdmin{admin: snapshot, cachedAt: now}
+		c.mu.Unlock()
+	}
+	return admin, nil
+}
+
+func (svc *Service) loadRole(ctx context.Context, roleID uint64) (*cachedRole, error) {
+	if roleID == 0 {
+		return nil, nil
+	}
+	now := time.Now()
+	if c := svc.getCache(); c != nil {
+		c.mu.RLock()
+		entry, ok := c.roles[roleID]
+		ttl := c.ttl
+		c.mu.RUnlock()
+		if ok && now.Sub(entry.cachedAt) < ttl {
+			return &entry, nil
+		}
+	}
+
+	role, err := svc.DB.Use[model.Role]().UsePrimary().Where("ID", roleID).First(ctx)
+	if err != nil || role == nil {
+		return nil, err
+	}
+	var permissions []string
+	var permErr error
+	if role.Permissions != "" {
+		if err := json.Unmarshal([]byte(role.Permissions), &permissions); err != nil {
+			permErr = fmt.Errorf("role %d has invalid permissions: %w", role.ID, err)
+		}
+	}
+	var scopes map[string]RoleDataScope
+	if len(role.DataScopes) > 0 {
+		if rules, err := DecodeRoleDataScopes(role.DataScopes); err == nil && len(rules) > 0 {
+			scopes = make(map[string]RoleDataScope, len(rules))
+			for _, rule := range rules {
+				scopes[rule.Resource] = rule
+			}
+		}
+	}
+	entry := cachedRole{
+		permissions: permissions,
+		permErr:     permErr,
+		scopes:      scopes,
+		cachedAt:    now,
+	}
+	if c := svc.getCache(); c != nil {
+		c.mu.Lock()
+		c.roles[roleID] = entry
+		c.mu.Unlock()
+	}
+	return &entry, nil
+}
+
+func (svc *Service) loadDepartmentTree(ctx context.Context) (map[uint64]uint64, map[uint64][]uint64, error) {
+	now := time.Now()
+	if c := svc.getCache(); c != nil {
+		c.mu.RLock()
+		tree := c.departments
+		ttl := c.ttl
+		c.mu.RUnlock()
+		if tree.loaded && now.Sub(tree.cachedAt) < ttl {
+			return tree.parents, tree.children, nil
+		}
+	}
+
+	departments, err := svc.DB.Use[model.Department]().UsePrimary().Select("ID", "ParentID").Get(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	parents := make(map[uint64]uint64, len(departments))
+	children := make(map[uint64][]uint64)
+	for _, department := range departments {
+		parents[department.ID] = department.ParentID
+		children[department.ParentID] = append(children[department.ParentID], department.ID)
+	}
+	if c := svc.getCache(); c != nil {
+		c.mu.Lock()
+		c.departments = cachedDeptTree{
+			loaded:   true,
+			cachedAt: now,
+			parents:  parents,
+			children: children,
+		}
+		c.mu.Unlock()
+	}
+	return parents, children, nil
+}
+
+func resolveSubtreeFromMaps(departmentID uint64, parents map[uint64]uint64, children map[uint64][]uint64) []uint64 {
+	seen := make(map[uint64]bool)
+	for id := departmentID; id != 0; id = parents[id] {
+		if _, exists := parents[id]; !exists || seen[id] {
+			return nil
+		}
+		seen[id] = true
+	}
+	clear(seen)
+	ids := []uint64{departmentID}
+	seen[departmentID] = true
+	for i := 0; i < len(ids); i++ {
+		for _, child := range children[ids[i]] {
+			if child == 0 || seen[child] {
+				return nil
+			}
+			seen[child] = true
+			ids = append(ids, child)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}

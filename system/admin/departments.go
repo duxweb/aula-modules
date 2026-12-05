@@ -5,11 +5,12 @@ import (
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/system/internal/model"
+	"github.com/duxweb/aula-modules/system/internal/service"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/crud"
 )
 
-func registerDepartments(kit *aula.Kit) error {
+func registerDepartments(kit *aula.Kit, authSvc *service.Service) error {
 	return aula.Resource[model.Department](kit, "system.department", "/departments").
 		Summary("Department").
 		Label("Departments", "system.departments").
@@ -42,6 +43,10 @@ func registerDepartments(kit *aula.Kit) error {
 				}
 				return nil
 			}, crud.DeleteAction)
+			builder.After(func(_ *crud.Context[model.Department]) error {
+				authSvc.InvalidateDepartments()
+				return nil
+			}, crud.CreateAction, crud.EditAction, crud.DeleteAction)
 
 		}).Register()
 }

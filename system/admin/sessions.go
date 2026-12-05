@@ -16,8 +16,7 @@ type revokeSessionsInput struct {
 	ID uint64 `param:"id" desc:"Administrator ID"`
 }
 
-func registerSessionRevocation(kit *aula.Kit) {
-	svc := &service.Service{DB: kit.DB()}
+func registerSessionRevocation(kit *aula.Kit, svc *service.Service) {
 	kit.Admin().Post("/administrators/{id}/revoke-sessions", func(ctx *route.Context) error {
 		actorID := signedInID(ctx)
 		token := auth.Header("Authorization").Token(ctx)

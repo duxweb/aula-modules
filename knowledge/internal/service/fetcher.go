@@ -6,18 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/base"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/commonmark"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/strikethrough"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/table"
+	"github.com/duxweb/aula"
 	trafilatura "github.com/markusmobius/go-trafilatura"
 	"golang.org/x/net/html"
 )
@@ -26,84 +24,11 @@ const maxWebFetchBytes = 5 << 20 // 5 MiB
 
 // ValidateFetchURL rejects non-HTTP(S) schemes and private/loopback/link-local hosts.
 func ValidateFetchURL(rawURL string) (*url.URL, error) {
-	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil {
-		return nil, fmt.Errorf("invalid url: %w", err)
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return nil, errors.New("only http and https URLs are allowed")
-	}
-	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
-	if host == "" {
-		return nil, errors.New("url host is required")
-	}
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
-		return nil, errors.New("private or local hosts are not allowed")
-	}
-	if addr, err := netip.ParseAddr(host); err == nil {
-		if isBlockedAddr(addr) {
-			return nil, errors.New("private or loopback IP addresses are not allowed")
-		}
-	}
-	return u, nil
-}
-
-func isBlockedAddr(addr netip.Addr) bool {
-	addr = addr.Unmap()
-	return addr.IsLoopback() ||
-		addr.IsPrivate() ||
-		addr.IsLinkLocalUnicast() ||
-		addr.IsLinkLocalMulticast() ||
-		addr.IsMulticast() ||
-		addr.IsUnspecified()
-}
-
-var defaultSafeHTTPClient = newSafeHTTPClient()
-
-func newSafeHTTPClient() *http.Client {
-	dialer := &net.Dialer{Timeout: 8 * time.Second}
-	transport := &http.Transport{
-		Proxy:               nil,
-		MaxIdleConns:        32,
-		MaxIdleConnsPerHost: 8,
-		IdleConnTimeout:     60 * time.Second,
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(address)
-			if err != nil {
-				return nil, err
-			}
-			ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-			if err != nil {
-				return nil, err
-			}
-			if len(ips) == 0 {
-				return nil, errors.New("host resolved to no IP addresses")
-			}
-			for _, ip := range ips {
-				if isBlockedAddr(ip) {
-					return nil, errors.New("target resolved to a blocked private or loopback IP")
-				}
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
-		},
-	}
-	return &http.Client{
-		Timeout:   15 * time.Second,
-		Transport: transport,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return errors.New("too many redirects")
-			}
-			if _, err := ValidateFetchURL(req.URL.String()); err != nil {
-				return err
-			}
-			return nil
-		},
-	}
+	return aula.ValidatePublicURL(rawURL)
 }
 
 func safeHTTPClient() *http.Client {
-	return defaultSafeHTTPClient
+	return aula.SafeHTTPClient()
 }
 
 func fetchStaticHTML(ctx context.Context, parsed *url.URL) (string, []byte, error) {
