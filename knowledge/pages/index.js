@@ -275,15 +275,6 @@ export default function (runtime) {
       return m
     }, [scopes])
 
-    const scopeCounts = useMemo(() => {
-      const counts = {}
-      for (const b of bases) {
-        const sc = b.scope || 'general'
-        counts[sc] = (counts[sc] || 0) + 1
-      }
-      return counts
-    }, [bases])
-
     const visibleBases = useMemo(() => {
       const q = search.trim().toLowerCase()
       const activeScope = scopeFilter && scopeMap[scopeFilter] ? scopeFilter : ''
@@ -392,11 +383,10 @@ export default function (runtime) {
           value: scopeFilter && scopeMap[scopeFilter] ? scopeFilter : '',
           onChange: next => setScopeFilter(next || ''),
           options: [
-            { name: '', label: t('knowledge.scopeAll', 'All scopes'), count: bases.length },
+            { name: '', label: t('knowledge.scopeAll', 'All scopes') },
             ...scopes.map(s => ({
               name: s.key,
               label: resolveScope(t, scopeMap, s.key).label,
-              count: scopeCounts[s.key] || 0,
             })),
           ],
         },
