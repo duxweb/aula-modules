@@ -2,51 +2,55 @@ package admin
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/duxweb/aula"
-	aiContract "github.com/duxweb/aula-modules/ai/contract"
+	"github.com/duxweb/aula-modules/knowledge/contract"
 	"github.com/duxweb/aula-modules/knowledge/internal/model"
 	"github.com/duxweb/aula-modules/knowledge/internal/service"
-	"github.com/duxweb/oro"
-	"github.com/duxweb/runa/crud"
-	"github.com/duxweb/runa/crud/filter"
-	"github.com/duxweb/runa/crud/orostore"
+	"github.com/duxweb/aula/menu"
 	"github.com/duxweb/runa/lock"
-	"github.com/duxweb/runa/resource"
 	"github.com/duxweb/runa/route"
 )
 
-type baseInput struct {
-	Name             *string         `json:"name"`
-	Description      *string         `json:"description"`
-	EmbeddingModelID *uint64         `json:"embedding_model_id"`
-	ChunkSize        *int            `json:"chunk_size"`
-	ChunkOverlap     *int            `json:"chunk_overlap"`
-	Enabled          *bool           `json:"enabled"`
-	Driver           *string         `json:"driver"`
-	DriverConfig     json.RawMessage `json:"driver_config"`
+type basePayload struct {
+	Name           *string `json:"name"`
+	Description    *string `json:"description"`
+	Scope          *string `json:"scope"`
+	ScopeID        *string `json:"scope_id"`
+	Icon           *string `json:"icon"`
+	Color          *string `json:"color"`
+	ChunkStrategy  *string `json:"chunk_strategy"`
+	ChunkSize      *int    `json:"chunk_size"`
+	ChunkOverlap   *int    `json:"chunk_overlap"`
+	ChunkDelimiter *string `json:"chunk_delimiter"`
+	Enabled        *bool   `json:"enabled"`
 }
 
-func (input baseInput) apply(base *model.KnowledgeBase) error {
-	if input.Driver != nil {
-		base.Driver = *input.Driver
-	}
-	if len(input.DriverConfig) > 0 {
-		base.DriverConfig = oro.JSONRaw(input.DriverConfig)
-	}
+func (input basePayload) apply(base *model.KnowledgeBase) {
 	if input.Name != nil {
 		base.Name = strings.TrimSpace(*input.Name)
 	}
 	if input.Description != nil {
 		base.Description = *input.Description
 	}
-	if input.EmbeddingModelID != nil {
-		base.EmbeddingModelID = *input.EmbeddingModelID
+	if input.Scope != nil {
+		base.Scope = strings.TrimSpace(*input.Scope)
+	}
+	if input.ScopeID != nil {
+		base.ScopeID = strings.TrimSpace(*input.ScopeID)
+	}
+	if input.Icon != nil {
+		base.Icon = strings.TrimSpace(*input.Icon)
+	}
+	if input.Color != nil {
+		base.Color = strings.TrimSpace(*input.Color)
+	}
+	if input.ChunkStrategy != nil {
+		base.ChunkStrategy = strings.TrimSpace(*input.ChunkStrategy)
 	}
 	if input.ChunkSize != nil {
 		base.ChunkSize = *input.ChunkSize
@@ -54,16 +58,19 @@ func (input baseInput) apply(base *model.KnowledgeBase) error {
 	if input.ChunkOverlap != nil {
 		base.ChunkOverlap = *input.ChunkOverlap
 	}
+	if input.ChunkDelimiter != nil {
+		base.ChunkDelimiter = *input.ChunkDelimiter
+	}
 	if input.Enabled != nil {
 		base.Enabled = *input.Enabled
 	}
-	if base.Name == "" || base.EmbeddingModelID == 0 {
-		return errors.New("knowledge base name and embedding model are required")
-	}
-	if base.ChunkSize < 100 || base.ChunkSize > 10000 || base.ChunkOverlap < 0 || base.ChunkOverlap > base.ChunkSize/2 {
-		return errors.New("chunk size must be 100 to 10000 and overlap must be at most half the chunk size")
-	}
-	return nil
+}
+
+type baseView struct {
+	model.KnowledgeBase
+	DocCount   int64 `json:"doc_count"`
+	ChunkCount int64 `json:"chunk_count"`
+	CharCount  int64 `json:"char_count"`
 }
 
 func (state *controller) baseLock(ctx *route.Context, id uint64, fn func() error) error {
@@ -73,122 +80,210 @@ func (state *controller) baseLock(ctx *route.Context, id uint64, fn func() error
 	}, lock.AutoRenew(true))
 }
 
+func (state *controller) listBases(ctx *route.Context) error {
+	scope := strings.TrimSpace(ctx.Query[string]("scope"))
+	scopeID := strings.TrimSpace(ctx.Query[string]("scope_id"))
+	enabledParam := strings.TrimSpace(ctx.Query[string]("enabled"))
+	search := strings.ToLower(strings.TrimSpace(ctx.Query[string]("search")))
+
+	q := state.Kit.DB().Use[model.KnowledgeBase]()
+	if scope != "" {
+		q = q.Where("Scope", scope)
+	}
+	if scopeID != "" {
+		q = q.Where("ScopeID", scopeID)
+	}
+	if enabledParam == "true" {
+		q = q.Where("Enabled", true)
+	} else if enabledParam == "false" {
+		q = q.Where("Enabled", false)
+	}
+	rows, err := q.OrderByDesc("ID").Get(ctx.Context())
+	if err != nil {
+		return err
+	}
+	summaries, err := state.ListBaseSummaries(ctx.Context(), contract.BasesListInput{Scope: scope, ScopeID: scopeID})
+	if err != nil {
+		return err
+	}
+	statMap := make(map[uint64]contract.BaseSummary, len(summaries))
+	for _, s := range summaries {
+		statMap[s.ID] = s
+	}
+
+	out := make([]baseView, 0, len(rows))
+	for _, b := range rows {
+		if b.Scope == "" {
+			b.Scope = contract.ScopeGeneral
+		}
+		if search != "" &&
+			!strings.Contains(strings.ToLower(b.Name), search) &&
+			!strings.Contains(strings.ToLower(b.Description), search) &&
+			!strings.Contains(strings.ToLower(b.Scope), search) &&
+			!strings.Contains(strings.ToLower(b.ScopeID), search) {
+			continue
+		}
+		st := statMap[b.ID]
+		out = append(out, baseView{
+			KnowledgeBase: *b,
+			DocCount:      st.DocCount,
+			ChunkCount:    st.ChunkCount,
+			CharCount:     st.CharCount,
+		})
+	}
+	return ctx.JSON(map[string]any{"data": out, "meta": map[string]int{"total": len(out)}})
+}
+
+func (state *controller) getBase(ctx *route.Context) error {
+	id := ctx.Param[uint64]("id")
+	b, err := state.KnowledgeBaseAny(ctx.Context(), id)
+	if err != nil {
+		if errors.Is(err, service.ErrBaseNotFound) {
+			return ctx.Error(http.StatusNotFound, err)
+		}
+		return err
+	}
+	if b.Scope == "" {
+		b.Scope = contract.ScopeGeneral
+	}
+	summaries, _ := state.ListBaseSummaries(ctx.Context(), contract.BasesListInput{IDs: []uint64{b.ID}})
+	var st contract.BaseSummary
+	if len(summaries) > 0 {
+		st = summaries[0]
+	}
+	return ctx.JSON(map[string]any{
+		"data": baseView{
+			KnowledgeBase: *b,
+			DocCount:      st.DocCount,
+			ChunkCount:    st.ChunkCount,
+			CharCount:     st.CharCount,
+		},
+	})
+}
+
+func (state *controller) createBase(ctx *route.Context) error {
+	input, err := ctx.Input[basePayload]()
+	if err != nil {
+		return err
+	}
+	b := &model.KnowledgeBase{
+		Scope:         contract.ScopeGeneral,
+		Icon:          "book-open-01",
+		Color:         "#3b82f6",
+		ChunkStrategy: "heading",
+		ChunkSize:     800,
+		ChunkOverlap:  100,
+		Enabled:       true,
+	}
+	input.apply(b)
+	created, err := state.CreateBase(ctx.Context(), b)
+	if err != nil {
+		var writeErr *service.WriteError
+		if errors.As(err, &writeErr) {
+			return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
+		}
+		return err
+	}
+	ctx.Status(http.StatusCreated)
+	return ctx.JSON(map[string]any{"data": baseView{KnowledgeBase: *created}})
+}
+
+func (state *controller) updateBase(ctx *route.Context) error {
+	id := ctx.Param[uint64]("id")
+	input, err := ctx.Input[basePayload]()
+	if err != nil {
+		return err
+	}
+	return state.baseLock(ctx, id, func() error {
+		updated, err := state.UpdateBase(ctx.Context(), id, func(b *model.KnowledgeBase) {
+			input.apply(b)
+		})
+		if err != nil {
+			if errors.Is(err, service.ErrBaseNotFound) {
+				return ctx.Error(http.StatusNotFound, err)
+			}
+			var writeErr *service.WriteError
+			if errors.As(err, &writeErr) {
+				return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
+			}
+			return err
+		}
+		summaries, _ := state.ListBaseSummaries(ctx.Context(), contract.BasesListInput{IDs: []uint64{updated.ID}})
+		var st contract.BaseSummary
+		if len(summaries) > 0 {
+			st = summaries[0]
+		}
+		return ctx.JSON(map[string]any{
+			"data": baseView{
+				KnowledgeBase: *updated,
+				DocCount:      st.DocCount,
+				ChunkCount:    st.ChunkCount,
+				CharCount:     st.CharCount,
+			},
+		})
+	})
+}
+
+func (state *controller) deleteBase(ctx *route.Context) error {
+	id := ctx.Param[uint64]("id")
+	return state.baseLock(ctx, id, func() error {
+		b, err := state.KnowledgeBaseAny(ctx.Context(), id)
+		if err != nil {
+			if errors.Is(err, service.ErrBaseNotFound) {
+				return ctx.Error(http.StatusNotFound, err)
+			}
+			return err
+		}
+		if err := state.DeleteBase(ctx.Context(), b); err != nil {
+			return err
+		}
+		ctx.Status(http.StatusNoContent)
+		return nil
+	})
+}
+
+func (state *controller) rebuildBase(ctx *route.Context) error {
+	id := ctx.Param[uint64]("id")
+	return state.baseLock(ctx, id, func() error {
+		if _, err := state.KnowledgeBaseAny(ctx.Context(), id); err != nil {
+			if errors.Is(err, service.ErrBaseNotFound) {
+				return ctx.Error(http.StatusNotFound, err)
+			}
+			return err
+		}
+		count, err := state.RebuildBaseIndex(ctx.Context(), id)
+		if err != nil {
+			return err
+		}
+		return ctx.JSON(map[string]any{"data": map[string]any{"indexed_chunks": count}})
+	})
+}
+
 func registerBases(kit *aula.Kit) error {
 	state, err := controllerFor(kit)
 	if err != nil {
 		return err
 	}
 	admin := kit.Admin().Group
-	admin.Get("/knowledge/drivers", func(ctx *route.Context) error { return ctx.JSON(map[string]any{"data": state.VectorDrivers.Info()}) }).Name("knowledge.base.drivers").Summary("List vector storage drivers").SkipPermission()
-	store := &baseStore{OroStore: orostore.Store[model.KnowledgeBase](state.Kit.DB()), service: state.Service}
-	return aula.Resource[model.KnowledgeBase](state.Kit, "knowledge.base", "/knowledge-bases").
-		Summary("Knowledge base").
-		Label("Knowledge bases", "knowledge.bases").
-		Names("embedding_model_id", "embedding_model_name", func(ctx context.Context) (map[string]string, error) {
-			names, err := aula.Request(ctx, state.Kit, aiContract.ModelNames, aiContract.ModelNamesInput{})
-			if errors.Is(err, aula.ErrNoHandler) {
-				return map[string]string{}, nil
-			}
-			return names, err
-		}).
-		Parent("knowledge.content").
-		FrontendPath("/knowledge/bases").
-		Page("pages/bases.json").
-		Search("Name", "Description").
-		Filters(filter.Eq[bool]("enabled")).
-		Store(store).
-		Group(func(group *resource.Resource) {
-			group.Use(func(next route.Handler) route.Handler {
-				return func(ctx *route.Context) error {
-					if ctx.Request().Method == http.MethodPut || ctx.Request().Method == http.MethodDelete {
-						return state.baseLock(ctx, ctx.Param[uint64]("id"), func() error { return next(ctx) })
-					}
-					return next(ctx)
-				}
-			})
-		}).CRUD(func(builder *crud.Builder[model.KnowledgeBase, *oro.ModelQuery[model.KnowledgeBase]]) {
-		builder.Format(func(ctx *crud.Context[model.KnowledgeBase], fields *crud.Formatter[model.KnowledgeBase]) {
-			ctx.Set("base.original", *ctx.Model)
-			if ctx.Action == crud.CreateAction {
-				*ctx.Model = model.KnowledgeBase{ChunkSize: 1200, ChunkOverlap: 150, Enabled: true, Driver: "database"}
-			}
-			fields.Field("name").To(&ctx.Model.Name)
-			fields.Field("description").To(&ctx.Model.Description)
-			fields.Field("embedding_model_id").To(&ctx.Model.EmbeddingModelID)
-			fields.Field("chunk_size").To(&ctx.Model.ChunkSize)
-			fields.Field("chunk_overlap").To(&ctx.Model.ChunkOverlap)
-			fields.Field("enabled").To(&ctx.Model.Enabled)
-			fields.Field("driver").To(&ctx.Model.Driver)
-		}).Before(func(ctx *crud.Context[model.KnowledgeBase]) error {
-			original := ctx.Get[model.KnowledgeBase]("base.original")
-			input, err := ctx.Context.Input[baseInput]()
-			if err != nil {
-				return err
-			}
-			if ctx.Action == crud.EditAction {
-				if original.EmbeddingModelID != ctx.Model.EmbeddingModelID {
-					return ctx.Error(http.StatusConflict, "The embedding model is immutable; create a new knowledge base to change it")
-				}
-				if original.Driver != ctx.Model.Driver || len(input.DriverConfig) > 0 && !sameConfig(original.DriverConfig, input.DriverConfig) {
-					return ctx.Error(http.StatusConflict, "Vector storage is immutable; create a new knowledge base to change it")
-				}
-			}
-			if err := input.apply(ctx.Model); err != nil {
-				return ctx.Error(http.StatusBadRequest, err)
-			}
-			return nil
-		}, crud.CreateAction, crud.EditAction)
-		for _, action := range []crud.Action{crud.CreateAction, crud.EditAction} {
-			builder.Route(action).Envelope(route.EnvelopeFunc(func(ctx *route.Context, data any) (any, error) {
-				if ctx.StatusCode() >= http.StatusBadRequest {
-					return data, nil
-				}
-				return map[string]any{"data": data}, nil
-			}))
-		}
-		builder.Route(crud.CreateAction).Status(http.StatusCreated).Summary("Create a knowledge base and its vector collection")
-		builder.Route(crud.EditAction).Summary("Update a knowledge base")
-		builder.Route(crud.DeleteAction).Summary("Delete a knowledge base and its indexed documents").Envelope(route.EnvelopeFunc(func(ctx *route.Context, data any) (any, error) {
-			if ctx.StatusCode() >= http.StatusBadRequest {
-				return data, nil
-			}
-			return map[string]any{"data": map[string]bool{"ok": true}}, nil
-		}))
-	}).Register()
-}
+	admin.Get("/knowledge-bases", state.listBases).Name("knowledge.base.list").Summary("List knowledge bases")
+	admin.Get("/knowledge-bases/{id}", state.getBase).Name("knowledge.base.show").Summary("Get a knowledge base")
+	admin.Post("/knowledge-bases", state.createBase).Name("knowledge.base.create").Summary("Create a knowledge base")
+	admin.Put("/knowledge-bases/{id}", state.updateBase).Name("knowledge.base.edit").Summary("Update a knowledge base")
+	admin.Delete("/knowledge-bases/{id}", state.deleteBase).Name("knowledge.base.delete").Summary("Delete a knowledge base")
+	admin.Post("/knowledge-bases/{id}/rebuild", state.rebuildBase).Name("knowledge.base.rebuild").Meta("labelKey", "knowledge.action.rebuild").Summary("Rebuild full-text index for a knowledge base")
 
-// baseStore keeps CRUD's endpoint lifecycle while preserving compensation and
-// retryable cleanup across SQL, vector drivers and file storage. A SQL transaction
-// cannot cover an external driver; the database vector driver also uses its own
-// connection. Only edit uses Oro's ordinary transaction. Create compensates a
-// failed collection; delete keeps a disabled record until cleanup succeeds.
-type baseStore struct {
-	*orostore.OroStore[model.KnowledgeBase]
-	service *service.Service
-}
-
-func (store *baseStore) Tx(ctx *crud.Context[model.KnowledgeBase], fn func(*crud.Context[model.KnowledgeBase]) error) error {
-	if ctx.Action == crud.CreateAction || ctx.Action == crud.DeleteAction {
-		return fn(ctx)
+	if err := kit.Permissions().Resource("knowledge.base", "Knowledge bases", "knowledge.bases"); err != nil {
+		return err
 	}
-	return store.OroStore.Tx(ctx, fn)
-}
-func (store *baseStore) Create(ctx *crud.Context[model.KnowledgeBase]) (*model.KnowledgeBase, error) {
-	return store.service.CreateBase(ctx.Context.Context(), ctx.Model)
-}
-func (store *baseStore) Delete(ctx *crud.Context[model.KnowledgeBase], _ *oro.ModelQuery[model.KnowledgeBase]) error {
-	return store.service.DeleteBase(ctx.Context.Context(), ctx.Model)
-}
-
-func sameConfig(first, second []byte) bool {
-	var left, right any
-	if len(first) > 0 && json.Unmarshal(first, &left) != nil {
-		return false
+	if err := kit.Pages().Add(aula.PageRoute{
+		Name:     "knowledge.base.list",
+		Path:     "/knowledge/bases",
+		Module:   "pages/index.js",
+		Title:    "Knowledge bases",
+		TitleKey: "knowledge.bases",
+		Icon:     "book-open-01",
+	}); err != nil {
+		return err
 	}
-	if len(second) > 0 && json.Unmarshal(second, &right) != nil {
-		return false
-	}
-	a, _ := json.Marshal(left)
-	b, _ := json.Marshal(right)
-	return string(a) == string(b)
+	return kit.Menus().Add(menu.Preset("knowledge.base.list").Parent("knowledge.content"))
 }

@@ -78,6 +78,7 @@ export default function (runtime) {
         tools: Array.isArray(record.tools) ? record.tools : [],
         skill_ids: Array.isArray(record.skill_ids) ? record.skill_ids.map(String) : [],
         mcp_tools: Array.isArray(record.mcp_tools) ? record.mcp_tools : [],
+        knowledge_base_ids: Array.isArray(record.knowledge_base_ids) ? record.knowledge_base_ids.map(String) : [],
         approval_mode: record.approval_mode || 'ask',
         max_iterations: record.max_iterations || 20,
         summary_threshold: record.summary_threshold || 80,
@@ -95,6 +96,7 @@ export default function (runtime) {
         tools: [],
         skill_ids: [],
         mcp_tools: [],
+        knowledge_base_ids: [],
         approval_mode: 'ask',
         max_iterations: 20,
         summary_threshold: 80,
@@ -172,6 +174,16 @@ export default function (runtime) {
       [meta.skills, t],
     )
 
+    const kbOptions = useMemo(
+      () => (meta.knowledge_bases || []).map(kb => ({
+        value: String(kb.id),
+        label: kb.name,
+        icon: kb.icon || 'book-open-01',
+        description: [kb.scope && kb.scope !== 'general' ? kb.scope : '', kb.description].filter(Boolean).join(' · '),
+      })),
+      [meta.knowledge_bases],
+    )
+
     const changeType = (nextType) => {
       const nextAllowed = new Set(((nextType === 'user' ? meta.tools?.user : meta.tools?.admin) || []).map(item => item.name))
       setValues(cur => ({
@@ -212,6 +224,7 @@ export default function (runtime) {
           tools: values.tools.filter(v => !String(v).startsWith('group:')),
           skill_ids: values.skill_ids.map(v => Number(v)).filter(Boolean),
           mcp_tools: values.mcp_tools.filter(v => !String(v).startsWith('server:')),
+          knowledge_base_ids: values.knowledge_base_ids.map(v => Number(v)).filter(Boolean),
           approval_mode: values.type === 'admin' ? values.approval_mode : 'auto',
           max_iterations: Number(values.max_iterations) || 20,
           summary_threshold: Number(values.summary_threshold) || 80,
@@ -439,6 +452,20 @@ export default function (runtime) {
           empty: t('ai.assistant.noSkills', 'No enabled skills yet.'),
           ariaLabel: t('ai.skills', 'Skills'),
           onChange: next => set('skill_ids', Array.isArray(next) ? next.map(String) : []),
+        })),
+      h('div', null,
+        h('div', { className: 'flex items-center justify-between gap-2 mb-2' },
+          h('strong', null, t('ai.assistant.knowledgeBases', 'Knowledge bases')),
+          h('span', { className: 'text-muted-foreground text-caption' }, t('ai.assistant.selectedCount', '{count} selected', { count: values.knowledge_base_ids.length }))),
+        h(ui.LumiListbox, {
+          value: values.knowledge_base_ids,
+          options: kbOptions,
+          multiple: true,
+          maxHeight: 220,
+          disabled: !editable,
+          empty: t('ai.assistant.noKnowledgeBases', 'No enabled knowledge bases yet'),
+          ariaLabel: t('ai.assistant.knowledgeBases', 'Knowledge bases'),
+          onChange: next => set('knowledge_base_ids', Array.isArray(next) ? next.map(String) : []),
         })),
       h('div', null,
         h('div', { className: 'flex items-center justify-between gap-2 mb-2' },

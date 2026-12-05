@@ -458,5 +458,7 @@
   "ai.dataset.usage.completionTokens": "输出 Token",
   "ai.dataset.usage.cachedTokens": "缓存 Token",
   "ai.dataset.usage.totalTokens": "总 Token",
-  "ai.dataset.usage.ttftMs": "首字延迟（毫秒）"
+  "ai.dataset.usage.ttftMs": "首字延迟（毫秒）",
+  "ai.assistant.knowledgeBases": "知识库",
+  "ai.assistant.noKnowledgeBases": "暂无可用知识库"
 }

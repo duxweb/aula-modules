@@ -11,6 +11,7 @@ import (
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/ai/internal/model"
 	"github.com/duxweb/aula-modules/ai/internal/service"
+	knowledgeContract "github.com/duxweb/aula-modules/knowledge/contract"
 	"github.com/duxweb/aula/menu"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/route"
@@ -38,6 +39,7 @@ type assistantPayload struct {
 	Tools            *[]string             `json:"tools" desc:"Allowed built-in tool names (empty array on admin assistant follows RBAC permissions)"`
 	SkillIDs         []uint64              `json:"skill_ids" desc:"Attached skill IDs"`
 	MCPTools         []string              `json:"mcp_tools" desc:"Bound MCP tool identifiers (serverID:toolName)"`
+	KnowledgeBaseIDs []uint64              `json:"knowledge_base_ids" desc:"Bound knowledge base IDs"`
 	ApprovalMode     string                `json:"approval_mode" desc:"Approval policy for admin write tools: ask or auto"`
 	MaxIterations    int                   `json:"max_iterations" desc:"Maximum tool-call iterations per turn"`
 	SummaryThreshold int                   `json:"summary_threshold" desc:"Context window percentage threshold to trigger summarization (10-95)"`
@@ -85,8 +87,9 @@ type assistantView struct {
 	ModelCount    int                  `json:"model_count"`
 	Models        []assistantModelView `json:"models"`
 	Tools         []string             `json:"tools"`
-	SkillIDs      []uint64             `json:"skill_ids"`
-	MCPTools      []string             `json:"mcp_tools"`
+	SkillIDs         []uint64             `json:"skill_ids"`
+	MCPTools         []string             `json:"mcp_tools"`
+	KnowledgeBaseIDs []uint64             `json:"knowledge_base_ids"`
 	ApprovalMode     string               `json:"approval_mode"`
 	MaxIterations    int                  `json:"max_iterations"`
 	SummaryThreshold int                  `json:"summary_threshold"`
@@ -281,10 +284,15 @@ func (state *controller) assistantEditorMeta(ctx context.Context) map[string]any
 			"tools": toolsByServer[s.ID],
 		})
 	}
+	kbItems, err := aula.Request(ctx, state.Kit, knowledgeContract.BasesList, knowledgeContract.BasesListInput{EnabledOnly: true})
+	if err != nil {
+		kbItems = []knowledgeContract.BaseSummary{}
+	}
 	return map[string]any{
-		"models":      modelItems,
-		"skills":      skillItems,
-		"mcp_servers": mcpItems,
+		"models":          modelItems,
+		"skills":          skillItems,
+		"mcp_servers":     mcpItems,
+		"knowledge_bases": kbItems,
 		"tools": map[string]any{
 			"admin": state.ListTools("admin"),
 			"user":  state.ListTools("user"),
@@ -369,6 +377,13 @@ func (state *controller) buildAssistantViews(ctx context.Context, rows []*model.
 		if mcpTools == nil {
 			mcpTools = []string{}
 		}
+		var kbIDs []uint64
+		if row.KnowledgeBaseIDs != "" {
+			_ = json.Unmarshal([]byte(row.KnowledgeBaseIDs), &kbIDs)
+		}
+		if kbIDs == nil {
+			kbIDs = []uint64{}
+		}
 		icon := row.Icon
 		if icon == "" {
 			icon = "robotic"
@@ -393,6 +408,7 @@ func (state *controller) buildAssistantViews(ctx context.Context, rows []*model.
 			Tools:            tools,
 			SkillIDs:         skillIDs,
 			MCPTools:         mcpTools,
+			KnowledgeBaseIDs: kbIDs,
 			ApprovalMode:     row.ApprovalMode,
 			MaxIterations:    row.MaxIterations,
 			SummaryThreshold: summaryThreshold,
@@ -573,6 +589,7 @@ func (state *controller) saveAssistant(ctx *route.Context, id uint64, input assi
 	}
 	skillsJSON, _ := json.Marshal(input.SkillIDs)
 	mcpJSON, _ := json.Marshal(input.MCPTools)
+	kbJSON, _ := json.Marshal(input.KnowledgeBaseIDs)
 	primaryModelID := validRoutes[0].ModelID
 
 	var saved *model.Assistant
@@ -587,9 +604,10 @@ func (state *controller) saveAssistant(ctx *route.Context, id uint64, input assi
 				Instruction:   instruction,
 				ModelStrategy: strategy,
 				ModelID:       primaryModelID,
-				Tools:         toolsJSON,
-				SkillIDs:      string(skillsJSON),
-				MCPTools:      string(mcpJSON),
+				Tools:            toolsJSON,
+				SkillIDs:         string(skillsJSON),
+				MCPTools:         string(mcpJSON),
+				KnowledgeBaseIDs: string(kbJSON),
 				ApprovalMode:     approvalMode,
 				MaxIterations:    maxIter,
 				SummaryThreshold: summaryThreshold,
@@ -610,9 +628,10 @@ func (state *controller) saveAssistant(ctx *route.Context, id uint64, input assi
 				"Instruction":   instruction,
 				"ModelStrategy": strategy,
 				"ModelID":       primaryModelID,
-				"Tools":         toolsJSON,
-				"SkillIDs":      string(skillsJSON),
-				"MCPTools":      string(mcpJSON),
+				"Tools":            toolsJSON,
+				"SkillIDs":         string(skillsJSON),
+				"MCPTools":         string(mcpJSON),
+				"KnowledgeBaseIDs": string(kbJSON),
 				"ApprovalMode":     approvalMode,
 				"MaxIterations":    maxIter,
 				"SummaryThreshold": summaryThreshold,

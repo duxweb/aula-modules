@@ -458,5 +458,7 @@
   "ai.dataset.usage.completionTokens": "Output tokens",
   "ai.dataset.usage.cachedTokens": "Cached tokens",
   "ai.dataset.usage.totalTokens": "Total tokens",
-  "ai.dataset.usage.ttftMs": "TTFT (ms)"
+  "ai.dataset.usage.ttftMs": "TTFT (ms)",
+  "ai.assistant.knowledgeBases": "Knowledge bases",
+  "ai.assistant.noKnowledgeBases": "No enabled knowledge bases yet"
 }

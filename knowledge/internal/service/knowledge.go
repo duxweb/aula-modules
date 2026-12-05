@@ -4,55 +4,70 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strconv"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/duxweb/aula"
+	"github.com/duxweb/aula-modules/knowledge/contract"
 	"github.com/duxweb/aula-modules/knowledge/internal/model"
+	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/ai/rag"
-	"github.com/duxweb/runa/ai/vector"
-	"github.com/duxweb/runa/ai/vector/database"
 )
 
 type Service struct {
-	Kit           *aula.Kit
-	Vectors       *database.Store
-	Parsers       *rag.ParserRegistry
-	VectorDrivers *vector.Registry
+	Kit       *aula.Kit
+	Parsers   *rag.ParserRegistry
+	Index     *BleveEngine
+	IndexPath string
 }
 
-func New(kit *aula.Kit, extra map[string]rag.Parser) (*Service, error) {
-	sqlDB, err := kit.DB().SQLDB()
-	if err != nil {
-		return nil, err
+func resolveIndexPath(explicit string) string {
+	if explicit != "" {
+		return explicit
 	}
-	dialect, err := kit.DB().Dialect()
-	if err != nil {
-		return nil, err
+	if env := strings.TrimSpace(os.Getenv("AULA_KNOWLEDGE_INDEX")); env != "" {
+		return env
 	}
-	tablePrefix := strings.TrimSuffix(kit.DB().TableName("x"), "x")
-	store := &database.Store{DB: sqlDB, Dialect: database.Dialect(dialect.Name()), HNSW: dialect.Name() == "postgres", TablePrefix: tablePrefix}
+	if info, err := os.Stat("storage"); err == nil && info.IsDir() {
+		return filepath.Join("storage", "knowledge.bleve")
+	}
+	return ":memory:"
+}
+
+func New(kit *aula.Kit, extra map[string]rag.Parser, indexPath string) (*Service, error) {
 	parsers := rag.NewDefaultParserRegistry()
 	for extension, parser := range extra {
 		if err := parsers.Replace(extension, parser); err != nil {
 			return nil, err
 		}
 	}
-	return &Service{Kit: kit, Vectors: store, Parsers: parsers, VectorDrivers: vector.NewRegistry()}, nil
+	resolved := resolveIndexPath(indexPath)
+	engine, err := OpenBleveEngine(resolved)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{
+		Kit:       kit,
+		Parsers:   parsers,
+		Index:     engine,
+		IndexPath: resolved,
+	}, nil
 }
+
+func (state *Service) Close() error {
+	if state.Index == nil {
+		return nil
+	}
+	return state.Index.Close()
+}
+
 func FromKit(kit *aula.Kit) (*Service, error) {
 	state, ok := kit.RouteRegistry().Services()["aula.knowledge"].(*Service)
 	if !ok {
 		return nil, errors.New("knowledge: module state is unavailable")
 	}
 	return state, nil
-}
-func (state *Service) VectorStore(ctx context.Context, base *model.KnowledgeBase) (vector.Store, error) {
-	name := base.Driver
-	if name == "" {
-		name = "database"
-	}
-	return state.VectorDrivers.New(ctx, name, json.RawMessage(base.DriverConfig))
 }
 
 func (state *Service) KnowledgeBase(ctx context.Context, id uint64) (*model.KnowledgeBase, error) {
@@ -66,29 +81,162 @@ func (state *Service) KnowledgeBase(ctx context.Context, id uint64) (*model.Know
 	return value, nil
 }
 
-func (state *Service) Collection(id uint64) string {
-	return state.Kit.DB().TableName("knowledge_bases") + "/" + strconv.FormatUint(id, 10)
-}
-
-func (state *Service) SearchResults(ctx context.Context, input SearchInput) ([]vector.Result, error) {
-	if input.Limit < 0 || input.Limit > 100 {
-		return nil, errors.New("search limit must be between 1 and 100")
-	}
-	base, err := state.KnowledgeBase(ctx, input.KnowledgeBaseID)
+func (state *Service) KnowledgeBaseAny(ctx context.Context, id uint64) (*model.KnowledgeBase, error) {
+	value, err := state.Kit.DB().Use[model.KnowledgeBase]().Where("ID", id).First(ctx)
 	if err != nil {
 		return nil, err
 	}
-	embedder := Embedder{Kit: state.Kit, ModelID: base.EmbeddingModelID}
-	vectors, err := state.VectorStore(ctx, base)
+	if value == nil {
+		return nil, ErrBaseNotFound
+	}
+	return value, nil
+}
+
+// ListBasesToolInput is the input for the knowledge.list AI tool.
+type ListBasesToolInput struct {
+	Scope   string `json:"scope,omitempty"`
+	ScopeID string `json:"scope_id,omitempty"`
+}
+
+func (state *Service) ListBasesTool(ctx context.Context, input ListBasesToolInput) ([]contract.BaseSummary, error) {
+	return state.ListBaseSummaries(ctx, contract.BasesListInput{
+		Scope:       input.Scope,
+		ScopeID:     input.ScopeID,
+		EnabledOnly: true,
+	})
+}
+
+// TOCInput queries PageIndex hierarchical outlines for a base or a specific document.
+type TOCInput struct {
+	KnowledgeBaseID uint64 `json:"knowledge_base_id,omitempty"`
+	DocumentID      uint64 `json:"document_id,omitempty"`
+}
+
+type DocumentTOC struct {
+	DocumentID      uint64    `json:"document_id"`
+	KnowledgeBaseID uint64    `json:"knowledge_base_id"`
+	Title           string    `json:"title"`
+	SourceType      string    `json:"source_type"`
+	ChunkCount      int       `json:"chunk_count"`
+	CharCount       int       `json:"char_count"`
+	TOC             []TOCNode `json:"toc"`
+}
+
+func (state *Service) GetTOC(ctx context.Context, input TOCInput) ([]DocumentTOC, error) {
+	q := state.Kit.DB().Use[model.Document]().Where("Enabled", true).Where("Status", "ready")
+	if input.DocumentID > 0 {
+		q = q.Where("ID", input.DocumentID)
+	} else if input.KnowledgeBaseID > 0 {
+		if _, err := state.KnowledgeBase(ctx, input.KnowledgeBaseID); err != nil {
+			return nil, err
+		}
+		q = q.Where("KnowledgeBaseID", input.KnowledgeBaseID)
+	} else {
+		bases, err := state.Kit.DB().Use[model.KnowledgeBase]().Where("Enabled", true).Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(bases) == 0 {
+			return []DocumentTOC{}, nil
+		}
+		ids := make([]any, 0, len(bases))
+		for _, b := range bases {
+			ids = append(ids, b.ID)
+		}
+		q = q.Where(oro.Field("KnowledgeBaseID").In(ids...))
+	}
+	docs, err := q.OrderByDesc("ID").Limit(50).Get(ctx)
 	if err != nil {
 		return nil, err
 	}
-	service := &rag.Service{Embedder: embedder, Vectors: vectors}
-	return service.Search(ctx, state.Collection(base.ID), input.Query, input.Limit)
+	out := make([]DocumentTOC, 0, len(docs))
+	for _, d := range docs {
+		var nodes []TOCNode
+		if len(d.TOC) > 0 {
+			_ = json.Unmarshal(d.TOC, &nodes)
+		}
+		title := d.Title
+		if title == "" {
+			title = d.Filename
+		}
+		out = append(out, DocumentTOC{
+			DocumentID:      d.ID,
+			KnowledgeBaseID: d.KnowledgeBaseID,
+			Title:           title,
+			SourceType:      d.SourceType,
+			ChunkCount:      d.ChunkCount,
+			CharCount:       d.CharCount,
+			TOC:             nodes,
+		})
+	}
+	return out, nil
 }
 
-type SearchInput struct {
-	KnowledgeBaseID uint64 `json:"knowledge_base_id"`
-	Query           string `json:"query"`
-	Limit           int    `json:"limit"`
+// ReadInput reads a contiguous range of chunks from a document for full context.
+type ReadInput struct {
+	DocumentID uint64 `json:"document_id"`
+	ChunkStart int    `json:"chunk_start,omitempty"`
+	ChunkEnd   int    `json:"chunk_end,omitempty"`
+	AroundSeq  int    `json:"around_seq,omitempty"`
+}
+
+type ReadOutput struct {
+	DocumentID      uint64        `json:"document_id"`
+	KnowledgeBaseID uint64        `json:"knowledge_base_id"`
+	Title           string        `json:"title"`
+	SourceType      string        `json:"source_type"`
+	TotalChunks     int           `json:"total_chunks"`
+	Chunks          []model.Chunk `json:"chunks"`
+}
+
+func (state *Service) ReadDocument(ctx context.Context, input ReadInput) (*ReadOutput, error) {
+	if input.DocumentID == 0 {
+		return nil, errors.New("document_id is required")
+	}
+	doc, err := state.Kit.DB().Use[model.Document]().Where("ID", input.DocumentID).First(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if doc == nil {
+		return nil, errors.New("document not found")
+	}
+	start, end := input.ChunkStart, input.ChunkEnd
+	if input.AroundSeq > 0 {
+		start = max(1, input.AroundSeq-2)
+		end = input.AroundSeq + 2
+	}
+	if start <= 0 {
+		start = 1
+	}
+	if end < start {
+		end = start + 4
+	}
+	if end-start > 30 {
+		end = start + 30
+	}
+	rows, err := state.Kit.DB().Use[model.Chunk]().
+		Where("DocumentID", doc.ID).
+		Where("Seq", ">=", start).
+		Where("Seq", "<=", end).
+		OrderBy("Seq").
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	chunks := make([]model.Chunk, 0, len(rows))
+	for _, r := range rows {
+		chunks = append(chunks, *r)
+	}
+	title := doc.Title
+	if title == "" {
+		title = doc.Filename
+	}
+	return &ReadOutput{
+		DocumentID:      doc.ID,
+		KnowledgeBaseID: doc.KnowledgeBaseID,
+		Title:           title,
+		SourceType:      doc.SourceType,
+		TotalChunks:     doc.ChunkCount,
+		Chunks:          chunks,
+	}, nil
 }

@@ -83,6 +83,7 @@ type Assistant struct {
 	Tools            string `json:"-"`
 	SkillIDs         string `json:"-"`
 	MCPTools         string `json:"-"`
+	KnowledgeBaseIDs string `json:"-"`
 	ApprovalMode     string `json:"approval_mode"`
 	MaxIterations    int    `json:"max_iterations"`
 	SummaryThreshold int    `json:"summary_threshold"`
@@ -102,6 +103,7 @@ func (Assistant) Define(schema *oro.SchemaBuilder) {
 	schema.Field("Tools").Text()
 	schema.Field("SkillIDs").Text()
 	schema.Field("MCPTools").Text()
+	schema.Field("KnowledgeBaseIDs").Text()
 	schema.Field("ApprovalMode").String().Size(16).Default("ask")
 	schema.Field("MaxIterations").Int().Default(20)
 	schema.Field("SummaryThreshold").Int().Default(80)

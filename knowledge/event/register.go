@@ -2,20 +2,66 @@ package event
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/knowledge/contract"
 	"github.com/duxweb/aula-modules/knowledge/internal/service"
-	"github.com/duxweb/runa/ai/vector"
 	"github.com/duxweb/runa/event"
 )
 
 func Register(kit *aula.Kit, state *service.Service) {
-	kit.Events().On(contract.VectorDrivers, func(_ context.Context, item *event.EventOf[*contract.Vectors]) error {
-		return item.Payload.Registry.RegisterDriver(vector.Driver{Name: "database", Label: "Database", New: func(context.Context, json.RawMessage) (vector.Store, error) { return state.Vectors, nil }})
-	}, event.ListenerName("knowledge.database.driver"), event.Priority(100), event.Isolate(false), event.Meta("aula.source_only", true))
 	kit.Events().On(contract.ParserDrivers, func(context.Context, *event.EventOf[*contract.Parsers]) error { return nil }, event.ListenerName("knowledge.parser.defaults"), event.Meta("aula.source_only", true))
+
+	_ = aula.Handle(kit, contract.BasesList, func(ctx context.Context, input contract.BasesListInput) ([]contract.BaseSummary, error) {
+		return state.ListBaseSummaries(ctx, input)
+	})
+	_ = aula.Handle(kit, contract.EnsureBase, func(ctx context.Context, input contract.EnsureBaseInput) (contract.BaseSummary, error) {
+		return state.EnsureBase(ctx, input)
+	})
+	_ = aula.Handle(kit, contract.UpsertText, func(ctx context.Context, input contract.UpsertTextInput) (contract.DocumentSummary, error) {
+		return state.UpsertExternalText(ctx, input)
+	})
+	_ = aula.Handle(kit, contract.DeleteExternal, func(ctx context.Context, input contract.DeleteExternalInput) (bool, error) {
+		return state.DeleteByExternalID(ctx, input)
+	})
+	_ = aula.Handle(kit, contract.Search, func(ctx context.Context, input contract.SearchInput) (contract.SearchResult, error) {
+		res, err := state.Search(ctx, service.SearchInput{
+			KnowledgeBaseID:  input.KnowledgeBaseID,
+			KnowledgeBaseIDs: input.KnowledgeBaseIDs,
+			Scope:            input.Scope,
+			ScopeID:          input.ScopeID,
+			DocumentID:       input.DocumentID,
+			Query:            input.Query,
+			Limit:            input.Limit,
+			MinScore:         input.MinScore,
+			TitleBoost:       input.TitleBoost,
+		})
+		if err != nil {
+			return contract.SearchResult{}, err
+		}
+		items := make([]contract.SearchHit, 0, len(res.Items))
+		for _, it := range res.Items {
+			items = append(items, contract.SearchHit{
+				ChunkID:         it.ChunkID,
+				DocumentID:      it.DocumentID,
+				KnowledgeBaseID: it.KnowledgeBaseID,
+				DocumentTitle:   it.DocumentTitle,
+				SourceType:      it.SourceType,
+				Seq:             it.Seq,
+				HeadingPath:     it.HeadingPath,
+				Content:         it.Content,
+				Answer:          it.Answer,
+				Highlight:       it.Highlight,
+				Score:           it.Score,
+			})
+		}
+		return contract.SearchResult{
+			Items:      items,
+			Total:      res.Total,
+			DurationMS: res.DurationMS,
+			Engine:     res.Engine,
+		}, nil
+	})
 }
 
 func Boot(ctx context.Context, kit *aula.Kit) error {
@@ -23,8 +69,8 @@ func Boot(ctx context.Context, kit *aula.Kit) error {
 	if err != nil {
 		return err
 	}
-	if err := kit.Events().Emit(ctx, contract.VectorDrivers, &contract.Vectors{Registry: state.VectorDrivers}); err != nil {
+	if err := kit.Events().Emit(ctx, contract.ParserDrivers, &contract.Parsers{Registry: state.Parsers}); err != nil {
 		return err
 	}
-	return kit.Events().Emit(ctx, contract.ParserDrivers, &contract.Parsers{Registry: state.Parsers})
+	return state.SyncFromDB(ctx)
 }
