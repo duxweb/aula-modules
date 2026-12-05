@@ -4,8 +4,19 @@
 import { DEFAULT_SCOPES, renderHighlight, resolveScope } from './shared.js'
 
 const SEARCH_STYLE = `
+.lumi-list-page:has(.kb-search__list) > .lumi-list-page__surface{border:0;border-radius:0;background:transparent;overflow:visible}
+.lumi-list-page:has(.kb-search__list) .lumi-list-page__results{padding:0}
 .kb-search__filters [data-slot="filters-field"][data-widget="search"]{width:22rem}
+.kb-search__list{display:flex;flex-direction:column;gap:var(--lumi-space-3)}
+.kb-search__meta{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap;padding:0 2px}
+.kb-search__card{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card);overflow:hidden;transition:border-color 150ms}
+.kb-search__card:hover{border-color:color-mix(in oklab,var(--foreground) 20%,var(--border))}
+.kb-search__card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--border);background:color-mix(in oklab,var(--muted) 32%,var(--card))}
+.kb-search__card-title{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 auto}
+.kb-search__card-body{display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+.kb-search__snippet{margin:0;font-size:var(--lumi-fs-body);line-height:1.65;color:var(--foreground);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .kb-search__clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.kb-search__answer{padding:10px 12px;border-radius:var(--lumi-radius-control);background:var(--lumi-surface-subtle);font-size:var(--lumi-fs-body);line-height:1.6;color:var(--foreground);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .kb-expand-btn{display:inline-flex;align-items:center;align-self:flex-start;padding:0;border:0;background:transparent;font-size:var(--lumi-fs-caption);font-weight:var(--lumi-font-weight-medium);color:var(--muted-foreground);cursor:pointer;transition:color 150ms}
 .kb-expand-btn:hover{color:var(--foreground)}
 .kb-search__hit-active{background:color-mix(in oklab,var(--brand) 10%,var(--lumi-surface-subtle));box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--brand) 38%,transparent)}
@@ -297,61 +308,60 @@ export default function (runtime) {
               surface: 'plain',
               title: t('knowledge.hitEmpty', 'No matching chunks'),
             })
-          : h('div', { className: 'flex flex-col' },
-              h('div', { className: 'flex items-center justify-between gap-3 flex-wrap pb-3 border-b border-border/60' },
+          : h('div', { className: 'kb-search__list' },
+              h('div', { className: 'kb-search__meta' },
                 h('div', { className: 'flex items-center gap-3 flex-wrap text-caption text-muted-foreground tabular-nums' },
                   h('span', null, t('knowledge.hitCount', '{count} hits', { count: result.total })),
                   h('span', null, `${result.duration_ms ?? 0} ms`),
                   h('span', null, 'Bleve BM25')),
-                collapsibleIds.length > 0
+                collapsibleIds.length > 1
                   ? h('button', {
                       type: 'button',
                       className: 'kb-expand-btn',
                       onClick: toggleExpandAll,
                     }, allExpanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'))
                   : null),
-              h('div', { className: 'divide-y divide-border/60' },
-                result.items.map(hit => {
-                  const kb = baseMap[hit.knowledge_base_id]
-                  const rawText = hit.highlight || hit.content || ''
-                  const collapsible = isCollapsible(rawText)
-                  const expanded = Boolean(expandedHits[hit.chunk_id])
-                  return h('article', { key: hit.chunk_id, className: 'py-4 first:pt-3 last:pb-1 flex flex-col gap-2' },
-                    h('div', { className: 'flex items-start justify-between gap-3 flex-wrap' },
-                      h('div', { className: 'flex flex-col gap-1 min-w-0 flex-1' },
-                        h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
-                          kb ? h(ui.LumiBadge, { label: kb.name, tone: 'brand', appearance: 'soft' }) : null,
-                          h(ui.LumiBadge, { label: `#${hit.seq}`, tone: 'neutral', appearance: 'soft' }),
-                          h('span', { className: 'text-sm font-medium text-foreground truncate' }, hit.document_title),
-                          Array.isArray(hit.tags) && hit.tags.length > 0
-                            ? hit.tags.map(tag => h(ui.LumiBadge, { key: tag, label: tag, tone: 'neutral', appearance: 'outline' }))
-                            : null),
-                        hit.heading_path
-                          ? h('span', { className: 'text-caption text-muted-foreground truncate' }, hit.heading_path)
+              result.items.map(hit => {
+                const kb = baseMap[hit.knowledge_base_id]
+                const rawText = hit.highlight || hit.content || ''
+                const collapsible = isCollapsible(rawText)
+                const expanded = Boolean(expandedHits[hit.chunk_id])
+                return h('article', { key: hit.chunk_id, className: 'kb-search__card' },
+                  h('div', { className: 'kb-search__card-head' },
+                    h('div', { className: 'kb-search__card-title' },
+                      h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
+                        kb ? h(ui.LumiBadge, { label: kb.name, tone: 'brand', appearance: 'soft' }) : null,
+                        h(ui.LumiBadge, { label: `#${hit.seq}`, tone: 'neutral', appearance: 'soft' }),
+                        h('span', { className: 'text-sm font-medium text-foreground truncate' }, hit.document_title),
+                        Array.isArray(hit.tags) && hit.tags.length > 0
+                          ? hit.tags.map(tag => h(ui.LumiBadge, { key: tag, label: tag, tone: 'neutral', appearance: 'outline' }))
                           : null),
-                      h('div', { className: 'flex items-center gap-2 shrink-0' },
-                        h(ui.LumiBadge, { label: `${Number(hit.score || 0).toFixed(2)}`, tone: 'info', appearance: 'soft' }),
-                        h(ui.LumiButton, {
-                          label: t('knowledge.viewContext', 'View context'),
-                          appearance: 'ghost',
-                          size: 'sm',
-                          onClick: () => void openContext(hit),
-                        }))),
-                    h('div', { className: 'rounded-control bg-subtle px-3.5 py-2.5 flex flex-col gap-1.5' },
-                      h('p', {
-                        className: 'm-0 text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text' + (collapsible && !expanded ? ' kb-search__clamp' : ''),
-                      }, hit.highlight ? renderHighlight(h, hit.highlight) : hit.content),
-                      collapsible
-                        ? h('button', {
-                            type: 'button',
-                            className: 'kb-expand-btn',
-                            onClick: () => setExpandedHits(cur => ({ ...cur, [hit.chunk_id]: !cur[hit.chunk_id] })),
-                          }, expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'))
+                      hit.heading_path
+                        ? h('span', { className: 'text-caption text-muted-foreground truncate' }, hit.heading_path)
                         : null),
+                    h('div', { className: 'flex items-center gap-2 shrink-0' },
+                      h(ui.LumiBadge, { label: `${Number(hit.score || 0).toFixed(2)}`, tone: 'info', appearance: 'soft' }),
+                      h(ui.LumiButton, {
+                        label: t('knowledge.viewContext', 'View context'),
+                        appearance: 'ghost',
+                        size: 'sm',
+                        onClick: () => void openContext(hit),
+                      }))),
+                  h('div', { className: 'kb-search__card-body' },
+                    h('p', {
+                      className: 'kb-search__snippet' + (collapsible && !expanded ? ' kb-search__clamp' : ''),
+                    }, hit.highlight ? renderHighlight(h, hit.highlight) : hit.content),
+                    collapsible
+                      ? h('button', {
+                          type: 'button',
+                          className: 'kb-expand-btn',
+                          onClick: () => setExpandedHits(cur => ({ ...cur, [hit.chunk_id]: !cur[hit.chunk_id] })),
+                        }, expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'))
+                      : null,
                     hit.answer
-                      ? h('div', { className: 'rounded-control bg-subtle px-3.5 py-2.5 whitespace-pre-wrap break-words text-sm text-foreground select-text' }, hit.answer)
-                      : null)
-                })))
+                      ? h('div', { className: 'kb-search__answer' }, hit.answer)
+                      : null))
+              }))
 
     return h(Fragment, null,
       h('style', { href: 'knowledge-search', precedence: 'default' }, SEARCH_STYLE),
@@ -391,18 +401,18 @@ export default function (runtime) {
         onOpenChange: next => { if (!next) setContextModal(null) },
       },
       contextModal?.data?.chunks
-        ? h('div', { className: 'flex flex-col gap-3 max-h-[60vh] overflow-y-auto' },
+        ? h('div', { className: 'flex flex-col gap-3', style: { maxHeight: '60vh', overflowY: 'auto' } },
             contextModal.data.chunks.map(ch => h('div', {
               key: ch.id,
               className: ch.seq === contextModal.hit.seq
-                ? 'rounded-panel kb-search__hit-active px-4 py-3 flex flex-col gap-1.5'
-                : 'rounded-panel bg-subtle px-4 py-3 flex flex-col gap-1.5',
+                ? 'rounded-panel kb-search__hit-active px-4 py-3 flex flex-col gap-2'
+                : 'rounded-panel bg-subtle px-4 py-3 flex flex-col gap-2',
             },
             h('div', { className: 'flex items-center gap-2 text-caption text-muted-foreground' },
               h(ui.LumiBadge, { label: `#${ch.seq}`, tone: ch.seq === contextModal.hit.seq ? 'brand' : 'neutral', appearance: 'soft' }),
               ch.heading_path ? h('span', { className: 'truncate' }, ch.heading_path) : null),
-            h('p', { className: 'm-0 text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text' }, ch.content),
-            ch.answer ? h('div', { className: 'rounded-control bg-card px-3 py-2 whitespace-pre-wrap break-words text-sm text-foreground select-text' }, ch.answer) : null)))
+            h('p', { className: 'kb-search__snippet' }, ch.content),
+            ch.answer ? h('div', { className: 'rounded-control bg-card px-3 py-2 whitespace-pre-wrap break-words text-sm text-foreground' }, ch.answer) : null)))
         : null),
       h(ui.LumiDrawer, {
         id: 'knowledge-search-logs-drawer',
@@ -426,10 +436,10 @@ export default function (runtime) {
           ? h(ui.LumiSkeleton, { variant: 'list-row', lines: 5 })
           : logs.length === 0
             ? h(ui.LumiEmpty, { size: 'sm', surface: 'plain', title: t('knowledge.searchLogsEmpty', 'No search logs yet') })
-            : h('div', { className: 'flex flex-col gap-2.5' },
-                logs.map(item => h('div', { key: item.id, className: 'rounded-panel bg-subtle px-4 py-3 flex flex-col gap-1.5' },
+            : h('div', { className: 'flex flex-col gap-3' },
+                logs.map(item => h('div', { key: item.id, className: 'rounded-panel bg-subtle px-4 py-3 flex flex-col gap-2' },
                   h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
-                    h('span', { className: 'text-sm font-medium text-foreground break-words select-text' }, item.query),
+                    h('span', { className: 'text-sm font-medium text-foreground break-words' }, item.query),
                     h('div', { className: 'flex items-center gap-2 shrink-0' },
                       h(ui.LumiBadge, {
                         label: t('knowledge.hitCount', '{count} hits', { count: item.hit_count ?? 0 }),

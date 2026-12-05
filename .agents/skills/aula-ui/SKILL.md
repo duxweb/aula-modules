@@ -21,7 +21,7 @@ Every list, log, or search/retrieval page MUST use `LumiListPage` (`admin.LumiLi
   - Tabular records → `grid` (`LumiDataGrid`).
   - Independent cards / search hits → `results` slot inside `LumiListPage`'s surface card:
     - **Card list:** responsive grid (`minmax(240px, 1fr)`).
-    - **Search / retrieval list:** hairline-divided rows (`divide-y divide-border/60`) with soft tinted (`bg-subtle rounded-control`) snippet blocks clamped to **4 lines** by default with a flush-left expand/collapse toggle (`padding: 0`) and selectable text (`select-text`).
+    - **Search / retrieval list:** standalone card list (strip outer `.lumi-list-page__surface` border/bg so there are no nested double boxes): each hit is a two-band card (tinted header band with source badges + score + context action, and spacious body band with 4-line clamped selectable text + flush-left expand/collapse toggle).
 
 ### Mode B: Left Sidebar Filter + Right List
 - Use ONLY when filtering requires a persistent category tree (`TreeFilter`) or a persistent multi-parameter workbench form viewed alongside live results.
@@ -51,6 +51,7 @@ Every list, log, or search/retrieval page MUST use `LumiListPage` (`admin.LumiLi
 - **Never put counts in tabs:** Keep `LumiTabs`, `LumiPresetTabs`, `LumiListPage.views`, and `LumiSegmented` labels plain text only.
 - **Valid `LumiButton` sizes only:** `'sm' | 'md' | 'lg'` (never `'xs'`).
 - **Empty states:** Always use `admin.LumiEmptyState` (standalone page/surface) or `ui.LumiEmpty` (inside cards/drawers/popovers) — never bare `<p>`/`<div>` text.
+- **Public Tailwind safelist only:** In JS/JSON pages, only integer utilities compiled in `public-utilities.css` exist (`{0,1,2,3,4,5,6,8,10,12}` spacing, `border`, `border-{t,b,l,r}`, `rounded-*`, `bg-subtle`, `bg-card`, `gap-*`). Never use fractional utilities (`px-3.5`, `py-2.5`, `gap-1.5`), `divide-*`, opacity modifiers like `border-border/60`, or arbitrary brackets (`max-h-[60vh]`) — use scoped CSS with `--lumi-*` variables instead.
 - **i18n parity:** Every user-facing string must use `t('key', 'fallback')` or `{ "$t": "key" }`, keeping `zh-CN.json` and `en-US.json` in 100% key parity.
 
 ## 4. Verification Gate
