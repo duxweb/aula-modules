@@ -1,20 +1,9 @@
 // Assistants management: list with tinted icon tiles, type filter views,
 // and an xl tabbed drawer for identity, draggable multi-model routing, and capabilities.
 const STYLE = `
-.ai-asst__bar{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap}
 .ai-asst__search{width:min(17.5rem,100%)}
 .ai-asst__preview{display:flex;align-items:center;gap:var(--lumi-space-3);padding:var(--lumi-space-3) var(--lumi-space-4);border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:color-mix(in oklab,var(--muted) 45%,var(--popover))}
 .ai-asst__tile{display:inline-flex;align-items:center;justify-content:center;width:2.5rem;height:2.5rem;flex:none;border-radius:var(--lumi-radius-control)}
-.ai-asst__preview-copy{min-width:0;flex:1}
-.ai-asst__preview-head{display:flex;align-items:center;gap:var(--lumi-space-2)}
-.ai-asst__preview-name{font-size:var(--lumi-fs-body);font-weight:var(--lumi-font-weight-semibold);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ai-asst__preview-desc{margin:2px 0 0;color:var(--muted-foreground);font-size:var(--lumi-fs-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ai-asst__tab-body{display:flex;flex-direction:column;gap:var(--lumi-space-4);padding-top:var(--lumi-space-4)}
-.ai-asst__pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:var(--lumi-space-4)}
-.ai-asst__hint{margin:0;color:var(--muted-foreground);font-size:var(--lumi-fs-body)}
-.ai-asst__tree-box{border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:var(--popover);padding:var(--lumi-space-3);max-height:17.5rem;overflow-y:auto}
-.ai-asst__cap-head{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);margin-bottom:var(--lumi-space-2)}
-.ai-asst__cap-head span{color:var(--muted-foreground);font-size:var(--lumi-fs-caption)}
 `
 
 const SWATCHES = ['#3b82f6', '#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#10b981', '#14b8a6', '#06b6d4']
@@ -259,20 +248,20 @@ export default function (runtime) {
       { key: 'enabled', label: t('ai.provider.enabled', 'Enabled'), width: '72px', align: 'center' },
     ]
 
-    const basicTab = h('div', { className: 'ai-asst__tab-body' },
+    const basicTab = h('div', { className: 'flex flex-col gap-4 pt-4' },
       h('div', { className: 'ai-asst__preview' },
         h('span', { className: 'ai-asst__tile', style: tileStyle(values.color) },
           h(ui.LumiIcon, { name: values.icon || 'robotic', size: 20 })),
-        h('div', { className: 'ai-asst__preview-copy' },
-          h('div', { className: 'ai-asst__preview-head' },
-            h('span', { className: 'ai-asst__preview-name' }, values.name || t('ai.assistant.unnamed', 'Unnamed agent')),
+        h('div', { className: 'min-w-0 flex-1' },
+          h('div', { className: 'flex items-center gap-2' },
+            h('span', { className: 'text-body font-semibold truncate' }, values.name || t('ai.assistant.unnamed', 'Unnamed agent')),
             h(ui.LumiBadge, {
               label: values.type === 'user' ? t('ai.assistant.typeUser', 'User') : t('ai.assistant.typeAdmin', 'Admin'),
               tone: values.type === 'user' ? 'info' : 'brand',
               appearance: 'soft',
             })),
-          h('p', { className: 'ai-asst__preview-desc' }, values.description || t('ai.assistant.previewHint', 'Configure icon, color, routing strategy and tools')))),
-      h('div', { className: 'ai-asst__pair' },
+          h('p', { className: 'mt-1 mb-0 text-muted-foreground text-body truncate' }, values.description || t('ai.assistant.previewHint', 'Configure icon, color, routing strategy and tools')))),
+      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, {
           label: t('ai.provider.name', 'Name'), required: true, error: errors.name, disabled: !editable,
           value: values.name, onChange: value => set('name', value),
@@ -291,7 +280,7 @@ export default function (runtime) {
           ],
           onChange: next => { if (editable && next) changeType(next) },
         }))),
-      h('div', { className: 'ai-asst__pair' },
+      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, { label: t('ai.assistant.icon', 'Icon'), error: errors.icon },
           h(ui.LumiIconPicker, {
             value: values.icon, color: values.color, clearable: true, disabled: !editable,
@@ -319,7 +308,7 @@ export default function (runtime) {
         onChange: value => set('enabled', Boolean(value)),
       }))
 
-    const modelsTab = h('div', { className: 'ai-asst__tab-body' },
+    const modelsTab = h('div', { className: 'flex flex-col gap-4 pt-4' },
       h(ui.LumiFormField, { label: t('ai.assistant.modelStrategy', 'Model routing strategy'), help: strategyHelp, error: errors.model_strategy },
         h(admin.LumiSegmented, {
           value: values.model_strategy,
@@ -389,7 +378,7 @@ export default function (runtime) {
             onChange: val => patchRow('enabled', Boolean(val)),
           }))
       }))),
-      h('div', { className: 'ai-asst__pair' },
+      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, {
           label: t('ai.label.maximumIterations', 'Maximum iterations'), widget: 'NumberInput', fieldType: 'number', min: 1, max: 100,
           error: errors.max_iterations, disabled: !editable,
@@ -413,18 +402,18 @@ export default function (runtime) {
               { value: 'auto', label: t('ai.label.autoApproveWriteTools', 'Auto approve write tools') },
             ],
           })
-        : h('p', { className: 'ai-asst__hint' }, t('ai.assistant.userNoApproval', 'User-type agents execute allowed user tools directly without back-office approval.')))
+        : h('p', { className: 'm-0 text-muted-foreground text-body' }, t('ai.assistant.userNoApproval', 'User-type agents execute allowed user tools directly without back-office approval.')))
 
-    const capabilitiesTab = h('div', { className: 'ai-asst__tab-body' },
+    const capabilitiesTab = h('div', { className: 'flex flex-col gap-4 pt-4' },
       h('div', null,
-        h('div', { className: 'ai-asst__cap-head' },
+        h('div', { className: 'flex items-center justify-between gap-2 mb-2' },
           h('strong', null, t('ai.assistant.builtinTools', 'Built-in tools')),
-          h('span', null, t('ai.assistant.selectedCount', '{count} selected', { count: values.tools.length }))),
+          h('span', { className: 'text-muted-foreground text-caption' }, t('ai.assistant.selectedCount', '{count} selected', { count: values.tools.length }))),
         values.type === 'admin'
-          ? h('p', { className: 'ai-asst__hint', style: { margin: '0 0 8px' } }, t('ai.assistant.adminToolsDefaultHint', "Admin agents automatically inherit back-office management capabilities matching the signed-in administrator's permissions. Select additional agent tools (such as knowledge search) below."))
+          ? h('p', { className: 'm-0 mb-2 text-muted-foreground text-body' }, t('ai.assistant.adminToolsDefaultHint', "Admin agents automatically inherit back-office management capabilities matching the signed-in administrator's permissions. Select additional agent tools (such as knowledge search) below."))
           : null,
-        errors.tools ? h('p', { style: { color: 'var(--destructive)', fontSize: 'var(--lumi-fs-label)', margin: '0 0 6px' } }, errors.tools) : null,
-        h('div', { className: 'ai-asst__tree-box' },
+        errors.tools ? h('p', { className: 'm-0 mb-2 text-error text-label' }, errors.tools) : null,
+        h('div', { className: 'border border-border rounded-control bg-popover p-3 max-h-72 overflow-y-auto' },
           h(ui.LumiTree, {
             items: toolTree,
             value: values.tools,
@@ -438,9 +427,9 @@ export default function (runtime) {
             onChange: next => set('tools', Array.isArray(next) ? next.map(String) : []),
           }))),
       h('div', null,
-        h('div', { className: 'ai-asst__cap-head' },
+        h('div', { className: 'flex items-center justify-between gap-2 mb-2' },
           h('strong', null, t('ai.skills', 'Skills')),
-          h('span', null, t('ai.assistant.selectedCount', '{count} selected', { count: values.skill_ids.length }))),
+          h('span', { className: 'text-muted-foreground text-caption' }, t('ai.assistant.selectedCount', '{count} selected', { count: values.skill_ids.length }))),
         h(ui.LumiListbox, {
           value: values.skill_ids,
           options: skillOptions,
@@ -452,10 +441,10 @@ export default function (runtime) {
           onChange: next => set('skill_ids', Array.isArray(next) ? next.map(String) : []),
         })),
       h('div', null,
-        h('div', { className: 'ai-asst__cap-head' },
+        h('div', { className: 'flex items-center justify-between gap-2 mb-2' },
           h('strong', null, t('ai.assistant.mcpTools', 'MCP server tools')),
-          h('span', null, t('ai.assistant.selectedCount', '{count} selected', { count: values.mcp_tools.length }))),
-        h('div', { className: 'ai-asst__tree-box' },
+          h('span', { className: 'text-muted-foreground text-caption' }, t('ai.assistant.selectedCount', '{count} selected', { count: values.mcp_tools.length }))),
+        h('div', { className: 'border border-border rounded-control bg-popover p-3 max-h-72 overflow-y-auto' },
           h(ui.LumiTree, {
             items: mcpTree,
             value: values.mcp_tools,
@@ -595,7 +584,7 @@ export default function (runtime) {
         description: t('ai.assistant.pageDesc', 'Configure admin and user agents, routing strategies, tools, skills and MCP servers'),
         actions: createBtn,
       }),
-      h('div', { className: 'ai-asst__bar' },
+      h('div', { className: 'flex items-center justify-between gap-3 flex-wrap' },
         h(admin.LumiSegmented, {
           value: typeFilter,
           options: [

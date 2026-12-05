@@ -41,7 +41,7 @@ const STYLE = `
 .aula-languages__field>div:first-child{flex:1;min-width:0}
 .aula-languages__field textarea{min-height:var(--lumi-control-md);padding-block:calc((var(--lumi-control-md) - 1lh - 2px) / 2);font-size:var(--lumi-fs-control)}
 .aula-languages__state{display:flex;align-items:center;gap:var(--lumi-space-2);min-height:1.25rem;color:var(--muted-foreground);font-size:var(--lumi-fs-caption)}
-.aula-languages__state[data-tone="danger"]{color:var(--destructive)}
+.aula-languages__state[data-tone="danger"]{color:var(--lumi-text-danger)}
 .aula-languages__foot{display:flex;justify-content:flex-end;padding:var(--lumi-space-3) var(--lumi-space-5);border-top:1px solid var(--border)}
 .aula-languages__dialog{display:flex;flex-direction:column;gap:var(--lumi-space-4)}
 @media (width < 900px){.aula-languages{grid-template-columns:minmax(0,1fr);grid-template-rows:none}.aula-languages__list{max-height:20rem}.aula-languages__row{grid-template-columns:minmax(0,1fr);gap:var(--lumi-space-2)}}

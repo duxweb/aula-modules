@@ -1,12 +1,3 @@
-const STYLE = `
-.kb-search__form{display:grid;grid-template-columns:minmax(0,14rem) minmax(0,1fr) auto;gap:var(--lumi-space-3);align-items:end}
-@media(max-width:720px){.kb-search__form{grid-template-columns:minmax(0,1fr)}}
-.kb-search__hits{display:grid;gap:var(--lumi-space-3);margin:0;padding:0;list-style:none}
-.kb-search__hit{display:grid;gap:var(--lumi-space-2);padding:var(--lumi-space-4);border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card)}
-.kb-search__meta{color:var(--muted-foreground);font-size:var(--lumi-fs-caption);font-variant-numeric:tabular-nums}
-.kb-search__text{margin:0;font-size:var(--lumi-fs-body);line-height:var(--lumi-leading-copy);white-space:pre-wrap}
-`
-
 export default function (runtime) {
   const { createElement: h, useEffect, useState } = runtime.React
   const { ui, admin } = runtime
@@ -44,22 +35,24 @@ export default function (runtime) {
     const baseLabel = t('knowledge.base', 'Knowledge base')
     const queryLabel = t('knowledge.query', 'Search query')
     return h(admin.LumiPage, { stack: true },
-      h('style', { href: 'knowledge-search', precedence: 'default' }, STYLE),
       h(admin.LumiPageHeader, { title }),
       h(admin.LumiDashboardCard, null,
-        h('form', { className: 'kb-search__form', onSubmit: submit },
-          h(ui.LumiFormField, { label: baseLabel },
-            h(ui.LumiSelect, { value: base, onChange: setBase, ariaLabel: baseLabel, placeholder: t('knowledge.chooseBase', 'Choose a knowledge base'),
-              options: bases.filter(item => item.enabled).map(item => ({ value: String(item.id), label: item.name })) })),
-          h(ui.LumiFormField, { label: queryLabel },
-            h(ui.LumiInput, { value: query, onChange: setQuery, ariaLabel: queryLabel })),
-          h(ui.LumiButton, { type: 'submit', appearance: 'solid', icon: 'search-01', loading: busy, disabled: !base || !query.trim(), label: busy ? t('knowledge.searching', 'Searching…') : t('knowledge.searchSubmit', 'Search') }))),
+        h('form', { className: 'flex flex-col md:flex-row gap-3', onSubmit: submit },
+          h('div', { className: 'min-w-0' },
+            h(ui.LumiFormField, { label: baseLabel },
+              h(ui.LumiSelect, { value: base, onChange: setBase, ariaLabel: baseLabel, placeholder: t('knowledge.chooseBase', 'Choose a knowledge base'),
+                options: bases.filter(item => item.enabled).map(item => ({ value: String(item.id), label: item.name })) }))),
+          h('div', { className: 'flex-1 min-w-0' },
+            h(ui.LumiFormField, { label: queryLabel },
+              h(ui.LumiInput, { value: query, onChange: setQuery, ariaLabel: queryLabel }))),
+          h('div', { className: 'shrink-0 mt-auto' },
+            h(ui.LumiButton, { type: 'submit', appearance: 'solid', icon: 'search-01', loading: busy, disabled: !base || !query.trim(), label: busy ? t('knowledge.searching', 'Searching…') : t('knowledge.searchSubmit', 'Search') })))),
       error ? h(ui.LumiAlert, { tone: 'danger', message: error }) : null,
       results && (results.length === 0
         ? h(admin.LumiEmptyState, { kind: 'empty', surface: 'dashed', title: t('knowledge.empty', 'No matching documents') })
-        : h('ol', { className: 'kb-search__hits', 'aria-label': t('knowledge.results', 'Search results') },
-          results.map(item => h('li', { key: item.id, className: 'kb-search__hit' },
-            h('div', { className: 'kb-search__meta' }, item.metadata?.filename ?? item.id, ' · ', Number(item.score).toFixed(3)),
-            h('p', { className: 'kb-search__text' }, item.text))))))
+        : h('ol', { className: 'grid gap-3 m-0 p-0 list-none', 'aria-label': t('knowledge.results', 'Search results') },
+          results.map(item => h('li', { key: item.id, className: 'lumi-box grid gap-2' },
+            h('div', { className: 'text-muted-foreground text-caption tabular-nums' }, item.metadata?.filename ?? item.id, ' · ', Number(item.score).toFixed(3)),
+            h('p', { className: 'm-0 text-body leading-relaxed whitespace-pre-wrap' }, item.text))))))
   }
 }

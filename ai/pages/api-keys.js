@@ -1,11 +1,5 @@
 // External API keys management: issue & manage aula_sk_ keys for OpenAI-compatible
 // (/api/v1/*) and native (/api/ai/v1/*) endpoints, with eye-reveal secret display.
-const STYLE = `
-.ai-keys__form{display:flex;flex-direction:column;gap:var(--lumi-space-4)}
-.ai-keys__pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(12.5rem,1fr));gap:var(--lumi-space-4)}
-.ai-keys__secret{display:flex;align-items:center;gap:var(--lumi-space-2)}
-.ai-keys__secret>*:first-child{flex:1;min-width:0}
-`
 
 export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
@@ -103,14 +97,15 @@ export default function (runtime) {
         editable ? h(ui.LumiButton, { key: 'save', label: t('ai.save', 'Save'), appearance: 'solid', loading: saving, onClick: save }) : null,
       ],
     },
-    h('div', { className: 'ai-keys__form' },
+    h('div', { className: 'flex flex-col gap-4' },
       revealedKey
         ? h(ui.LumiFormField, {
             label: t('ai.apiKey.secret', 'API key'),
             help: t('ai.models.apiKeyHelp', 'Encrypted at rest; click the eye icon to view'),
           },
-          h('div', { className: 'ai-keys__secret' },
-            h(ui.LumiInput, { value: revealedKey, type: 'password', readonly: true }),
+          h('div', { className: 'flex items-center gap-2' },
+            h('div', { className: 'flex-1 min-w-0' },
+              h(ui.LumiInput, { value: revealedKey, type: 'password', readonly: true })),
             h(ui.LumiButton, { icon: 'copy-01', label: t('ai.apiKey.copy', 'Copy'), appearance: 'outline', onClick: copyKey })))
         : null,
       h(ui.LumiFormField, { label: t('ai.provider.name', 'Name'), required: true, error: errors.name, disabled: !editable, value: values.name, onChange: v => set('name', v) }),
@@ -146,7 +141,7 @@ export default function (runtime) {
         value: Boolean(values.allow_admin_assistants),
         onChange: v => set('allow_admin_assistants', Boolean(v)),
       }),
-      h('div', { className: 'ai-keys__pair' },
+      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, { label: t('ai.apiKey.rpm', 'RPM limit'), widget: 'NumberInput', fieldType: 'number', min: 0, disabled: !editable, value: values.rpm_limit, onChange: v => set('rpm_limit', v ?? 0) }),
         h(ui.LumiFormField, { label: t('ai.apiKey.dailyTokens', 'Daily token limit'), widget: 'NumberInput', fieldType: 'number', min: 0, disabled: !editable, help: t('ai.apiKey.zeroUnlimited', '0 = unlimited'), value: values.daily_token_limit, onChange: v => set('daily_token_limit', v ?? 0) }),
         h(ui.LumiFormField, { label: t('ai.apiKey.totalTokens', 'Total token limit'), widget: 'NumberInput', fieldType: 'number', min: 0, disabled: !editable, help: t('ai.apiKey.zeroUnlimited', '0 = unlimited'), value: values.total_token_limit, onChange: v => set('total_token_limit', v ?? 0) })),
@@ -230,7 +225,6 @@ export default function (runtime) {
       : undefined
 
     return h(admin.LumiPage, { stack: true, ariaLabel: t('ai.apiKeys', 'API keys') },
-      h('style', { href: 'ai-api-keys', precedence: 'default' }, STYLE),
       h(admin.LumiPageHeader, {
         title: t('ai.apiKeys', 'API keys'),
         description: t('ai.apiKey.pageDesc', 'Issue API keys for OpenAI-compatible (/api/v1) and native (/api/ai/v1) integration'),

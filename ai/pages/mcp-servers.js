@@ -1,19 +1,5 @@
 // External MCP server management (MCP Client): connect external Streamable HTTP / SSE
 // MCP servers, encrypt auth headers, sync remote tools, and configure per-tool risk/enabled state.
-const STYLE = `
-.ai-mcp__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:var(--lumi-space-4)}
-.ai-mcp__card{display:flex;flex-direction:column;gap:var(--lumi-space-3);padding:var(--lumi-space-4);border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card)}
-.ai-mcp__card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--lumi-space-2)}
-.ai-mcp__card-title{margin:0;font-size:var(--lumi-fs-body);font-weight:var(--lumi-font-weight-semibold)}
-.ai-mcp__card-url{margin:2px 0 0;color:var(--muted-foreground);font-size:var(--lumi-fs-body);word-break:break-all}
-.ai-mcp__meta{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap;font-size:var(--lumi-fs-body);color:var(--muted-foreground)}
-.ai-mcp__foot{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);margin-top:auto;padding-top:var(--lumi-space-2);border-top:1px solid var(--border)}
-.ai-mcp__actions{display:flex;align-items:center;gap:var(--lumi-space-1)}
-.ai-mcp__form{display:flex;flex-direction:column;gap:var(--lumi-space-5)}
-.ai-mcp__pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(13.75rem,1fr));gap:var(--lumi-space-4)}
-.ai-mcp__section-head{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2)}
-.ai-mcp__section-head h3{margin:0;font-size:var(--lumi-fs-title);font-weight:var(--lumi-font-weight-semibold)}
-`
 
 export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useState } = runtime.React
@@ -117,8 +103,8 @@ export default function (runtime) {
         editable ? h(ui.LumiButton, { key: 'save', label: t('ai.save', 'Save'), appearance: 'solid', loading: saving, onClick: save }) : null,
       ],
     },
-    h('div', { className: 'ai-mcp__form' },
-      h('div', { className: 'ai-mcp__pair' },
+    h('div', { className: 'flex flex-col gap-5' },
+      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, { label: t('ai.provider.name', 'Name'), required: true, error: errors.name, disabled: !editable, value: values.name, onChange: v => set('name', v) }),
         h(ui.LumiFormField, {
           label: t('ai.mcp.transport', 'Transport'), widget: 'Select', required: true, error: errors.transport, disabled: !editable,
@@ -128,7 +114,7 @@ export default function (runtime) {
             { value: 'sse', label: 'SSE' },
           ],
         })),
-      h('div', { className: 'ai-mcp__pair' },
+      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, {
           label: t('ai.mcp.endpoint', 'Endpoint URL'), required: true, error: errors.endpoint, disabled: !editable,
           placeholder: 'https://mcp.example.com/mcp', value: values.endpoint, onChange: v => set('endpoint', v),
@@ -144,9 +130,9 @@ export default function (runtime) {
       }),
       h(ui.LumiSwitch, { variant: 'card', label: t('ai.provider.enabled', 'Enabled'), disabled: !editable, value: Boolean(values.enabled), onChange: v => set('enabled', Boolean(v)) }),
       initial
-        ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--lumi-space-3)' } },
-            h('div', { className: 'ai-mcp__section-head' },
-              h('h3', null, t('ai.mcp.syncedTools', 'Synced tools')),
+        ? h('div', { className: 'flex flex-col gap-3' },
+            h('div', { className: 'flex items-center justify-between gap-2' },
+              h('h3', { className: 'm-0 text-title font-semibold' }, t('ai.mcp.syncedTools', 'Synced tools')),
               h(ui.LumiButton, { label: t('ai.mcp.sync', 'Sync tools'), icon: 'refresh', appearance: 'outline', size: 'sm', loading: syncing, onClick: syncTools })),
             tools.length
               ? h(admin.LumiDataGrid, {
@@ -171,7 +157,7 @@ export default function (runtime) {
                     setTools(cur => cur.map(item => item.id === row.id ? { ...item, [field]: value } : item))
                   },
                 })
-              : h('div', { style: { border: '1px solid var(--border)', borderRadius: 'var(--lumi-radius-control)' } },
+              : h('div', { className: 'border border-border rounded-control' },
                   h(ui.LumiEmpty, { size: 'xs', title: t('ai.mcp.noTools', 'Click "Sync tools" to fetch available tools from this server.') })))
         : null))
   }
@@ -278,13 +264,12 @@ export default function (runtime) {
     }
 
     const createBtn = allow.create
-      ? h('div', { className: 'ai-mcp__actions' },
+      ? h('div', { className: 'flex items-center gap-1' },
           h(ui.LumiButton, { label: t('ai.skill.import', 'Import'), icon: 'upload', appearance: 'outline', onClick: () => setImporting(true) }),
           h(ui.LumiButton, { label: t('ai.mcp.add', 'New'), icon: 'plus', appearance: 'solid', onClick: () => setDrawer({ mode: 'create', item: null }) }))
       : undefined
 
     return h(admin.LumiPage, { stack: true, ariaLabel: t('ai.mcpServers', 'MCP servers') },
-      h('style', { href: 'ai-mcp-servers', precedence: 'default' }, STYLE),
       h(admin.LumiPageHeader, {
         title: t('ai.mcpServers', 'MCP servers'),
         description: t('ai.mcp.pageDesc', 'Connect external MCP servers and authorize their tools for agents'),
@@ -299,19 +284,19 @@ export default function (runtime) {
                 title: t('ai.mcp.empty', 'No MCP servers yet'),
                 reason: t('ai.mcp.emptyHint', 'Add an external Streamable HTTP or SSE MCP server and sync its tools'),
               })
-            : h('div', { className: 'ai-mcp__grid' },
-                servers.map(server => h('article', { key: server.id, className: 'ai-mcp__card' },
-                  h('div', { className: 'ai-mcp__card-head' },
-                    h('div', { style: { minWidth: 0 } },
-                      h('h3', { className: 'ai-mcp__card-title' }, server.name),
-                      h('p', { className: 'ai-mcp__card-url' }, server.endpoint)),
+            : h('div', { className: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' },
+                servers.map(server => h('article', { key: server.id, className: 'lumi-box flex flex-col gap-3' },
+                  h('div', { className: 'flex items-start justify-between gap-2' },
+                    h('div', { className: 'min-w-0' },
+                      h('h3', { className: 'm-0 text-body font-semibold' }, server.name),
+                      h('p', { className: 'mt-1 mb-0 text-muted-foreground text-body break-all' }, server.endpoint)),
                     h(ui.LumiBadge, { label: server.transport === 'sse' ? 'SSE' : 'HTTP', tone: 'neutral', appearance: 'soft' })),
-                  h('div', { className: 'ai-mcp__meta' },
+                  h('div', { className: 'flex items-center gap-2 flex-wrap text-body text-muted-foreground' },
                     h('span', null, t('ai.mcp.toolCount', '{count} tools', { count: server.tools?.length ?? 0 }))),
                   server.last_error ? h(ui.LumiAlert, { tone: 'danger', message: server.last_error }) : null,
-                  h('div', { className: 'ai-mcp__foot' },
+                  h('div', { className: 'flex items-center justify-between gap-2 mt-auto pt-2 border-t border-border' },
                     h(ui.LumiSwitch, { value: Boolean(server.enabled), disabled: !allow.edit, onChange: next => toggleEnabled(server, next) }),
-                    h('div', { className: 'ai-mcp__actions' },
+                    h('div', { className: 'flex items-center gap-1' },
                       h(ui.LumiButton, {
                         icon: 'refresh', label: t('ai.mcp.sync', 'Sync tools'), appearance: 'ghost', size: 'sm', shape: 'square',
                         loading: busy === 'sync:' + server.id, disabled: Boolean(busy), onClick: () => syncServer(server),

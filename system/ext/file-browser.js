@@ -73,7 +73,7 @@ const STYLE = `
 .aula-fb__folder-editor{display:flex;flex:1;min-width:0;flex-direction:column;gap:var(--lumi-space-1);white-space:normal}
 .aula-fb__item>.aula-fb__folder-editor{padding:var(--lumi-space-2)}
 .aula-fb__folder-edit-buttons{display:flex;gap:var(--lumi-space-1);flex-wrap:wrap}
-.aula-fb__folder-error{color:var(--destructive);font-size:var(--lumi-fs-caption);overflow-wrap:anywhere}
+.aula-fb__folder-error{color:var(--lumi-text-danger);font-size:var(--lumi-fs-caption);overflow-wrap:anywhere}
 .aula-fb__more{opacity:.75}
 .aula-fb__item:hover .aula-fb__more,.aula-fb__item:focus-within .aula-fb__more{opacity:1}
 .aula-fb__foot{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap;padding:var(--lumi-space-2) var(--lumi-space-4);border-top:1px solid var(--border)}

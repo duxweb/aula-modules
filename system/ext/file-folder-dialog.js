@@ -1,9 +1,5 @@
 const STYLE = `
-.aula-folder-dialog__body{display:flex;flex-direction:column;gap:var(--lumi-space-4);min-width:0}
 .aula-folder-dialog__list{display:flex;flex-direction:column;gap:var(--lumi-space-1);max-height:min(18rem,40dvh);overflow:auto;margin:0;padding:var(--lumi-space-1);list-style:none;border:1px solid var(--border);border-radius:var(--lumi-radius-control)}
-.aula-folder-dialog__folder{justify-content:flex-start;width:100%;min-width:0}
-.aula-folder-dialog__name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.aula-folder-dialog__state{margin:0;padding:var(--lumi-space-3);color:var(--muted-foreground);font-size:var(--lumi-fs-label)}
 `
 
 const folderID = value => value === 'root' ? 0 : Number(value || 0)
@@ -187,7 +183,7 @@ export function fileFolderDialog(runtime) {
       footerEnd: footer,
     },
     h('style', { href: 'aula-folder-dialog', precedence: 'default' }, STYLE),
-    h('div', { className: 'aula-folder-dialog__body' },
+    h('div', { className: 'flex flex-col gap-4 min-w-0' },
       error ? h(ui.LumiAlert, { tone: 'danger', message: error }) : null,
       moving ? h(Fragment, null,
         h(ui.LumiBreadcrumb, {
@@ -204,18 +200,18 @@ export function fileFolderDialog(runtime) {
         current?.error ? h(Fragment, null,
           h(ui.LumiAlert, { tone: 'danger', title: t('system.folderDialog.loadFailed', 'Could not load folders'), message: current.error }),
           h(ui.LumiButton, { appearance: 'outline', icon: 'refresh', label: t('system.folderDialog.retry', 'Try again'), onClick: retry }))
-          : !loaded ? h('p', { className: 'aula-folder-dialog__state', role: 'status', 'aria-live': 'polite' }, t('system.folderDialog.loading', 'Loading folders'))
+          : !loaded ? h('p', { className: 'm-0 p-3 text-muted-foreground text-label', role: 'status', 'aria-live': 'polite' }, t('system.folderDialog.loading', 'Loading folders'))
           : h(Fragment, null,
             sameFolder ? h(ui.LumiAlert, { tone: 'info', message: t('system.folderDialog.sameFolder', 'Choose a different folder. The file is already here.') })
               : !current.canMoveIn ? h(ui.LumiAlert, { tone: 'info', message: t('system.folderDialog.moveDenied', 'You cannot move files into this folder. You can still browse its subfolders.') }) : null,
             current.rows.length ? h('ul', { className: 'aula-folder-dialog__list', 'aria-label': t('system.folderDialog.subfolders', 'Subfolders') },
               current.rows.map(folder => h('li', { key: folder.id },
                 h(ui.LumiButton, {
-                  appearance: 'ghost', icon: 'folder-01', className: 'aula-folder-dialog__folder', disabled: saving || done,
+                  appearance: 'ghost', icon: 'folder-01', className: 'justify-start w-full min-w-0', disabled: saving || done,
                   'aria-label': t('system.folderDialog.openFolder', 'Open folder {name}', { name: folder.name }),
                   onClick: () => navigate(folder.id, [...path, folder]),
-                }, h('span', { className: 'aula-folder-dialog__name' }, folder.name)))))
-              : h('p', { className: 'aula-folder-dialog__state', role: 'status' }, t('system.folderDialog.empty', 'No subfolders'))))
+                }, h('span', { className: 'truncate' }, folder.name)))))
+              : h('p', { className: 'm-0 p-3 text-muted-foreground text-label', role: 'status' }, t('system.folderDialog.empty', 'No subfolders'))))
         : h('form', { noValidate: true, onSubmit: event => { event.preventDefault(); event.stopPropagation(); submit() } },
           h(ui.LumiFormField, { name: 'name', label: t('system.folderDialog.name', 'Folder name'), required: true, error: nameError || undefined },
             h(ui.LumiInput, {

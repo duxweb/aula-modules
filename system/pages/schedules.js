@@ -1,21 +1,5 @@
 // Scheduled tasks: create, toggle, run, and inspect cron jobs backed by
 // event-registered Runa tasks and multi-worker queues.
-const STYLE = `
-.sys-ops__tools{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
-.sys-ops__form{display:flex;flex-direction:column;gap:var(--lumi-space-4)}
-.sys-ops__pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(12.5rem,1fr));gap:var(--lumi-space-4)}
-.sys-ops__name{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
-.sys-ops__sub{font-size:var(--lumi-fs-caption);color:var(--muted-foreground)}
-.sys-ops__presets{display:flex;align-items:center;gap:var(--lumi-space-1);flex-wrap:wrap;margin-top:var(--lumi-space-1)}
-.sys-ops__note{padding:var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:var(--muted);font-size:var(--lumi-fs-body);color:var(--muted-foreground);display:flex;flex-direction:column;gap:var(--lumi-space-1)}
-.sys-ops__preview{padding:var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:var(--card);display:flex;flex-direction:column;gap:var(--lumi-space-1);font-size:var(--lumi-fs-body)}
-.sys-ops__preview-list{display:flex;flex-wrap:wrap;gap:var(--lumi-space-2)}
-.sys-ops__code{font-family:var(--lumi-font-mono);font-size:var(--lumi-fs-caption)}
-.sys-ops__logs{display:flex;flex-direction:column;gap:var(--lumi-space-2)}
-.sys-ops__log-card{padding:var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card);display:flex;flex-direction:column;gap:var(--lumi-space-2)}
-.sys-ops__log-head{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);flex-wrap:wrap}
-.sys-ops__err{padding:var(--lumi-space-2);border-radius:var(--lumi-radius-control);background:color-mix(in oklab,var(--destructive) 10%,transparent);color:var(--destructive);font-size:var(--lumi-fs-caption);white-space:pre-wrap;word-break:break-word}
-`
 
 const CRON_PRESETS = [
   { key: 'everyMin', expr: '* * * * *' },
@@ -195,8 +179,8 @@ export default function (runtime) {
         editable ? h(ui.LumiButton, { key: 'save', label: t('system.action.save', 'Save'), appearance: 'solid', loading: saving, onClick: save }) : null,
       ],
     },
-    h('div', { className: 'sys-ops__form' },
-      h('div', { className: 'sys-ops__pair' },
+    h('div', { className: 'flex flex-col gap-4' },
+      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, { label: t('system.schedule.task', 'Registered task'), required: true },
           h(ui.LumiSelect, {
             value: values.task_key,
@@ -226,14 +210,14 @@ export default function (runtime) {
           onChange: v => set('name', v),
         })),
       taskMeta
-        ? h('div', { className: 'sys-ops__note' },
-            h('div', { className: 'sys-ops__name' },
-              h('strong', { style: { color: 'var(--foreground)' } }, taskMeta.label || taskMeta.key),
+        ? h('div', { className: 'flex flex-col gap-1 p-3 border border-border rounded-control bg-muted text-body text-muted-foreground' },
+            h('div', { className: 'flex items-center gap-2 flex-wrap' },
+              h('strong', { className: 'text-foreground' }, taskMeta.label || taskMeta.key),
               h(ui.LumiBadge, { label: taskMeta.key, tone: 'neutral', appearance: 'soft' }),
               taskMeta.ai_allowed ? h(ui.LumiBadge, { label: t('system.schedule.aiAllowed', 'AI callable'), tone: 'brand', appearance: 'soft' }) : null),
             taskMeta.description ? h('span', null, taskMeta.description) : null)
         : null,
-      h('div', { className: 'sys-ops__pair' },
+      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, {
           label: t('system.schedule.cron', 'Cron expression'),
           required: true,
@@ -252,7 +236,7 @@ export default function (runtime) {
           onChange: v => set('timezone', v),
         })),
       editable
-        ? h('div', { className: 'sys-ops__presets' },
+        ? h('div', { className: 'flex items-center gap-1 flex-wrap mt-1' },
             ...CRON_PRESETS.map(p => h(ui.LumiButton, {
               key: p.key,
               size: 'xs',
@@ -262,12 +246,12 @@ export default function (runtime) {
             })))
         : null,
       preview.runs.length > 0
-        ? h('div', { className: 'sys-ops__preview' },
-            h('span', { className: 'sys-ops__sub' }, t('system.schedule.nextRuns', 'Upcoming runs')),
-            h('div', { className: 'sys-ops__preview-list' },
+        ? h('div', { className: 'flex flex-col gap-1 p-3 border border-border rounded-control bg-card text-body' },
+            h('span', { className: 'text-caption text-muted-foreground' }, t('system.schedule.nextRuns', 'Upcoming runs')),
+            h('div', { className: 'flex flex-wrap gap-2' },
               ...preview.runs.map((run, idx) => h(ui.LumiBadge, { key: idx, label: formatDateTime(run), tone: 'neutral', appearance: 'soft' }))))
         : null,
-      h('div', { className: 'sys-ops__pair' },
+      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, { label: t('system.schedule.mode', 'Execution mode') },
           h(ui.LumiSelect, { value: values.mode, disabled: !editable, options: modeOptions, onChange: v => v && set('mode', v) })),
         h(ui.LumiFormField, { label: t('system.schedule.queue', 'Target queue') },
@@ -297,7 +281,7 @@ export default function (runtime) {
         value: values.description,
         onChange: v => set('description', v),
       }),
-      h('div', { className: 'sys-ops__pair' },
+      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiSwitch, { variant: 'card', label: t('system.schedule.allowConcurrent', 'Allow concurrent'), disabled: !editable, value: Boolean(values.allow_concurrent), onChange: v => set('allow_concurrent', Boolean(v)) }),
         h(ui.LumiSwitch, { variant: 'card', label: t('system.schedule.enabled', 'Enabled'), disabled: !editable, value: Boolean(values.enabled), onChange: v => set('enabled', Boolean(v)) }))))
   }
@@ -332,16 +316,16 @@ export default function (runtime) {
             title: t('system.schedule.logsEmpty', 'No execution records yet'),
             reason: t('system.schedule.logsEmptyHint', 'Trigger this job manually or wait for its next scheduled run'),
           })
-        : h('div', { className: 'sys-ops__logs' },
-            ...logs.map(log => h('div', { key: log.id, className: 'sys-ops__log-card' },
-              h('div', { className: 'sys-ops__log-head' },
-                h('div', { className: 'sys-ops__name' },
+        : h('div', { className: 'flex flex-col gap-2' },
+            ...logs.map(log => h('div', { key: log.id, className: 'flex flex-col gap-2 p-3 border border-border rounded-panel bg-card' },
+              h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
+                h('div', { className: 'flex items-center gap-2 flex-wrap' },
                   h(ui.LumiBadge, { label: t('system.schedule.status.' + (log.status || 'unknown'), log.status || '-'), tone: statusTone(log.status), appearance: 'soft' }),
                   h(ui.LumiBadge, { label: log.trigger || 'cron', tone: 'neutral', appearance: 'soft' }),
                   h(ui.LumiBadge, { label: log.mode === 'queue' ? `${log.queue || 'default'}` : 'direct', tone: 'neutral', appearance: 'soft' })),
-                h('span', { className: 'sys-ops__sub' }, `${formatDateTime(log.started_at)} · ${formatDuration(log.duration_ms)}`)),
-              log.queue_job_id ? h('span', { className: 'sys-ops__sub sys-ops__code' }, `Job ID: ${log.queue_job_id}`) : null,
-              log.error ? h('div', { className: 'sys-ops__err' }, log.error) : null))))
+                h('span', { className: 'text-caption text-muted-foreground' }, `${formatDateTime(log.started_at)} · ${formatDuration(log.duration_ms)}`)),
+              log.queue_job_id ? h('span', { className: 'text-caption text-muted-foreground font-mono' }, `Job ID: ${log.queue_job_id}`) : null,
+              log.error ? h('div', { className: 'p-2 rounded-control bg-error/10 text-error text-caption whitespace-pre-wrap break-words' }, log.error) : null))))
   }
 
   return function SchedulesPage() {
@@ -478,12 +462,11 @@ export default function (runtime) {
     ]
 
     return h(admin.LumiPage, { stack: true, ariaLabel: t('system.schedules', 'Scheduled tasks') },
-      h('style', { href: 'system-schedules', precedence: 'default' }, STYLE),
       h(admin.LumiPageHeader, {
         title: t('system.schedules', 'Scheduled tasks'),
         description: t('system.schedule.pageDesc', 'Schedule event-registered tasks with cron rules and multi-worker queue dispatch'),
         actions: allow.create
-          ? h('div', { className: 'sys-ops__tools' },
+          ? h('div', { className: 'flex items-center gap-2 flex-wrap' },
               h(ui.LumiButton, { label: t('system.schedule.create', 'New scheduled task'), icon: 'plus', appearance: 'solid', onClick: () => setDrawer({}) }))
           : null,
       }),

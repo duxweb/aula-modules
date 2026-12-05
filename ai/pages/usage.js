@@ -2,8 +2,6 @@
 // multi-series / multi-metric trend chart, model/source/agent breakdowns,
 // and width-responsive calendar & weekday-by-hour heatmaps.
 const STYLE = `
-.ai-usage__bar{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap}
-.ai-usage__filters{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
 .ai-usage__range{width:14.75rem;flex:none}
 .ai-usage__select{width:6.5rem;flex:none}
 .ai-usage__filter{width:8.5rem;flex:none}
@@ -20,7 +18,6 @@ const STYLE = `
 .ai-usage__latency-label{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ai-usage__latency-value{font-size:var(--lumi-fs-body);font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;line-height:var(--lumi-leading-tight);white-space:nowrap}
 .ai-usage__latency-sub{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ai-usage__trend-actions{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
 .ai-usage__three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:var(--lumi-space-4)}
 .ai-usage__heatmaps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-4)}
 .ai-usage__empty{display:flex;min-height:11.875rem;align-items:center;justify-content:center}
@@ -238,8 +235,8 @@ export default function (runtime) {
       }),
       loadingStats && !stats
         ? h(admin.LumiLoadingState, null)
-        : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--lumi-space-4)' } },
-            h('div', { className: 'ai-usage__bar' },
+        : h('div', { className: 'flex flex-col gap-4' },
+            h('div', { className: 'flex items-center justify-between gap-3 flex-wrap' },
               h(admin.LumiSegmented, {
                 value: preset,
                 options: [
@@ -250,7 +247,7 @@ export default function (runtime) {
                 ],
                 onChange: pickPreset,
               }),
-              h('div', { className: 'ai-usage__filters' },
+              h('div', { className: 'flex items-center gap-2 flex-wrap' },
                 h('div', { className: 'ai-usage__range' },
                   h(ui.LumiDateRangePicker, {
                     value: range.start && range.end ? [range.start, range.end] : null,
@@ -370,7 +367,7 @@ export default function (runtime) {
                     h('span', { className: 'ai-usage__latency-sub' }, `${t('ai.usage.completionShort', 'Out')} ${formatCompact(summary?.completion_tokens ?? 0)}`))))),
             h(admin.LumiDashboardCard, {
               title: t('ai.usage.trend', 'Usage trend'),
-              action: h('div', { className: 'ai-usage__trend-actions' },
+              action: h('div', { className: 'flex items-center gap-2 flex-wrap' },
                 h(admin.LumiSegmented, {
                   value: groupBy,
                   options: [

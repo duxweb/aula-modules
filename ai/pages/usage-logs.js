@@ -1,7 +1,6 @@
 const STYLE = `
 .ai-logs__err-icon{display:inline-flex;align-items:center;justify-content:center;padding:2px;border-radius:var(--lumi-radius-item);color:var(--lumi-text-danger);cursor:help}
 .ai-logs__err-icon:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
-.ai-logs__err-empty{color:var(--muted-foreground)}
 `
 
 export default function (runtime) {
@@ -119,7 +118,7 @@ export default function (runtime) {
     const renderCell = useCallback((row, column) => {
       if (column.field !== 'error') return undefined
       const errText = typeof row.error === 'string' ? row.error.trim() : ''
-      if (!errText) return h('span', { className: 'ai-logs__err-empty' }, '—')
+      if (!errText) return h('span', { className: 'text-muted-foreground' }, '—')
       return h(ui.LumiTooltip, { content: errText, side: 'left' },
         h('span', { className: 'ai-logs__err-icon', tabIndex: 0, role: 'img', 'aria-label': errText },
           h(ui.LumiIcon, { name: 'alert-circle', size: 16 })))

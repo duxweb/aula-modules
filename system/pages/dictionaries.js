@@ -362,7 +362,7 @@ export default function (runtime) {
               : null),
         }),
         h(ui.LumiScrollArea, { className: 'aula-dicts__body-box', contentClassName: 'aula-dicts__body' },
-          error ? h('div', { style: { padding: 'var(--lumi-space-4) var(--lumi-space-5) 0' } }, h(ui.LumiAlert, { tone: 'danger', message: error })) : null,
+          error ? h('div', { className: 'pt-4 px-5' }, h(ui.LumiAlert, { tone: 'danger', message: error })) : null,
           items.length
             ? h('ul', { className: 'aula-dicts__rows', 'aria-busy': fetching || busy === 'order' ? 'true' : undefined, 'aria-label': t('system.dictionary.items', 'Entries') }, items.map(row))
             : fetching

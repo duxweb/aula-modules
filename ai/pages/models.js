@@ -29,15 +29,7 @@ const STYLE = `
 .ai-models__actions{display:flex;align-items:center;gap:var(--lumi-space-1);flex:none;margin-inline-end:calc(var(--lumi-space-2) * -1)}
 .ai-models__actions button{color:var(--muted-foreground)}
 .ai-models__actions button:hover:not(:disabled){color:var(--foreground)}
-.ai-models__actions button[data-danger]:hover:not(:disabled){color:var(--destructive)}
-.ai-models__form{display:flex;flex-direction:column;gap:var(--lumi-space-6)}
-.ai-models__section{display:flex;flex-direction:column;gap:var(--lumi-space-4);min-width:0}
-.ai-models__section-head{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap}
-.ai-models__section-head h3{margin:0;font-size:var(--lumi-fs-title);font-weight:var(--lumi-font-weight-semibold)}
-.ai-models__section-head p{margin:2px 0 0;color:var(--muted-foreground);font-size:var(--lumi-fs-label)}
-.ai-models__tools{display:flex;align-items:center;gap:var(--lumi-space-2)}
-.ai-models__pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(13.75rem,1fr));gap:var(--lumi-space-4)}
-.ai-models__rows{border:1px solid var(--border);border-radius:var(--lumi-radius-control)}
+.ai-models__actions button[data-danger]:hover:not(:disabled){color:var(--lumi-text-danger)}
 .ai-models__scroll{overflow-x:auto;contain:inline-size;scroll-padding-inline-end:7.5rem;border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:var(--popover)}
 .ai-models__table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0}
 .ai-models__table thead th{height:2.5rem;padding:0 var(--lumi-space-3);background:color-mix(in oklab,var(--muted) 55%,var(--popover));border-bottom:1px solid var(--border);color:var(--muted-foreground);font-size:var(--lumi-fs-body);font-weight:var(--lumi-font-weight-medium);text-align:start;white-space:nowrap}
@@ -52,9 +44,6 @@ const STYLE = `
 .ai-models__pin{position:sticky;inset-inline-end:0;z-index:2;width:1px;white-space:nowrap;background:var(--popover);border-inline-start:1px solid var(--border);box-shadow:calc(var(--lumi-space-2) * -1) 0 var(--lumi-space-3) calc(var(--lumi-space-3) * -1) color-mix(in oklab,var(--foreground) 35%,transparent)}
 .ai-models__table thead th.ai-models__pin{z-index:3;background:color-mix(in oklab,var(--muted) 55%,var(--popover))}
 .ai-models__pin-tools{display:inline-flex;align-items:center;gap:var(--lumi-space-1);min-height:var(--lumi-control-md)}
-.ai-models__error{margin:var(--lumi-space-1) 0 0;color:var(--destructive);font-size:var(--lumi-fs-label)}
-.ai-models__none{margin:0;padding:var(--lumi-space-5) var(--lumi-space-4);color:var(--muted-foreground);font-size:var(--lumi-fs-label);line-height:var(--lumi-leading-body);text-align:center}
-.ai-models__params{display:flex;flex-direction:column;gap:var(--lumi-space-3)}
 `
 
 // Names for the built-in protocols; any other protocol shows its own name.
@@ -304,7 +293,7 @@ export default function (runtime) {
                       value: row.model, disabled: !listable, invalid: bad('model'), placeholder: 'gpt-4o',
                       ariaLabel: t('ai.model.model', 'Model identifier'), onChange: value => setRow(row.key, 'model', value),
                     }),
-                    failed ? h('p', { className: 'ai-models__error', role: 'alert' }, failed[1]) : null),
+                    failed ? h('p', { className: 'mt-1 mb-0 text-error text-label', role: 'alert' }, failed[1]) : null),
                   h('td', { className: 'ai-models__col-kind' },
                     h(ui.LumiSelect, {
                       value: row.kind, disabled: !listable, invalid: bad('kind'),
@@ -328,7 +317,7 @@ export default function (runtime) {
                         icon: 'sliders', shape: 'square', appearance: 'ghost', size: 'sm', align: 'end', width: 'lg',
                         label: t('ai.models.params', 'Parameters'), title: t('ai.models.params', 'Parameters'), description: row.model || undefined,
                       },
-                      h('div', { className: 'ai-models__params' },
+                      h('div', { className: 'flex flex-col gap-3' },
                         h(ui.LumiFormField, {
                           label: t('ai.models.contextWindow', 'Context window'), widget: 'NumberInput', fieldType: 'number', min: 0, step: 1000, disabled: !listable,
                           error: errors['models.' + index + '.context_window'], help: t('ai.models.contextWindowHelp', 'Default 200,000 (200k)'),
@@ -364,7 +353,7 @@ export default function (runtime) {
                         onClick: () => setRows(current => current.filter(item => item.key !== row.key)),
                       }))))
               }))))
-      : h('div', { className: 'ai-models__rows' },
+      : h('div', { className: 'border border-border rounded-control' },
           h(ui.LumiEmpty, {
             size: 'xs',
             title: protocol?.discover
@@ -378,7 +367,7 @@ export default function (runtime) {
       open: true, size: 'xl',
       title: provider ? t('ai.page.providers.edit.title', 'Edit provider') : t('ai.page.providers.create.title', 'New provider'),
       onOpenChange: (next) => { if (!next && !saving) onClose() },
-      footerStart: rows.length ? h('span', { style: { color: 'var(--muted-foreground)', fontSize: 'var(--lumi-fs-label)' } }, t('ai.models.rowCount', '{count} models', { count: rows.length })) : undefined,
+      footerStart: rows.length ? h('span', { className: 'text-muted-foreground text-label' }, t('ai.models.rowCount', '{count} models', { count: rows.length })) : undefined,
       footerEnd: [
         h(ui.LumiButton, { key: 'cancel', label: t('ai.models.cancel', 'Cancel'), appearance: 'outline', disabled: saving, onClick: onClose }),
         editable || listable
@@ -386,9 +375,9 @@ export default function (runtime) {
           : null,
       ],
     },
-    h('div', { className: 'ai-models__form' },
-      h('section', { className: 'ai-models__section' },
-        h('div', { className: 'ai-models__pair' },
+    h('div', { className: 'flex flex-col gap-6' },
+      h('section', { className: 'flex flex-col gap-4 min-w-0' },
+        h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
           h(ui.LumiFormField, {
             label: t('ai.models.providerType', 'Provider type'), widget: 'Select', required: true, error: errors.protocol, disabled: !editable,
             value: values.protocol, onChange: chooseProtocol,
@@ -398,7 +387,7 @@ export default function (runtime) {
             label: t('ai.provider.name', 'Name'), widget: 'Input', required: true, error: errors.name, disabled: !editable,
             value: values.name, onChange: value => set('name', value),
           })),
-        h('div', { className: 'ai-models__pair' },
+        h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
           h(ui.LumiFormField, {
             label: t('ai.provider.baseUrl', 'Base URL'), widget: 'Input', error: errors.base_url, disabled: !editable,
             help: t('ai.models.baseUrlHelp', 'Leave empty to use the provider\'s official address.'),
@@ -419,13 +408,13 @@ export default function (runtime) {
               onChange: value => set('enabled', Boolean(value)),
             })
           : null),
-      h('section', { className: 'ai-models__section' },
-        h('div', { className: 'ai-models__section-head' },
+      h('section', { className: 'flex flex-col gap-4 min-w-0' },
+        h('div', { className: 'flex items-center justify-between gap-3 flex-wrap' },
           h('div', null,
-            h('h3', null, t('ai.models', 'Models')),
-            h('p', null, t('ai.models.listHint', 'Models assistants and knowledge bases can use'))),
+            h('h3', { className: 'm-0 text-title font-semibold' }, t('ai.models', 'Models')),
+            h('p', { className: 'mt-1 mb-0 text-muted-foreground text-label' }, t('ai.models.listHint', 'Models assistants and knowledge bases can use'))),
           listable
-            ? h('div', { className: 'ai-models__tools' },
+            ? h('div', { className: 'flex items-center gap-2' },
                 protocol?.discover && allow.fetch
                   ? h(ui.LumiButton, {
                       label: t('ai.models.fetch', 'Fetch models'), icon: 'download', appearance: 'outline', size: 'sm', loading: fetching, disabled: !fetchable || saving,

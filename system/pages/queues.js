@@ -1,7 +1,6 @@
 // Queue monitor: multi-worker & queue real-time statistics plus persisted job
 // execution history with payload inspection, retry, and cleanup.
 const STYLE = `
-.sys-q__tools{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
 .sys-q__overview{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.45fr);gap:var(--lumi-space-4);align-items:stretch}
 .sys-q__perf-card,.sys-q__perf-card>[data-slot="card"],.sys-q__perf-card [data-slot="card-content"]{display:flex;flex-direction:column;flex:1}
 .sys-q__gauges{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-4);padding:var(--lumi-space-4)}
@@ -16,19 +15,11 @@ const STYLE = `
 .sys-q__latency-value{font-size:var(--lumi-fs-body);font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;line-height:var(--lumi-leading-tight);white-space:nowrap}
 .sys-q__latency-sub{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sys-q__section{display:grid;grid-template-columns:repeat(auto-fit,minmax(20rem,1fr));gap:var(--lumi-space-4)}
-.sys-q__panel-title{font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-medium);color:var(--muted-foreground)}
-.sys-q__stack{display:flex;flex-direction:column;gap:var(--lumi-space-2)}
-.sys-q__cards{display:flex;flex-direction:column;gap:var(--lumi-space-2)}
 .sys-q__card{display:flex;flex-direction:column;gap:var(--lumi-space-2);padding:var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:var(--lumi-surface-subtle);transition:background .15s,border-color .15s}
 .sys-q__card:hover{background:var(--lumi-hover-bg);border-color:color-mix(in oklab,var(--border),var(--foreground) 16%)}
-.sys-q__card-top{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);flex-wrap:wrap}
-.sys-q__row{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
-.sys-q__stats{display:flex;align-items:center;gap:var(--lumi-space-3);flex-wrap:wrap;font-size:var(--lumi-fs-caption);color:var(--muted-foreground);font-variant-numeric:tabular-nums}
-.sys-q__filters{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap}
-.sys-q__code{font-family:var(--lumi-font-mono);font-size:var(--lumi-fs-caption)}
-.sys-q__sub{font-size:var(--lumi-fs-caption);color:var(--muted-foreground)}
+.sys-q__select{min-width:10rem}
+.sys-q__search{min-width:12.5rem}
 .sys-q__pre{margin:0;padding:var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:var(--muted);font-family:var(--lumi-font-mono);font-size:var(--lumi-fs-caption);white-space:pre-wrap;word-break:break-word;max-height:17.5rem;overflow:auto}
-.sys-q__err{padding:var(--lumi-space-3);border-radius:var(--lumi-radius-control);background:color-mix(in oklab,var(--destructive) 10%,transparent);color:var(--destructive);font-size:var(--lumi-fs-caption);white-space:pre-wrap;word-break:break-word}
 @media (max-width:1080px){.sys-q__overview{grid-template-columns:repeat(2,minmax(0,1fr))}.sys-q__perf-card{grid-column:1 / -1}}
 @media (max-width:640px){.sys-q__overview{grid-template-columns:1fr}.sys-q__gauges{grid-template-columns:1fr}.sys-q__latencies{grid-template-columns:1fr}}
 `
@@ -254,7 +245,7 @@ export default function (runtime) {
       h(admin.LumiPageHeader, {
         title: t('system.queues', 'Queue monitor'),
         description: t('system.queue.pageDesc', 'Monitor multi-worker queue throughput, live backlog, and job execution records'),
-        actions: h('div', { className: 'sys-q__tools' },
+        actions: h('div', { className: 'flex items-center gap-2 flex-wrap' },
           h(ui.LumiTooltip, { content: t('system.queue.refresh', 'Refresh') },
             h(ui.LumiButton, { icon: 'refresh', label: t('system.queue.refresh', 'Refresh'), appearance: 'outline', shape: 'square', onClick: () => void load() })),
           allow.purge
@@ -331,16 +322,16 @@ export default function (runtime) {
                 title: t('system.queue.workersTitle', 'Worker groups'),
                 action: h(ui.LumiBadge, { label: String(workers.length), tone: 'neutral', appearance: 'soft' }),
               },
-                h('div', { className: 'sys-q__cards' },
+                h('div', { className: 'flex flex-col gap-2' },
                   ...workers.map(w => h('div', { key: w.name, className: 'sys-q__card' },
-                    h('div', { className: 'sys-q__card-top' },
-                      h('div', { className: 'sys-q__row' },
+                    h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
+                      h('div', { className: 'flex items-center gap-2 flex-wrap' },
                         h('strong', null, w.label || w.name),
-                        h('span', { className: 'sys-q__sub sys-q__code' }, w.name)),
-                      h('div', { className: 'sys-q__row' },
+                        h('span', { className: 'text-caption text-muted-foreground font-mono' }, w.name)),
+                      h('div', { className: 'flex items-center gap-2 flex-wrap' },
                         h(ui.LumiBadge, { label: w.status === 'running' ? t('system.queue.workerRunning', 'Running') : t('system.queue.workerStopped', 'Idle'), tone: w.status === 'running' ? 'success' : 'neutral', appearance: 'soft' }),
                         h(ui.LumiBadge, { label: `×${w.concurrency}`, tone: 'neutral', appearance: 'soft' }))),
-                    h('div', { className: 'sys-q__stats' },
+                    h('div', { className: 'flex items-center gap-3 flex-wrap text-caption text-muted-foreground tabular-nums' },
                       h('span', null, `${t('system.queue.instances', 'Instances')}: ${w.instances}`),
                       h('span', null, `${t('system.queue.queuesLabel', 'Queues')}: ${(w.queues || []).join(', ') || '-'}`),
                       h('span', null, `${t('system.queue.processed', 'Processed')}: ${formatCompact(w.processed)}`),
@@ -352,33 +343,33 @@ export default function (runtime) {
                 title: t('system.queue.queuesTitle', 'Registered queues'),
                 action: h(ui.LumiBadge, { label: String(queues.length), tone: 'neutral', appearance: 'soft' }),
               },
-                h('div', { className: 'sys-q__cards' },
+                h('div', { className: 'flex flex-col gap-2' },
                   ...queues.map(q => h('div', { key: q.name, className: 'sys-q__card' },
-                    h('div', { className: 'sys-q__card-top' },
-                      h('div', { className: 'sys-q__row' },
+                    h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
+                      h('div', { className: 'flex items-center gap-2 flex-wrap' },
                         h('strong', null, q.label || q.name),
-                        h('span', { className: 'sys-q__sub sys-q__code' }, q.name)),
+                        h('span', { className: 'text-caption text-muted-foreground font-mono' }, q.name)),
                       h(ui.LumiBadge, { label: q.driver || 'memory', tone: 'info', appearance: 'soft' })),
-                    h('div', { className: 'sys-q__stats' },
+                    h('div', { className: 'flex items-center gap-3 flex-wrap text-caption text-muted-foreground tabular-nums' },
                       h('span', null, `${t('system.queue.workersShort', 'Workers')}: ${(q.workers || []).join(', ') || '-'}`),
                       h('span', null, `${t('system.queue.pendingShort', 'Pending')}: ${q.pending}`),
                       h('span', null, `${t('system.queue.delayedShort', 'Delayed')}: ${q.delayed}`),
                       h('span', null, `${t('system.queue.reservedShort', 'Active')}: ${q.reserved}`),
                       h('span', null, `${t('system.queue.status.failed', 'Failed')}: ${q.failed}`))))))),
-            h('div', { key: 'filters', className: 'sys-q__filters' },
+            h('div', { key: 'filters', className: 'flex items-center justify-between gap-3 flex-wrap' },
               h(admin.LumiSegmented, {
                 value: statusFilter,
                 options: statusOptions,
                 onChange: next => { setStatusFilter(next ?? ''); setPage(1) },
               }),
-              h('div', { className: 'sys-q__tools' },
-                h('div', { style: { minWidth: '160px' } },
+              h('div', { className: 'flex items-center gap-2 flex-wrap' },
+                h('div', { className: 'sys-q__select' },
                   h(ui.LumiSelect, {
                     value: queueFilter,
                     options: queueOptions,
                     onChange: next => { setQueueFilter(next ?? ''); setPage(1) },
                   })),
-                h('div', { style: { minWidth: '200px' } },
+                h('div', { className: 'sys-q__search' },
                   h(ui.LumiInput, {
                     value: keyword,
                     placeholder: t('system.queue.searchPlaceholder', 'Search job ID, task, error...'),
@@ -424,20 +415,20 @@ export default function (runtime) {
               allow.retry ? h(ui.LumiButton, { key: 'retry', label: t('system.action.queueRetry', 'Retry job'), appearance: 'solid', loading: retryingId === detail.id, onClick: () => void retryJob(detail) }) : null,
             ],
           },
-          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--lumi-space-4)' } },
-            h('div', { className: 'sys-q__row' },
+          h('div', { className: 'flex flex-col gap-4' },
+            h('div', { className: 'flex items-center gap-2 flex-wrap' },
               h(ui.LumiBadge, { label: t('system.queue.status.' + (detail.status || 'pending'), detail.status || 'pending'), tone: statusTone(detail.status), appearance: 'soft' }),
               h(ui.LumiBadge, { label: detail.queue || 'default', tone: 'neutral', appearance: 'soft' }),
               detail.worker ? h(ui.LumiBadge, { label: detail.worker, tone: 'neutral', appearance: 'soft' }) : null,
-              h('span', { className: 'sys-q__sub' }, formatDuration(detail.duration_ms))),
-            h('div', { className: 'sys-q__stats' },
-              h('span', { className: 'sys-q__code' }, `ID: ${detail.job_id}`),
+              h('span', { className: 'text-caption text-muted-foreground' }, formatDuration(detail.duration_ms))),
+            h('div', { className: 'flex items-center gap-3 flex-wrap text-caption text-muted-foreground tabular-nums' },
+              h('span', { className: 'font-mono text-caption' }, `ID: ${detail.job_id}`),
               h('span', null, `${t('system.queue.queuedAt', 'Queued at')}: ${formatDateTime(detail.queued_at)}`),
               detail.started_at ? h('span', null, `${t('system.queue.startedAt', 'Started')}: ${formatDateTime(detail.started_at)}`) : null,
               detail.finished_at ? h('span', null, `${t('system.queue.finishedAt', 'Finished')}: ${formatDateTime(detail.finished_at)}`) : null),
-            detail.error ? h('div', { className: 'sys-q__err' }, detail.error) : null,
-            h('div', { className: 'sys-q__stack' },
-              h('span', { className: 'sys-q__panel-title' }, t('system.queue.payload', 'Payload')),
+            detail.error ? h('div', { className: 'p-3 rounded-control bg-error/10 text-error text-caption whitespace-pre-wrap break-words' }, detail.error) : null,
+            h('div', { className: 'flex flex-col gap-2' },
+              h('span', { className: 'text-label font-medium text-muted-foreground' }, t('system.queue.payload', 'Payload')),
               h('pre', { className: 'sys-q__pre' }, prettyJSON(detail.payload)))))
         : null,
       h(ui.LumiDialog, {

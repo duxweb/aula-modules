@@ -1,21 +1,5 @@
 // Search engines management: configure multiple free or API-key web search
 // providers with priority failover, live testing, and agent web.search tool access.
-const STYLE = `
-.ai-search__tools{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
-.ai-search__form{display:flex;flex-direction:column;gap:var(--lumi-space-4)}
-.ai-search__pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(12.5rem,1fr));gap:var(--lumi-space-4)}
-.ai-search__tri{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.75rem,1fr));gap:var(--lumi-space-3)}
-.ai-search__name{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
-.ai-search__driver-note{padding:var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:var(--muted);font-size:var(--lumi-fs-body);color:var(--muted-foreground);display:flex;flex-direction:column;gap:var(--lumi-space-1)}
-.ai-search__test-box{display:flex;flex-direction:column;gap:var(--lumi-space-3);padding:var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card)}
-.ai-search__test-row{display:flex;align-items:center;gap:var(--lumi-space-2)}
-.ai-search__hits{display:flex;flex-direction:column;gap:var(--lumi-space-2);max-height:17.5rem;overflow-y:auto}
-.ai-search__hit{padding:var(--lumi-space-2) var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-control);display:flex;flex-direction:column;gap:2px}
-.ai-search__hit-title{font-weight:var(--lumi-font-weight-medium);color:var(--foreground);text-decoration:none}
-.ai-search__hit-title:hover{text-decoration:underline}
-.ai-search__hit-url{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ai-search__hit-snippet{font-size:var(--lumi-fs-label);color:var(--muted-foreground);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-`
 
 export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
@@ -165,8 +149,8 @@ export default function (runtime) {
         editable ? h(ui.LumiButton, { key: 'save', label: t('ai.save', 'Save'), appearance: 'solid', loading: saving, onClick: save }) : null,
       ],
     },
-    h('div', { className: 'ai-search__form' },
-      h('div', { className: 'ai-search__pair' },
+    h('div', { className: 'flex flex-col gap-4' },
+      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, { label: t('ai.search.driver', 'Search driver'), required: true },
           h(ui.LumiSelect, {
             value: values.driver,
@@ -192,14 +176,14 @@ export default function (runtime) {
           onChange: v => set('name', v),
         })),
       driverMeta
-        ? h('div', { className: 'ai-search__driver-note' },
-            h('div', { className: 'ai-search__name' },
-              h('strong', { style: { color: 'var(--foreground)' } }, driverMeta.label),
+        ? h('div', { className: 'flex flex-col gap-1 p-3 border border-border rounded-control bg-muted text-body text-muted-foreground' },
+            h('div', { className: 'flex items-center gap-2 flex-wrap' },
+              h('strong', { className: 'text-foreground' }, driverMeta.label),
               driverMeta.free ? h(ui.LumiBadge, { label: t('ai.search.freeNoKey', 'Free / No API key'), tone: 'success', appearance: 'soft' }) : null,
               driverMeta.requires_base_url ? h(ui.LumiBadge, { label: t('ai.search.selfHosted', 'Self-hosted URL'), tone: 'info', appearance: 'soft' }) : null),
             h('span', null, driverMeta.description))
         : null,
-      h('div', { className: 'ai-search__pair' },
+      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, {
           label: t('ai.provider.apiKey', 'API key'),
           required: Boolean(driverMeta?.requires_key && !initial?.has_api_key),
@@ -226,7 +210,7 @@ export default function (runtime) {
           value: values.base_url,
           onChange: v => set('base_url', v),
         })),
-      h('div', { className: 'ai-search__tri' },
+      h('div', { className: 'grid grid-cols-1 sm:grid-cols-3 gap-3' },
         h(ui.LumiFormField, { label: t('ai.search.priority', 'Priority'), help: t('ai.search.priorityHelp', 'Smaller runs first'), disabled: !editable, value: String(values.priority), onChange: v => set('priority', v) }),
         h(ui.LumiFormField, { label: t('ai.search.maxResults', 'Max results'), help: '1–20', disabled: !editable, value: String(values.max_results), onChange: v => set('max_results', v) }),
         h(ui.LumiFormField, { label: t('ai.search.timeoutSec', 'Timeout (s)'), help: '3–60', disabled: !editable, value: String(values.timeout_sec), onChange: v => set('timeout_sec', v) })),
@@ -261,12 +245,12 @@ export default function (runtime) {
           placeholder: optionHint?.val || 'value',
           onChange: val => patchOption(index, 'value', val),
         }))))),
-      h('div', { className: 'ai-search__pair' },
+      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiSwitch, { variant: 'card', label: t('ai.search.isDefault', 'Default engine'), disabled: !editable, value: Boolean(values.is_default), onChange: v => set('is_default', Boolean(v)) }),
         h(ui.LumiSwitch, { variant: 'card', label: t('ai.provider.enabled', 'Enabled'), disabled: !editable, value: Boolean(values.enabled), onChange: v => set('enabled', Boolean(v)) })),
-      h('div', { className: 'ai-search__test-box' },
-        h('div', { className: 'ai-search__test-row' },
-          h('div', { style: { flex: 1 } },
+      h('div', { className: 'flex flex-col gap-3 p-3 border border-border rounded-panel bg-card' },
+        h('div', { className: 'flex items-center gap-2' },
+          h('div', { className: 'flex-1 min-w-0' },
             h(ui.LumiInput, {
               value: testQuery,
               placeholder: t('ai.search.testPlaceholder', 'Enter a test query...'),
@@ -279,15 +263,15 @@ export default function (runtime) {
             onClick: runTest,
           })),
         testResult
-          ? h('div', { className: 'ai-search__hits' },
-              h('div', { className: 'ai-search__name' },
+          ? h('div', { className: 'flex flex-col gap-2 max-h-72 overflow-y-auto' },
+              h('div', { className: 'flex items-center gap-2 flex-wrap' },
                 h(ui.LumiBadge, { label: `${testResult.results?.length ?? 0} ${t('ai.search.hits', 'hits')}`, tone: 'success', appearance: 'soft' }),
-                h('span', { style: { fontSize: 'var(--lumi-fs-caption)', color: 'var(--muted-foreground)' } }, `${testResult.duration_ms ?? 0} ms`)),
+                h('span', { className: 'text-caption text-muted-foreground' }, `${testResult.duration_ms ?? 0} ms`)),
               ...(testResult.results || []).map((hit, idx) =>
-                h('div', { key: idx, className: 'ai-search__hit' },
-                  h('a', { className: 'ai-search__hit-title', href: hit.url, target: '_blank', rel: 'noreferrer' }, hit.title || hit.url),
-                  h('span', { className: 'ai-search__hit-url' }, hit.url),
-                  hit.snippet ? h('span', { className: 'ai-search__hit-snippet' }, hit.snippet) : null)))
+                h('div', { key: idx, className: 'flex flex-col gap-1 py-2 px-3 border border-border rounded-control' },
+                  h('a', { className: 'font-medium text-foreground hover:underline', href: hit.url, target: '_blank', rel: 'noreferrer' }, hit.title || hit.url),
+                  h('span', { className: 'text-caption text-muted-foreground truncate' }, hit.url),
+                  hit.snippet ? h('span', { className: 'text-label text-muted-foreground line-clamp-2' }, hit.snippet) : null)))
           : null)))
   }
 
@@ -399,12 +383,11 @@ export default function (runtime) {
     ]
 
     return h(admin.LumiPage, { stack: true, ariaLabel: t('ai.searchEngines', 'Search engines') },
-      h('style', { href: 'ai-search-engines', precedence: 'default' }, STYLE),
       h(admin.LumiPageHeader, {
         title: t('ai.searchEngines', 'Search engines'),
         description: t('ai.search.pageDesc', 'Configure web search providers for the web.search agent tool with priority failover'),
         actions: allow.create
-          ? h('div', { className: 'ai-search__tools' },
+          ? h('div', { className: 'flex items-center gap-2 flex-wrap' },
               h(ui.LumiButton, { label: t('ai.search.create', 'New search engine'), icon: 'plus', appearance: 'solid', onClick: () => setDrawer({}) }))
           : null,
       }),

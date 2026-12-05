@@ -9,18 +9,11 @@ export { fileTools, previewDialog } from './file-tools.js'
 // so the token travels as a header: previews and downloads are fetched as
 // blobs, never linked by address. Built from Lumi components and theme tokens.
 const STYLE = `
-.aula-attach{display:flex;flex-direction:column;min-width:0;border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:var(--card)}
-.aula-attach__head{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap;padding:var(--lumi-space-2) var(--lumi-space-3);border-bottom:1px solid var(--border)}
-.aula-attach__title{flex:1;min-width:0;margin:0;color:var(--muted-foreground);font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-medium)}
-.aula-attach__file{display:none}
-.aula-attach__list{margin:0;padding:0;list-style:none}
 .aula-attach__item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--lumi-space-3);padding:var(--lumi-space-2) var(--lumi-space-3)}
 .aula-attach__item+.aula-attach__item{border-top:1px solid var(--border)}
 .aula-attach__name{display:flex;align-items:center;gap:var(--lumi-space-2);min-width:0}
 .aula-attach__name>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.aula-attach__meta{color:var(--muted-foreground);font-size:var(--lumi-fs-label);white-space:nowrap}
 .aula-attach__actions{display:flex;align-items:center;gap:var(--lumi-space-1)}
-.aula-attach__body{padding:var(--lumi-space-3)}
 .aula-attach__progress{display:flex;align-items:center;gap:var(--lumi-space-3);padding:var(--lumi-space-2) var(--lumi-space-3);border-bottom:1px solid var(--border)}
 .aula-attach__progress>div:first-child{flex:1;min-width:0}
 @media (width < 640px){.aula-attach__item{grid-template-columns:minmax(0,1fr)}.aula-attach__actions{justify-content:flex-end}}
@@ -192,17 +185,17 @@ export default function attachments(runtime) {
     const kindLabel = { exclusive: t('system.attachment.exclusive', 'This record only'), library: t('system.attachment.library', 'From library') }
 
     function body() {
-      if (!ready) return h('div', { className: 'aula-attach__body' }, h(admin.LumiEmptyState, { kind: 'empty', compact: true, title: t('system.attachment.saveFirst', 'Save the record first'), reason: t('system.attachment.saveFirstHint', 'Files can be attached once the record exists'), nextStep: '' }))
-      if (loading) return h('div', { className: 'aula-attach__body', 'aria-busy': 'true' }, h(ui.LumiSpinner, { label: t('system.attachment.loading', 'Loading attachments') }))
-      if (error) return h('div', { className: 'aula-attach__body' }, h(admin.LumiEmptyState, { kind: 'error', compact: true, title: t('system.attachment.loadFailed', 'Could not load attachments'), reason: error, nextStep: t('system.file.retryHint', 'Check the connection, then try again'), actionLabel: t('system.file.retry', 'Try again'), onAction: refresh }))
-      if (!items.length) return h('div', { className: 'aula-attach__body' }, h(admin.LumiEmptyState, { kind: 'empty', compact: true, title: t('system.attachment.empty', 'No attachments'), reason: writable ? t('system.attachment.emptyHint', 'Upload a file or choose one from the library') : '', nextStep: '' }))
-      return h('ul', { className: 'aula-attach__list', 'aria-label': heading },
+      if (!ready) return h('div', { className: 'p-3' }, h(admin.LumiEmptyState, { kind: 'empty', compact: true, title: t('system.attachment.saveFirst', 'Save the record first'), reason: t('system.attachment.saveFirstHint', 'Files can be attached once the record exists'), nextStep: '' }))
+      if (loading) return h('div', { className: 'p-3', 'aria-busy': 'true' }, h(ui.LumiSpinner, { label: t('system.attachment.loading', 'Loading attachments') }))
+      if (error) return h('div', { className: 'p-3' }, h(admin.LumiEmptyState, { kind: 'error', compact: true, title: t('system.attachment.loadFailed', 'Could not load attachments'), reason: error, nextStep: t('system.file.retryHint', 'Check the connection, then try again'), actionLabel: t('system.file.retry', 'Try again'), onAction: refresh }))
+      if (!items.length) return h('div', { className: 'p-3' }, h(admin.LumiEmptyState, { kind: 'empty', compact: true, title: t('system.attachment.empty', 'No attachments'), reason: writable ? t('system.attachment.emptyHint', 'Upload a file or choose one from the library') : '', nextStep: '' }))
+      return h('ul', { className: 'm-0 p-0 list-none', 'aria-label': heading },
         items.map(item => h('li', { key: item.id, className: 'aula-attach__item' },
           h('div', null,
             h('div', { className: 'aula-attach__name' },
               h('span', { title: item.name }, item.name),
               h(ui.LumiBadge, { label: kindLabel[item.kind] ?? item.kind, tone: item.kind === 'library' ? 'info' : 'neutral', appearance: 'soft' })),
-            h('div', { className: 'aula-attach__meta' }, [item.type, tools.bytes(item.size, locale)].filter(Boolean).join(' · '))),
+            h('div', { className: 'text-muted-foreground text-label whitespace-nowrap' }, [item.type, tools.bytes(item.size, locale)].filter(Boolean).join(' · '))),
           h('div', { className: 'aula-attach__actions' },
             tools.previewKind(item)
               ? h(ui.LumiButton, { label: t('system.file.preview', 'Preview'), icon: 'view', appearance: 'ghost', size: 'sm', shape: 'square', onClick: () => setPreview({ file: item, base }) })
@@ -219,13 +212,13 @@ export default function attachments(runtime) {
               : null))))
     }
 
-    return h('section', { className: 'aula-attach', 'aria-label': heading },
+    return h('section', { className: 'flex flex-col min-w-0 border border-border rounded-control bg-card', 'aria-label': heading },
       h('style', { href: 'aula-attachments', precedence: 'default' }, STYLE),
-      h('div', { className: 'aula-attach__head' },
-        h('p', { className: 'aula-attach__title' }, items.length ? heading + ' · ' + items.length : heading),
+      h('div', { className: 'flex items-center gap-2 flex-wrap py-2 px-3 border-b border-border' },
+        h('p', { className: 'flex-1 min-w-0 m-0 text-muted-foreground text-label font-medium' }, items.length ? heading + ' · ' + items.length : heading),
         writable
           ? h(Fragment, null,
-              h('input', { ref: input, className: 'aula-attach__file', type: 'file', multiple: true, accept, tabIndex: -1, 'aria-hidden': true, onChange: event => send(event.target.files) }),
+              h('input', { ref: input, className: 'hidden', type: 'file', multiple: true, accept, tabIndex: -1, 'aria-hidden': true, onChange: event => send(event.target.files) }),
               linkable ? h(ui.LumiButton, { label: t('system.attachment.pick', 'From library'), icon: 'folder-01', appearance: 'outline', size: 'sm', disabled: Boolean(progress), onClick: () => setPicker({ selected: [], linked: [], saving: false }) }) : null,
               h(ui.LumiButton, { label: t('system.file.upload', 'Upload'), icon: 'upload', appearance: 'outline', size: 'sm', loading: Boolean(progress), disabled: Boolean(progress), onClick: () => input.current?.click() }))
           : null),
