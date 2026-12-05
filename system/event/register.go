@@ -146,7 +146,7 @@ func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages,
 	}, event.ListenerName("system.menus.unloaded"))
 	kit.Events().On(aula.ModuleUninstalledEvent, func(ctx context.Context, item *event.EventOf[string]) error {
 		return menus.Uninstall(ctx, item.Payload)
-	}, event.ListenerName("system.menus.uninstalled"))
+	}, event.ListenerName("system.menus.uninstalled"), event.Isolate(false))
 
 	return nil
 }

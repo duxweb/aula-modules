@@ -42,6 +42,20 @@ func TestFirstAdministratorCanAuthenticate(t *testing.T) {
 	if err := bcrypt.CompareHashAndPassword([]byte(admin.PasswordHash), []byte("long-and-secure-password")); err != nil {
 		t.Fatalf("stored password hash does not match the password: %v", err)
 	}
+	input := contract.CreateAdminInput{Username: admin.Username, Password: "long-and-secure-password", Name: "changed"}
+	recovered, err := svc.CreateFirstAdmin(ctx, input)
+	if err != nil || recovered.ID != admin.ID || recovered.Name != admin.Name {
+		t.Fatalf("recover committed account: %+v, %v", recovered, err)
+	}
+	for _, other := range []contract.CreateAdminInput{{Username: input.Username, Password: "wrong-password"}, {Username: "different", Password: input.Password}} {
+		if _, err := svc.CreateFirstAdmin(ctx, other); err == nil {
+			t.Fatal("recovered with different credentials")
+		}
+	}
+	stored, err := db.Use[model.Administrator]().SelectHidden("PasswordHash").Get(ctx)
+	if err != nil || len(stored) != 1 || stored[0].PasswordHash != admin.PasswordHash {
+		t.Fatalf("retries changed account count or hash: count=%d, err=%v", len(stored), err)
+	}
 	result, err := svc.Login(ctx, "admin", "long-and-secure-password", false)
 	if err != nil {
 		t.Fatal(err)

@@ -44,16 +44,26 @@ func (svc *Service) CreateFirstAdmin(ctx context.Context, input contract.CreateA
 	if strings.TrimSpace(input.Username) == "" {
 		return contract.Admin{}, errors.New("username is required")
 	}
-	hash, err := HashPassword(input.Password)
-	if err != nil {
-		return contract.Admin{}, err
-	}
 	count, err := svc.DB.Use[model.Administrator]().Count(ctx)
 	if err != nil {
 		return contract.Admin{}, err
 	}
 	if count != 0 {
+		// Recover the gap between committing the account and finalizing the installer.
+		if count == 1 && len(input.Password) <= 72 {
+			admin, err := svc.DB.Use[model.Administrator]().SelectHidden("PasswordHash").Where("Username", input.Username).First(ctx)
+			if err != nil {
+				return contract.Admin{}, err
+			}
+			if admin != nil && admin.Enabled && admin.Superuser && admin.Username == input.Username && bcrypt.CompareHashAndPassword([]byte(admin.PasswordHash), []byte(input.Password)) == nil {
+				return contract.Admin{ID: admin.ID, Username: admin.Username, Name: admin.Name}, nil
+			}
+		}
 		return contract.Admin{}, errors.New("the first administrator already exists")
+	}
+	hash, err := HashPassword(input.Password)
+	if err != nil {
+		return contract.Admin{}, err
 	}
 	admin, err := svc.DB.Use[model.Administrator]().Create(ctx, &model.Administrator{Username: input.Username, Name: input.Name, PasswordHash: hash, Enabled: true, Superuser: true})
 	if err != nil {
