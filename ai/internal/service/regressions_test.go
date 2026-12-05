@@ -12,11 +12,16 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
+	einomodel "github.com/cloudwego/eino/components/model"
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/ai/internal/model"
+	knowledgeContract "github.com/duxweb/aula-modules/knowledge/contract"
 	"github.com/duxweb/aula/setup"
+	"github.com/duxweb/oro"
+	runaai "github.com/duxweb/runa/ai"
 )
 
 func setupAIRegressionService(t *testing.T) *Service {
@@ -32,7 +37,7 @@ func setupAIRegressionService(t *testing.T) *Service {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close(ctx) })
-	if err := db.Register(&model.SearchEngine{}, &model.APIKey{}, &model.Usage{}); err != nil {
+	if err := db.Register(&model.SearchEngine{}, &model.APIKey{}, &model.Usage{}, &model.Provider{}, &model.Model{}, &model.Assistant{}, &model.AssistantModel{}, &model.Skill{}, &model.MCPServer{}, &model.MCPTool{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Sync(ctx); err != nil {
@@ -178,5 +183,200 @@ func TestPublicSkillHTTPClientSingleton(t *testing.T) {
 	t.Cleanup(func() { skillHTTPClient = prev })
 	if publicSkillHTTPClient() != publicSkillHTTPClient() {
 		t.Fatal("expected publicSkillHTTPClient to return singleton client")
+	}
+}
+
+func TestLazyFailoverInitializationAndRecentGlobalUsage(t *testing.T) {
+	ctx := context.Background()
+	svc := setupAIRegressionService(t)
+
+	var builtModels []string
+	var buildMu sync.Mutex
+	if err := svc.Models.RegisterDriver(benchStubDriver{
+		name: "lazy_stub",
+		fn: func(_ context.Context, cfg runaai.ModelConfig) (einomodel.ToolCallingChatModel, error) {
+			buildMu.Lock()
+			builtModels = append(builtModels, cfg.Model)
+			buildMu.Unlock()
+			return benchStubChatModel{}, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	encKey, err := svc.Secrets.Encrypt("sk-lazy-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prov, err := svc.Kit.DB().Use[model.Provider]().Create(ctx, &model.Provider{
+		Name:             "LazyProv",
+		Protocol:         "lazy_stub",
+		BaseURL:          "https://api.example.com/v1",
+		APIKeyCiphertext: encKey,
+		Enabled:          true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m1, err := svc.Kit.DB().Use[model.Model]().Create(ctx, &model.Model{ProviderID: prov.ID, Name: "Primary", ModelName: "primary-m", Kind: "chat", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m2, err := svc.Kit.DB().Use[model.Model]().Create(ctx, &model.Model{ProviderID: prov.ID, Name: "Backup1", ModelName: "backup-1", Kind: "chat", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m3, err := svc.Kit.DB().Use[model.Model]().Create(ctx, &model.Model{ProviderID: prov.ID, Name: "Backup2", ModelName: "backup-2", Kind: "chat", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	asst, err := svc.Kit.DB().Use[model.Assistant]().Create(ctx, &model.Assistant{Name: "Lazy Agent", ModelStrategy: StrategyFailover, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, mid := range []uint64{m1.ID, m2.ID, m3.ID} {
+		if _, err := svc.Kit.DB().Use[model.AssistantModel]().Create(ctx, &model.AssistantModel{
+			AssistantID: asst.ID,
+			ModelID:     mid,
+			Sort:        i,
+			Weight:      1,
+			Enabled:     true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	candidates, err := svc.ResolveModelRoutes(ctx, asst, 0)
+	if err != nil {
+		t.Fatalf("ResolveModelRoutes: %v", err)
+	}
+	if len(candidates) != 3 {
+		t.Fatalf("got %d candidates, want 3", len(candidates))
+	}
+	if candidates[0].ChatModel == nil {
+		t.Fatal("primary candidate ChatModel should be initialized")
+	}
+	if candidates[1].ChatModel != nil || candidates[2].ChatModel != nil {
+		t.Fatal("backup candidates must not be initialized upfront")
+	}
+	if candidates[1].Model == nil || candidates[1].Provider == nil {
+		t.Fatal("backup candidate metadata must be resolved upfront")
+	}
+	buildMu.Lock()
+	if len(builtModels) != 1 || builtModels[0] != "primary-m" {
+		t.Fatalf("expected only primary-m built upfront, got %v", builtModels)
+	}
+	buildMu.Unlock()
+
+	// Lazily initialize backup-1 on failover.
+	cm, err := svc.EnsureCandidateChatModel(ctx, &candidates[1])
+	if err != nil || cm == nil {
+		t.Fatalf("EnsureCandidateChatModel backup-1: cm=%v err=%v", cm, err)
+	}
+	buildMu.Lock()
+	if len(builtModels) != 2 || builtModels[1] != "backup-1" {
+		t.Fatalf("expected backup-1 built on demand, got %v", builtModels)
+	}
+	buildMu.Unlock()
+
+	// Verify recentGlobalUsage SQL aggregation.
+	if _, err := svc.Kit.DB().Use[model.Usage]().Create(ctx, &model.Usage{ModelID: m1.ID, TotalTokens: 500, Source: "admin_chat", Status: "success"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Kit.DB().Use[model.Usage]().Create(ctx, &model.Usage{ModelID: m1.ID, PromptTokens: 120, CompletionTokens: 80, Source: "admin_chat", Status: "success"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Kit.DB().Use[model.Usage]().Create(ctx, &model.Usage{ModelID: m2.ID, TotalTokens: 0, PromptTokens: 0, CompletionTokens: 0, Source: "admin_chat", Status: "success"}); err != nil {
+		t.Fatal(err)
+	}
+	counts := svc.recentGlobalUsage(ctx)
+	if counts[m1.ID] != 700 || counts[m2.ID] != 1 {
+		t.Fatalf("unexpected recentGlobalUsage counts: %v (want m1=700, m2=1)", counts)
+	}
+}
+
+func TestAssistantMetaCacheAndInvalidation(t *testing.T) {
+	ctx := context.Background()
+	svc := setupAIRegressionService(t)
+
+	var kbCalls atomic.Int64
+	if err := aula.Handle(svc.Kit, knowledgeContract.BasesList, func(_ context.Context, in knowledgeContract.BasesListInput) ([]knowledgeContract.BaseSummary, error) {
+		n := kbCalls.Add(1)
+		return []knowledgeContract.BaseSummary{{ID: in.IDs[0], Name: fmt.Sprintf("KB-%d", n), Enabled: true}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	sk, err := svc.Kit.DB().Use[model.Skill]().Create(ctx, &model.Skill{
+		Slug:        "meta-skill",
+		Name:        "Skill V1",
+		Description: "v1",
+		Content:     "body",
+		InjectMode:  "on_demand",
+		Enabled:     true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := svc.Kit.DB().Use[model.MCPServer]().Create(ctx, &model.MCPServer{
+		Name:      "MCP V1",
+		Transport: "streamable_http",
+		Endpoint:  "https://mcp.example.com/v1",
+		Enabled:   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Kit.DB().Use[model.MCPTool]().Create(ctx, &model.MCPTool{
+		ServerID:    srv.ID,
+		Name:        "search",
+		Description: "desc-v1",
+		InputSchema: `{"type":"object"}`,
+		Risk:        "read",
+		Enabled:     true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	asst := &model.Assistant{
+		SkillIDs: fmt.Sprintf("[%d]", sk.ID),
+	}
+	boundMCP := []string{fmt.Sprintf("%d:search", srv.ID)}
+
+	// Prime caches.
+	skills1, err := svc.loadAssistantSkillsCached(ctx, asst)
+	if err != nil || len(skills1) != 1 || skills1[0].Name != "Skill V1" {
+		t.Fatalf("initial skills: %+v err=%v", skills1, err)
+	}
+	bases1, err := svc.loadAssistantKnowledgeBasesCached(ctx, []uint64{42})
+	if err != nil || len(bases1) != 1 || bases1[0].Name != "KB-1" {
+		t.Fatalf("initial bases: %+v err=%v", bases1, err)
+	}
+	mcp1, err := svc.loadBoundMCPToolsCached(ctx, boundMCP)
+	if err != nil || len(mcp1) != 1 || mcp1[0].description != "desc-v1" {
+		t.Fatalf("initial mcp: %+v err=%v", mcp1, err)
+	}
+
+	// Mutate underlying DB records without invalidation -> cache hit returns cached values.
+	if _, err := svc.Kit.DB().Use[model.Skill]().Where("ID", sk.ID).Update(ctx, oro.Map{"Name": "Skill V2"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Kit.DB().Use[model.MCPTool]().Where("ServerID", srv.ID).Update(ctx, oro.Map{"Description": "desc-v2"}); err != nil {
+		t.Fatal(err)
+	}
+	skillsCached, _ := svc.loadAssistantSkillsCached(ctx, asst)
+	basesCached, _ := svc.loadAssistantKnowledgeBasesCached(ctx, []uint64{42})
+	mcpCached, _ := svc.loadBoundMCPToolsCached(ctx, boundMCP)
+	if skillsCached[0].Name != "Skill V1" || basesCached[0].Name != "KB-1" || mcpCached[0].description != "desc-v1" || kbCalls.Load() != 1 {
+		t.Fatalf("expected cache hits before invalidation: skill=%q kb=%q mcp=%q kbCalls=%d", skillsCached[0].Name, basesCached[0].Name, mcpCached[0].description, kbCalls.Load())
+	}
+
+	// Synchronously invalidate cache -> fresh values loaded.
+	svc.InvalidateAssistantMetaCache()
+	skills2, _ := svc.loadAssistantSkillsCached(ctx, asst)
+	bases2, _ := svc.loadAssistantKnowledgeBasesCached(ctx, []uint64{42})
+	mcp2, _ := svc.loadBoundMCPToolsCached(ctx, boundMCP)
+	if skills2[0].Name != "Skill V2" || bases2[0].Name != "KB-2" || mcp2[0].description != "desc-v2" || kbCalls.Load() != 2 {
+		t.Fatalf("expected fresh reads after invalidation: skill=%q kb=%q mcp=%q kbCalls=%d", skills2[0].Name, bases2[0].Name, mcp2[0].description, kbCalls.Load())
 	}
 }

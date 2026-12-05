@@ -2,8 +2,12 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/duxweb/aula"
@@ -65,5 +69,189 @@ func TestRetryQueueJobRejectsTruncatedPayload(t *testing.T) {
 	}
 	if _, err := ops.RetryQueueJob(ctx, rec.ID); err == nil || !strings.Contains(err.Error(), "truncated") {
 		t.Fatalf("expected truncated payload rejection, got %v", err)
+	}
+}
+
+func TestRunJobDistributedLockAndLocalFallback(t *testing.T) {
+	ctx := context.Background()
+	db, err := oro.Open(oro.Config{Connections: map[string]oro.ConnectionConfig{"default": {Driver: sqlite.Open(":memory:")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close(ctx) })
+	if err := db.Register(&model.ScheduledJob{}, &model.ScheduleRunLog{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	app := aula.New().Database(db)
+	kit := app.Kit()
+
+	started := make(chan struct{}, 1)
+	releaseTask := make(chan struct{})
+	var runs atomic.Int32
+	if err := kit.AddScheduledTask(aula.ScheduledTask{
+		Key:   "test.blocking",
+		Label: "Blocking Task",
+	}, func(_ context.Context, _ map[string]any) error {
+		runs.Add(1)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-releaseTask
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Freeze(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Runa().Shutdown(ctx) })
+
+	opsNodeA := NewOps(kit)
+	opsNodeB := NewOps(kit) // distinct OpsService instance sharing kit.Locker()
+
+	job, err := opsNodeA.CreateJob(ctx, ScheduledJobInput{
+		Name:            "No Overlap",
+		TaskKey:         "test.blocking",
+		CronExpr:        "0 * * * *",
+		Mode:            "direct",
+		AllowConcurrent: false,
+		Enabled:         true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	var firstLog *model.ScheduleRunLog
+	var firstErr error
+	go func() {
+		defer wg.Done()
+		firstLog, firstErr = opsNodeA.RunJob(ctx, job.ID, "manual")
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for first task execution")
+	}
+
+	// Second instance sharing distributed kit.Locker() must skip concurrent run.
+	secondLog, secondErr := opsNodeB.RunJob(ctx, job.ID, "cron")
+	if secondErr != nil {
+		t.Fatalf("second RunJob unexpected err: %v", secondErr)
+	}
+	if secondLog == nil || secondLog.Status != "skipped" {
+		t.Fatalf("expected skipped status on concurrent run, got %+v", secondLog)
+	}
+
+	close(releaseTask)
+	wg.Wait()
+	if firstErr != nil || firstLog == nil || firstLog.Status != "succeeded" {
+		t.Fatalf("first RunJob failed: log=%+v err=%v", firstLog, firstErr)
+	}
+	if runs.Load() != 1 {
+		t.Fatalf("expected 1 execution, got %d", runs.Load())
+	}
+
+	// Verify local fallback when kit/locker is nil.
+	localOps := NewOps(nil)
+	rel1, ok1, err1 := localOps.acquireJobRunGuard(ctx, 99)
+	if err1 != nil || !ok1 || rel1 == nil {
+		t.Fatalf("local fallback first acquire failed: ok=%v err=%v", ok1, err1)
+	}
+	_, ok2, err2 := localOps.acquireJobRunGuard(ctx, 99)
+	if err2 != nil || ok2 {
+		t.Fatalf("local fallback should reject concurrent acquire: ok=%v err=%v", ok2, err2)
+	}
+	rel1()
+	rel3, ok3, err3 := localOps.acquireJobRunGuard(ctx, 99)
+	if err3 != nil || !ok3 || rel3 == nil {
+		t.Fatalf("local fallback re-acquire after release failed: ok=%v err=%v", ok3, err3)
+	}
+	rel3()
+}
+
+func TestReloadSchedulerSerializedAndGenerationGuarded(t *testing.T) {
+	ctx := context.Background()
+	db, err := oro.Open(oro.Config{Connections: map[string]oro.ConnectionConfig{"default": {Driver: sqlite.Open(":memory:")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close(ctx) })
+	if err := db.Register(&model.ScheduledJob{}, &model.ScheduleRunLog{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	app := aula.New().Database(db)
+	kit := app.Kit()
+	if err := kit.AddScheduledTask(aula.ScheduledTask{Key: "test.noop", Label: "Noop"}, func(context.Context, map[string]any) error {
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Freeze(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Runa().Shutdown(ctx) })
+
+	ops := NewOps(kit)
+	if err := ops.StartScheduler(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ops.StopScheduler(ctx) })
+
+	for i := range 3 {
+		if _, err := ops.CreateJob(ctx, ScheduledJobInput{
+			Name:     fmt.Sprintf("Job %d", i+1),
+			TaskKey:  "test.noop",
+			CronExpr: "0 * * * *",
+			Mode:     "direct",
+			Enabled:  true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var wg sync.WaitGroup
+	for range 12 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := ops.ReloadScheduler(ctx); err != nil {
+				t.Errorf("ReloadScheduler: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+
+	ops.mu.Lock()
+	runner := ops.runner
+	gen := ops.reloadGen
+	ops.mu.Unlock()
+	if runner == nil || len(runner.Entries()) != 3 {
+		t.Fatalf("expected 3 active cron entries after concurrent reloads, got runner=%v entries=%d", runner != nil, len(runner.Entries()))
+	}
+	if gen < 12 {
+		t.Fatalf("expected monotonic generation >= 12, got %d", gen)
+	}
+
+	if err := ops.StopScheduler(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := ops.ReloadScheduler(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ops.mu.Lock()
+	stoppedRunner := ops.runner
+	ops.mu.Unlock()
+	if stoppedRunner != nil {
+		t.Fatal("ReloadScheduler must not install a runner after StopScheduler")
 	}
 }

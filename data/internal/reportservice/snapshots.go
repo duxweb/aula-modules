@@ -1,11 +1,13 @@
 package reportservice
 
 import (
+	"container/list"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/duxweb/aula"
@@ -14,7 +16,96 @@ import (
 	"github.com/duxweb/runa/lock"
 )
 
-const snapshotLimit = 100000
+const (
+	snapshotLimit           = 100000
+	maxSnapshotCacheEntries = 16
+)
+
+type snapshotCacheKey struct {
+	id        uint64
+	updatedAt int64
+}
+
+type snapshotCacheItem struct {
+	key  snapshotCacheKey
+	data *aula.ReportResult
+}
+
+type snapshotLRUCache struct {
+	mu      sync.Mutex
+	maxSize int
+	items   map[snapshotCacheKey]*list.Element
+	order   *list.List
+}
+
+func newSnapshotLRUCache(maxSize int) *snapshotLRUCache {
+	if maxSize <= 0 {
+		maxSize = maxSnapshotCacheEntries
+	}
+	return &snapshotLRUCache{
+		maxSize: maxSize,
+		items:   make(map[snapshotCacheKey]*list.Element, maxSize),
+		order:   list.New(),
+	}
+}
+
+func (c *snapshotLRUCache) get(key snapshotCacheKey) (*aula.ReportResult, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	elem, ok := c.items[key]
+	if !ok {
+		return nil, false
+	}
+	c.order.MoveToFront(elem)
+	return elem.Value.(*snapshotCacheItem).data, true
+}
+
+func (c *snapshotLRUCache) put(key snapshotCacheKey, data *aula.ReportResult) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem, ok := c.items[key]; ok {
+		c.order.MoveToFront(elem)
+		elem.Value.(*snapshotCacheItem).data = data
+		return
+	}
+	elem := c.order.PushFront(&snapshotCacheItem{key: key, data: data})
+	c.items[key] = elem
+	for c.order.Len() > c.maxSize {
+		tail := c.order.Back()
+		if tail == nil {
+			break
+		}
+		c.order.Remove(tail)
+		delete(c.items, tail.Value.(*snapshotCacheItem).key)
+	}
+}
+
+func (s *Service) decodeSnapshot(ctx context.Context, snap *model.ReportSnapshot) (*aula.ReportResult, error) {
+	key := snapshotCacheKey{id: snap.ID, updatedAt: snap.UpdatedAt.UnixNano()}
+	if cached, ok := s.snapshotCache().get(key); ok {
+		return cached, nil
+	}
+	payload := snap.Payload
+	if len(payload) == 0 {
+		row, err := s.Kit.DB().Use[model.ReportSnapshot]().UsePrimary().Select("Payload", "UpdatedAt").Where("ID", snap.ID).First(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if row == nil {
+			return nil, reportMissing()
+		}
+		payload = row.Payload
+		if !row.UpdatedAt.IsZero() {
+			key.updatedAt = row.UpdatedAt.UnixNano()
+		}
+	}
+	var data aula.ReportResult
+	if err := json.Unmarshal(payload, &data); err != nil {
+		return nil, err
+	}
+	s.snapshotCache().put(key, &data)
+	return &data, nil
+}
 
 // revision includes dataset metadata so a removed field cannot survive in cached data.
 func (p *PreparedQuery) revision() (string, error) {
@@ -52,7 +143,7 @@ func (s *Service) Query(ctx context.Context, in QueryInput) (QueryOutput, error)
 		if err != nil {
 			return QueryOutput{}, err
 		}
-		q = q.Where("Status", "succeeded")
+		q = q.Select("ID", "UpdatedAt", "GeneratedAt").Where("Status", "succeeded")
 		if in.SnapshotID != 0 {
 			q = q.Where("ID", in.SnapshotID)
 		}
@@ -78,13 +169,14 @@ func (s *Service) Query(ctx context.Context, in QueryInput) (QueryOutput, error)
 			}
 		}
 		if snapshot != nil {
-			var data aula.ReportResult
-			if err = json.Unmarshal(snapshot.Payload, &data); err != nil {
+			decoded, err := s.decodeSnapshot(ctx, snapshot)
+			if err != nil {
 				return QueryOutput{}, err
 			}
-			start, end := pageBounds(p.Query.Page, p.Query.PageSize, len(data.Rows))
-			data.Rows = data.Rows[start:end]
-			return QueryOutput{&data, QueryMeta{Source: "snapshot", SnapshotID: snapshot.ID, GeneratedAt: snapshot.GeneratedAt, DurationMs: time.Since(started).Milliseconds()}}, nil
+			start, end := pageBounds(p.Query.Page, p.Query.PageSize, len(decoded.Rows))
+			paged := *decoded
+			paged.Rows = slices.Clone(decoded.Rows[start:end])
+			return QueryOutput{&paged, QueryMeta{Source: "snapshot", SnapshotID: snapshot.ID, GeneratedAt: snapshot.GeneratedAt, DurationMs: time.Since(started).Milliseconds()}}, nil
 		}
 		if in.SnapshotID != 0 {
 			return QueryOutput{}, reportMissing()

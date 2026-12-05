@@ -257,6 +257,7 @@ func registerSkills(kit *aula.Kit) error {
 			return nil, ctx.Error(http.StatusNotFound, "Skill not found")
 		}
 		_, _ = state.Kit.DB().Use[model.SkillFile]().Where("SkillID", in.ID).Delete(ctx.Context())
+		state.InvalidateAssistantMetaCache()
 		resp := map[string]any{"deleted": true}
 		return &resp, nil
 	}).Summary("Delete an AI skill")
@@ -281,6 +282,7 @@ func (state *controller) saveSkill(ctx *route.Context, id uint64, input skillPay
 			if _, err := state.Kit.DB().Use[model.Skill]().Where("ID", id).Update(callCtx, oro.Map{"Enabled": *input.Enabled}); err != nil {
 				return skillView{}, err
 			}
+			state.InvalidateAssistantMetaCache()
 			existing.Enabled = *input.Enabled
 			fileCount, _ := state.Kit.DB().Use[model.SkillFile]().Where("SkillID", id).Count(callCtx)
 			return skillToView(existing, int(fileCount), nil), nil
@@ -387,6 +389,7 @@ func (state *controller) saveSkill(ctx *route.Context, id uint64, input skillPay
 			return skillView{}, err
 		}
 	}
+	state.InvalidateAssistantMetaCache()
 	reloaded, err := state.Kit.DB().Use[model.Skill]().Where("ID", skillID).First(callCtx)
 	if err != nil {
 		return skillView{}, err

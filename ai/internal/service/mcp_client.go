@@ -318,6 +318,7 @@ func (state *Service) SyncMCPServer(ctx context.Context, serverID uint64) ([]mod
 		"LastSyncedAt": &now,
 		"LastError":    "",
 	})
+	state.InvalidateAssistantMetaCache()
 
 	updated, err := state.Kit.DB().Use[model.MCPTool]().Where("ServerID", server.ID).OrderBy("Name").Get(ctx)
 	if err != nil {
@@ -360,9 +361,56 @@ func (state *Service) InvokeMCPTool(ctx context.Context, server *model.MCPServer
 
 // registerBoundMCPTools mounts selected `"<serverID>:<toolName>"` MCP tools into a per-turn registry.
 func (state *Service) registerBoundMCPTools(ctx context.Context, registry *tool.Registry, bound []string) error {
-	if len(bound) == 0 {
-		return nil
+	resolved, err := state.loadBoundMCPToolsCached(ctx, bound)
+	if err != nil || len(resolved) == 0 {
+		return err
 	}
+	for _, item := range resolved {
+		var schema tool.Schema
+		if err := json.Unmarshal([]byte(item.inputSchema), &schema); err != nil {
+			_ = json.Unmarshal([]byte(`{"type":"object","properties":{}}`), &schema)
+		}
+		risk := tool.Read
+		if item.risk == string(tool.Write) {
+			risk = tool.Write
+		}
+		server := item.server
+		headers := item.headers
+		remoteName := item.remoteName
+		if err := registry.Register(tool.Remote{
+			Info: tool.Info{
+				Name:        item.registeredName,
+				Description: item.description,
+				Permission:  "ai.mcp.invoke",
+				Risk:        risk,
+				InputSchema: &schema,
+			},
+			Handler: func(callCtx context.Context, input json.RawMessage) (json.RawMessage, error) {
+				return state.InvokeMCPTool(callCtx, server, headers, remoteName, input)
+			},
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (state *Service) loadBoundMCPToolsCached(ctx context.Context, bound []string) ([]resolvedMCPTool, error) {
+	if len(bound) == 0 {
+		return nil, nil
+	}
+	key := strings.Join(bound, "\x00")
+	cache := state.assistantMeta()
+	now := time.Now()
+	cache.mu.RLock()
+	entry, ok := cache.mcp[key]
+	startGen := cache.gen
+	ttl := cache.ttl
+	cache.mu.RUnlock()
+	if ok && now.Before(entry.expiresAt) {
+		return append([]resolvedMCPTool(nil), entry.items...), nil
+	}
+
 	wanted := map[uint64]map[string]bool{}
 	serverIDs := make([]any, 0)
 	seenServer := map[uint64]bool{}
@@ -385,11 +433,11 @@ func (state *Service) registerBoundMCPTools(ctx context.Context, registry *tool.
 		}
 	}
 	if len(serverIDs) == 0 {
-		return nil
+		return nil, nil
 	}
 	servers, err := state.Kit.DB().Use[model.MCPServer]().SelectHidden("HeadersCiphertext").Where("Enabled", true).Where(oro.Field("ID").In(serverIDs...)).Get(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	serverMap := map[uint64]*model.MCPServer{}
 	headerMap := map[uint64]map[string]string{}
@@ -399,49 +447,43 @@ func (state *Service) registerBoundMCPTools(ctx context.Context, registry *tool.
 		headerMap[s.ID] = h
 	}
 	if len(serverMap) == 0 {
-		return nil
+		cache.mu.Lock()
+		if cache.gen == startGen {
+			cache.mcp[key] = cachedMCPToolsEntry{items: nil, expiresAt: time.Now().Add(ttl)}
+		}
+		cache.mu.Unlock()
+		return nil, nil
 	}
 	tools, err := state.Kit.DB().Use[model.MCPTool]().Where("Enabled", true).Where(oro.Field("ServerID").In(serverIDs...)).Get(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	out := make([]resolvedMCPTool, 0, len(tools))
 	for _, item := range tools {
 		server := serverMap[item.ServerID]
 		if server == nil || !wanted[item.ServerID][item.Name] {
 			continue
 		}
-		var schema tool.Schema
-		if err := json.Unmarshal([]byte(item.InputSchema), &schema); err != nil {
-			_ = json.Unmarshal([]byte(`{"type":"object","properties":{}}`), &schema)
-		}
-		risk := tool.Read
-		if item.Risk == string(tool.Write) {
-			risk = tool.Write
-		}
-		// Namespace remote tool names so two MCP servers never collide.
-		registeredName := fmt.Sprintf("mcp_%d_%s", server.ID, sanitizeMCPToolName(item.Name))
-		remoteName := item.Name
-		headers := headerMap[server.ID]
 		desc := item.Description
 		if desc == "" {
-			desc = fmt.Sprintf("MCP tool %s on %s", remoteName, server.Name)
+			desc = fmt.Sprintf("MCP tool %s on %s", item.Name, server.Name)
 		}
-		if err := registry.Register(tool.Remote{
-			Info: tool.Info{
-				Name:        registeredName,
-				Description: desc,
-				Permission:  "ai.mcp.invoke",
-				Risk:        risk,
-				InputSchema: &schema,
-			},
-			Handler: func(callCtx context.Context, input json.RawMessage) (json.RawMessage, error) {
-				return state.InvokeMCPTool(callCtx, server, headers, remoteName, input)
-			},
-		}); err != nil {
-			return err
-		}
+		out = append(out, resolvedMCPTool{
+			server:         server,
+			headers:        headerMap[server.ID],
+			registeredName: fmt.Sprintf("mcp_%d_%s", server.ID, sanitizeMCPToolName(item.Name)),
+			remoteName:     item.Name,
+			description:    desc,
+			risk:           item.Risk,
+			inputSchema:    item.InputSchema,
+		})
 	}
-	return nil
+	cache.mu.Lock()
+	if cache.gen == startGen {
+		cache.mcp[key] = cachedMCPToolsEntry{items: out, expiresAt: time.Now().Add(ttl)}
+	}
+	cache.mu.Unlock()
+	return append([]resolvedMCPTool(nil), out...), nil
 }
 
 func sanitizeMCPToolName(name string) string {

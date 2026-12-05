@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"time"
 
@@ -100,7 +102,7 @@ func (s *Service) Export(ctx context.Context, in ExportInput) (*model.ReportExpo
 	if !in.Async {
 		queryCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
 		defer cancel()
-		first, err := s.exportPage(queryCtx, prep, in.QueryInput, 1)
+		first, lastID, hasLastID, err := s.exportFirstPage(queryCtx, prep, in.QueryInput)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -108,7 +110,7 @@ func (s *Service) Export(ctx context.Context, in ExportInput) (*model.ReportExpo
 			return nil, nil, aula.FieldErrors("Export exceeds 100,000 rows", nil)
 		}
 		if first.Total <= immediateLimit {
-			file, _, err := s.renderExport(queryCtx, prep, in, first, immediateLimit)
+			file, _, err := s.renderExport(queryCtx, prep, in, first, lastID, hasLastID, immediateLimit)
 			return nil, file, err
 		}
 	}
@@ -170,6 +172,119 @@ func (s *Service) recoverExports(ctx context.Context, now time.Time) error {
 	return failures
 }
 
+// keysetExportOrder reports whether an ungrouped detail export can paginate by
+// primary key (`id > lastID` or `id < lastID`) without altering row ordering.
+func keysetExportOrder(p *PreparedQuery) (string, bool) {
+	if p == nil || p.Query.Mode != "detail" || len(p.Query.GroupBy) > 0 {
+		return "", false
+	}
+	var op string
+	switch len(p.Query.Sort) {
+	case 0:
+		switch p.dataset.DefaultSort {
+		case "", "id":
+			op = "gt"
+		case "-id":
+			op = "lt"
+		default:
+			return "", false
+		}
+	case 1:
+		switch p.Query.Sort[0] {
+		case "id":
+			op = "gt"
+		case "-id":
+			op = "lt"
+		default:
+			return "", false
+		}
+	default:
+		return "", false
+	}
+	for _, f := range p.dataset.Fields {
+		if f.Name == "id" {
+			if !f.Filterable || f.Type != "number" {
+				return "", false
+			}
+			if len(f.Operators) > 0 && !slices.Contains(f.Operators, op) {
+				return "", false
+			}
+			return op, true
+		}
+	}
+	return "", false
+}
+
+func (s *Service) executeKeysetExportPage(ctx context.Context, p *PreparedQuery, op string, lastID any, hasLastID bool, size int) (*aula.ReportResult, any, bool, error) {
+	q := p.Query
+	q.WithTotals = false
+	q.Page = 1
+	q.PageSize = size
+	if !slices.Contains(q.Fields, "id") {
+		q.Fields = append(slices.Clone(q.Fields), "id")
+	}
+	if hasLastID {
+		q.AndFilters = append(slices.Clone(q.AndFilters), aula.ReportFilter{
+			Field:    "id",
+			Operator: op,
+			Value:    lastID,
+		})
+	}
+	r, err := s.Kit.QueryReportDataset(ctx, q)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if r == nil {
+		return nil, nil, false, invalid("Dataset returned no result")
+	}
+	var nextID any
+	var hasNext bool
+	if len(r.Rows) > 0 {
+		if idVal, ok := r.Rows[len(r.Rows)-1]["id"]; ok && idVal != nil {
+			nextID = idVal
+			hasNext = true
+		}
+	}
+	out := &aula.ReportResult{Columns: p.output, Rows: make([]map[string]any, 0, len(r.Rows)), Total: r.Total}
+	for _, src := range r.Rows {
+		env := maps.Clone(src)
+		if env == nil {
+			env = map[string]any{}
+		}
+		for _, c := range p.columns {
+			if c.Kind == "field" {
+				env[c.Key] = src[c.Field]
+			}
+		}
+		if err = p.rowProgram.Eval(env); err != nil {
+			return nil, nil, false, invalid("Formula evaluation: %v", err)
+		}
+		row := map[string]any{}
+		for _, col := range p.output {
+			row[col.Name] = env[col.Name]
+		}
+		for _, name := range p.drillVars {
+			if _, exists := row[name]; !exists {
+				if val, ok := env[name]; ok {
+					row[name] = val
+				}
+			}
+		}
+		out.Rows = append(out.Rows, row)
+	}
+	return out, nextID, hasNext, nil
+}
+
+func (s *Service) exportFirstPage(ctx context.Context, p *PreparedQuery, in QueryInput) (*aula.ReportResult, any, bool, error) {
+	if in.SnapshotID == 0 {
+		if op, ok := keysetExportOrder(p); ok {
+			return s.executeKeysetExportPage(ctx, p, op, nil, false, 200)
+		}
+	}
+	res, err := s.exportPage(ctx, p, in, 1)
+	return res, nil, false, err
+}
+
 func (s *Service) exportPage(ctx context.Context, p *PreparedQuery, in QueryInput, page int) (*aula.ReportResult, error) {
 	if in.SnapshotID != 0 {
 		if p.Definition.ID == 0 || p.Definition.Refresh.Mode != "scheduled" || len(in.Filters)+len(in.Sort) > 0 || in.View != "" {
@@ -179,27 +294,27 @@ func (s *Service) exportPage(ctx context.Context, p *PreparedQuery, in QueryInpu
 		if err != nil {
 			return nil, err
 		}
-		snap, err := q.Select("Payload").Where("ID", in.SnapshotID).Where("Status", "succeeded").First(ctx)
+		snap, err := q.Select("ID", "UpdatedAt", "GeneratedAt").Where("ID", in.SnapshotID).Where("Status", "succeeded").First(ctx)
 		if err != nil {
 			return nil, err
 		}
 		if snap == nil {
 			return nil, reportMissing()
 		}
-		var data aula.ReportResult
-		if err = json.Unmarshal([]byte(snap.Payload), &data); err != nil {
+		data, err := s.decodeSnapshot(ctx, snap)
+		if err != nil {
 			return nil, err
 		}
 		// Snapshot payloads contain the complete result and can be encoded in one pass.
 		if data.Total != int64(len(data.Rows)) {
 			return nil, invalid("Snapshot is incomplete")
 		}
-		return &data, nil
+		return data, nil
 	}
 	return s.executePage(ctx, p, page, 200, false)
 }
 
-func (s *Service) renderExport(ctx context.Context, p *PreparedQuery, in ExportInput, first *aula.ReportResult, limit int64) (out *ExportFile, count int64, err error) {
+func (s *Service) renderExport(ctx context.Context, p *PreparedQuery, in ExportInput, first *aula.ReportResult, lastID any, hasLastID bool, limit int64) (out *ExportFile, count int64, err error) {
 	f, err := os.CreateTemp("", "aula-report-*")
 	if err != nil {
 		return nil, 0, err
@@ -251,12 +366,16 @@ func (s *Service) renderExport(ctx context.Context, p *PreparedQuery, in ExportI
 			return nil, 0, err
 		}
 	}
+	keysetOp, useKeyset := "", false
+	if in.SnapshotID == 0 {
+		keysetOp, useKeyset = keysetExportOrder(p)
+	}
 	batch := first
 	for page := 1; ; page++ {
 		if err = ctx.Err(); err != nil {
 			return nil, 0, err
 		}
-		if batch.Total > limit || count+int64(len(batch.Rows)) > limit {
+		if first.Total > limit || count+int64(len(batch.Rows)) > limit {
 			return nil, 0, aula.FieldErrors("Export row limit exceeded", nil)
 		}
 		for _, row := range batch.Rows {
@@ -301,7 +420,13 @@ func (s *Service) renderExport(ctx context.Context, p *PreparedQuery, in ExportI
 		if len(batch.Rows) == 0 || count >= first.Total {
 			break
 		}
-		batch, err = s.exportPage(ctx, p, in.QueryInput, page+1)
+		if useKeyset && hasLastID {
+			remaining := int(first.Total - count)
+			pageSize := min(200, remaining)
+			batch, lastID, hasLastID, err = s.executeKeysetExportPage(ctx, p, keysetOp, lastID, true, pageSize)
+		} else {
+			batch, err = s.exportPage(ctx, p, in.QueryInput, page+1)
+		}
 		if err != nil {
 			return nil, 0, err
 		}
@@ -406,11 +531,11 @@ func (s *Service) generateExport(ctx context.Context, id uint64) (err error) {
 	if err != nil {
 		return err
 	}
-	first, err := s.exportPage(authorized, prep, input, 1)
+	first, lastID, hasLastID, err := s.exportFirstPage(authorized, prep, input)
 	if err != nil {
 		return err
 	}
-	f, count, err := s.renderExport(authorized, prep, ExportInput{QueryInput: input, Format: row.Format}, first, exportLimit)
+	f, count, err := s.renderExport(authorized, prep, ExportInput{QueryInput: input, Format: row.Format}, first, lastID, hasLastID, exportLimit)
 	if err != nil {
 		return err
 	}

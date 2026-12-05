@@ -35,7 +35,11 @@ func (c controller) registerMarket() {
 	g := c.kit.Admin().Resource("/extensions/market").Name("extensions.market")
 
 	g.Get("list", "/modules", func(r *route.Context) error {
-		items, errs := c.s.FetchModules(r.Context())
+		ctx := r.Context()
+		if q := r.Request().URL.Query().Get("refresh"); q == "1" || q == "true" {
+			ctx = service.WithMarketRefresh(ctx)
+		}
+		items, errs := c.s.FetchModules(ctx)
 		return r.JSON(map[string]any{"data": items, "meta": map[string]any{"total": len(items), "source_errors": errs}})
 	}).Summary("List modules and plugins from configured sources").Schema(route.TypedSchema[empty, map[string]any]())
 
@@ -90,7 +94,11 @@ func (c controller) registerMarket() {
 		if !c.kit.HasHandler(aula.SkillsInstallRequest.Name()) {
 			return r.JSON(map[string]any{"data": []any{}, "meta": map[string]any{"available": false}})
 		}
-		items, errs := c.s.FetchSkills(r.Context())
+		ctx := r.Context()
+		if q := r.Request().URL.Query().Get("refresh"); q == "1" || q == "true" {
+			ctx = service.WithMarketRefresh(ctx)
+		}
+		items, errs := c.s.FetchSkills(ctx)
 		return r.JSON(map[string]any{"data": items, "meta": map[string]any{"available": true, "total": len(items), "source_errors": errs}})
 	}).SkipPermission().Summary("List pure-text skills from configured sources").Schema(route.TypedSchema[empty, map[string]any]())
 
@@ -135,7 +143,11 @@ func (c controller) registerMarket() {
 		if !c.kit.HasHandler(aula.MCPInstallRequest.Name()) {
 			return r.JSON(map[string]any{"data": []any{}, "meta": map[string]any{"available": false}})
 		}
-		items, errs := c.s.FetchMCP(r.Context())
+		ctx := r.Context()
+		if q := r.Request().URL.Query().Get("refresh"); q == "1" || q == "true" {
+			ctx = service.WithMarketRefresh(ctx)
+		}
+		items, errs := c.s.FetchMCP(ctx)
 		return r.JSON(map[string]any{"data": items, "meta": map[string]any{"available": true, "total": len(items), "source_errors": errs}})
 	}).SkipPermission().Summary("List remote HTTP/SSE MCP servers from configured sources").Schema(route.TypedSchema[empty, map[string]any]())
 

@@ -8,6 +8,7 @@ import (
 	"github.com/duxweb/aula"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,144 @@ import (
 	"github.com/duxweb/runa/lock"
 	einoschema "github.com/eino-contrib/jsonschema"
 )
+
+const defaultAssistantMetaCacheTTL = 15 * time.Second
+
+type cachedSkillsEntry struct {
+	items     []model.Skill
+	expiresAt time.Time
+}
+
+type cachedKBBasesEntry struct {
+	items     []knowledgeContract.BaseSummary
+	expiresAt time.Time
+}
+
+type cachedMCPToolsEntry struct {
+	items     []resolvedMCPTool
+	expiresAt time.Time
+}
+
+type resolvedMCPTool struct {
+	server         *model.MCPServer
+	headers        map[string]string
+	registeredName string
+	remoteName     string
+	description    string
+	risk           string
+	inputSchema    string
+}
+
+type assistantMetaCache struct {
+	mu      sync.RWMutex
+	ttl     time.Duration
+	gen     uint64
+	skills  map[string]cachedSkillsEntry
+	kbBases map[string]cachedKBBasesEntry
+	mcp     map[string]cachedMCPToolsEntry
+}
+
+func newAssistantMetaCache(ttl time.Duration) *assistantMetaCache {
+	if ttl <= 0 {
+		ttl = defaultAssistantMetaCacheTTL
+	}
+	return &assistantMetaCache{
+		ttl:     ttl,
+		skills:  map[string]cachedSkillsEntry{},
+		kbBases: map[string]cachedKBBasesEntry{},
+		mcp:     map[string]cachedMCPToolsEntry{},
+	}
+}
+
+func (c *assistantMetaCache) invalidate() {
+	c.mu.Lock()
+	c.gen++
+	clear(c.skills)
+	clear(c.kbBases)
+	clear(c.mcp)
+	c.mu.Unlock()
+}
+
+func (state *Service) assistantMeta() *assistantMetaCache {
+	if state.metaCache == nil {
+		state.metaCache = newAssistantMetaCache(defaultAssistantMetaCacheTTL)
+	}
+	return state.metaCache
+}
+
+// InvalidateAssistantMetaCache synchronously clears the short-TTL assistant KB/Skill/MCP metadata cache.
+func (state *Service) InvalidateAssistantMetaCache() {
+	if state == nil || state.metaCache == nil {
+		return
+	}
+	state.metaCache.invalidate()
+}
+
+func (state *Service) loadAssistantSkillsCached(ctx context.Context, assistant *model.Assistant) ([]model.Skill, error) {
+	if assistant == nil {
+		return nil, nil
+	}
+	key := strings.TrimSpace(assistant.SkillIDs)
+	if key == "" || key == "[]" {
+		return nil, nil
+	}
+	cache := state.assistantMeta()
+	now := time.Now()
+	cache.mu.RLock()
+	entry, ok := cache.skills[key]
+	startGen := cache.gen
+	ttl := cache.ttl
+	cache.mu.RUnlock()
+	if ok && now.Before(entry.expiresAt) {
+		return slices.Clone(entry.items), nil
+	}
+	skills, err := state.LoadAssistantSkills(ctx, assistant)
+	if err != nil {
+		return nil, err
+	}
+	cloned := slices.Clone(skills)
+	cache.mu.Lock()
+	if cache.gen == startGen {
+		cache.skills[key] = cachedSkillsEntry{items: cloned, expiresAt: time.Now().Add(ttl)}
+	}
+	cache.mu.Unlock()
+	return slices.Clone(cloned), nil
+}
+
+func (state *Service) loadAssistantKnowledgeBasesCached(ctx context.Context, kbIDs []uint64) ([]knowledgeContract.BaseSummary, error) {
+	if len(kbIDs) == 0 {
+		return nil, nil
+	}
+	var b strings.Builder
+	for i, id := range kbIDs {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.FormatUint(id, 10))
+	}
+	key := b.String()
+	cache := state.assistantMeta()
+	now := time.Now()
+	cache.mu.RLock()
+	entry, ok := cache.kbBases[key]
+	startGen := cache.gen
+	ttl := cache.ttl
+	cache.mu.RUnlock()
+	if ok && now.Before(entry.expiresAt) {
+		return slices.Clone(entry.items), nil
+	}
+	bases, err := aula.Request(ctx, state.Kit, knowledgeContract.BasesList, knowledgeContract.BasesListInput{IDs: kbIDs, EnabledOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	cloned := slices.Clone(bases)
+	cache.mu.Lock()
+	if cache.gen == startGen {
+		cache.kbBases[key] = cachedKBBasesEntry{items: cloned, expiresAt: time.Now().Add(ttl)}
+	}
+	cache.mu.Unlock()
+	return slices.Clone(cloned), nil
+}
 
 var sessionIDPattern = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
 var clientToolPattern = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_.-]{0,63}$")
@@ -308,13 +447,13 @@ func (state *Service) chatTurn(ctx context.Context, owner string, input ChatInpu
 		}
 	}
 
-	skills, err := state.LoadAssistantSkills(ctx, assistant)
+	skills, err := state.loadAssistantSkillsCached(ctx, assistant)
 	if err != nil {
 		return err
 	}
 	instruction := BuildAssistantInstruction(assistant, skills)
 	if kbIDs := decodeUint64List(assistant.KnowledgeBaseIDs); len(kbIDs) > 0 {
-		if bases, err := aula.Request(ctx, state.Kit, knowledgeContract.BasesList, knowledgeContract.BasesListInput{IDs: kbIDs, EnabledOnly: true}); err == nil && len(bases) > 0 {
+		if bases, err := state.loadAssistantKnowledgeBasesCached(ctx, kbIDs); err == nil && len(bases) > 0 {
 			var kbPrompt strings.Builder
 			kbPrompt.WriteString("\n\n<knowledge_bases>\nYou have access to the following knowledge bases. Use knowledge.search (BM25 full-text), knowledge.toc (table of contents), and knowledge.read (surrounding chunks) to answer questions accurately:\n")
 			for _, b := range bases {
@@ -392,16 +531,29 @@ func (state *Service) chatTurn(ctx context.Context, owner string, input ChatInpu
 			GetFailoverModel: func(callCtx context.Context, _ *adk.FailoverContext[*schema.Message]) (einomodel.BaseModel[*schema.Message], []*schema.Message, error) {
 				prev := getActive()
 				state.RecordModelFailure(callCtx, prev.ModelID)
-				activeMu.Lock()
-				if nextIdx >= len(candidates) {
+				var lastErr error
+				for {
+					activeMu.Lock()
+					if nextIdx >= len(candidates) {
+						activeMu.Unlock()
+						if lastErr != nil {
+							return nil, nil, lastErr
+						}
+						return nil, nil, errors.New("no more failover models available")
+					}
+					next := candidates[nextIdx]
+					nextIdx++
 					activeMu.Unlock()
-					return nil, nil, errors.New("no more failover models available")
+
+					cm, err := state.EnsureCandidateChatModel(callCtx, &next)
+					if err != nil {
+						lastErr = err
+						state.RecordModelFailure(callCtx, next.ModelID)
+						continue
+					}
+					setActive(next)
+					return cm, nil, nil
 				}
-				next := candidates[nextIdx]
-				nextIdx++
-				activeMu.Unlock()
-				setActive(next)
-				return next.ChatModel, nil, nil
 			},
 		}
 	}

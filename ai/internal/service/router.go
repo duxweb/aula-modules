@@ -4,12 +4,14 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
 	einomodel "github.com/cloudwego/eino/components/model"
 	"github.com/duxweb/aula-modules/ai/internal/model"
 	"github.com/duxweb/oro"
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -45,6 +47,7 @@ type modelRouterState struct {
 	rrCursor      map[uint64]int
 	smoothWeights map[uint64]map[uint64]int
 	usageCache    usageWindowCache
+	usageFlight   singleflight.Group
 }
 
 func newModelRouterState() *modelRouterState {
@@ -120,40 +123,145 @@ func (state *Service) recentGlobalUsage(ctx context.Context) map[uint64]int64 {
 	now := time.Now()
 	state.router.mu.Lock()
 	if now.Sub(state.router.usageCache.fetchedAt) < 5*time.Second && state.router.usageCache.counts != nil {
-		copied := make(map[uint64]int64, len(state.router.usageCache.counts))
-		for k, v := range state.router.usageCache.counts {
-			copied[k] = v
-		}
+		copied := cloneUsageCounts(state.router.usageCache.counts)
 		state.router.mu.Unlock()
 		return copied
 	}
 	state.router.mu.Unlock()
 
-	cutoff := now.Add(-15 * time.Minute)
-	rows, err := state.Kit.DB().Use[model.Usage]().Where(oro.Field("CreatedAt").Gte(cutoff)).Get(ctx)
-	counts := map[uint64]int64{}
-	if err == nil {
-		for _, row := range rows {
-			if row.ModelID == 0 {
-				continue
-			}
-			score := row.TotalTokens
-			if score <= 0 {
-				score = row.PromptTokens + row.CompletionTokens
-			}
-			if score <= 0 {
-				score = 1
-			}
-			counts[row.ModelID] += score
+	v, _, _ := state.router.usageFlight.Do("recent_global_usage", func() (any, error) {
+		now := time.Now()
+		state.router.mu.Lock()
+		if now.Sub(state.router.usageCache.fetchedAt) < 5*time.Second && state.router.usageCache.counts != nil {
+			copied := cloneUsageCounts(state.router.usageCache.counts)
+			state.router.mu.Unlock()
+			return copied, nil
 		}
+		state.router.mu.Unlock()
+
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+
+		cutoff := now.Add(-15 * time.Minute)
+		counts := map[uint64]int64{}
+		rows, err := state.Kit.DB().Table("ai_usage").
+			Select(
+				"model_id",
+				oro.Raw("SUM(CASE WHEN total_tokens > 0 THEN total_tokens WHEN prompt_tokens + completion_tokens > 0 THEN prompt_tokens + completion_tokens ELSE 1 END) AS score"),
+			).
+			Where(oro.Field("created_at").Gte(cutoff)).
+			Where(oro.Field("model_id").Gt(0)).
+			GroupBy("model_id").
+			Get(fetchCtx)
+		if err == nil {
+			for _, row := range rows {
+				modelID := parseUint64Any(row["model_id"])
+				if modelID == 0 {
+					continue
+				}
+				score := parseInt64Any(row["score"])
+				if score > 0 {
+					counts[modelID] = score
+				}
+			}
+		}
+		state.router.mu.Lock()
+		state.router.usageCache = usageWindowCache{fetchedAt: now, counts: counts}
+		state.router.mu.Unlock()
+		return cloneUsageCounts(counts), nil
+	})
+	if m, ok := v.(map[uint64]int64); ok && m != nil {
+		return cloneUsageCounts(m)
 	}
-	state.router.mu.Lock()
-	state.router.usageCache = usageWindowCache{fetchedAt: now, counts: counts}
-	state.router.mu.Unlock()
-	return counts
+	return map[uint64]int64{}
 }
 
-// ResolveModelRoutes returns ordered executable chat models for an assistant according to its strategy.
+func cloneUsageCounts(src map[uint64]int64) map[uint64]int64 {
+	copied := make(map[uint64]int64, len(src))
+	for k, v := range src {
+		copied[k] = v
+	}
+	return copied
+}
+
+func parseUint64Any(v any) uint64 {
+	switch n := v.(type) {
+	case uint64:
+		return n
+	case int64:
+		if n > 0 {
+			return uint64(n)
+		}
+	case int:
+		if n > 0 {
+			return uint64(n)
+		}
+	case float64:
+		if n > 0 {
+			return uint64(n)
+		}
+	case []byte:
+		if parsed, err := strconv.ParseUint(string(n), 10, 64); err == nil {
+			return parsed
+		}
+	case string:
+		if parsed, err := strconv.ParseUint(n, 10, 64); err == nil {
+			return parsed
+		}
+	}
+	return 0
+}
+
+func parseInt64Any(v any) int64 {
+	switch n := v.(type) {
+	case int64:
+		return n
+	case uint64:
+		return int64(n)
+	case int:
+		return int64(n)
+	case float64:
+		return int64(n)
+	case []byte:
+		if parsed, err := strconv.ParseInt(string(n), 10, 64); err == nil {
+			return parsed
+		}
+		if parsed, err := strconv.ParseFloat(string(n), 64); err == nil {
+			return int64(parsed)
+		}
+	case string:
+		if parsed, err := strconv.ParseInt(n, 10, 64); err == nil {
+			return parsed
+		}
+		if parsed, err := strconv.ParseFloat(n, 64); err == nil {
+			return int64(parsed)
+		}
+	}
+	return 0
+}
+
+// EnsureCandidateChatModel lazily initializes a failover candidate's ChatModel client on demand.
+func (state *Service) EnsureCandidateChatModel(ctx context.Context, candidate *RouteCandidate) (einomodel.ToolCallingChatModel, error) {
+	if candidate == nil || candidate.ModelID == 0 {
+		return nil, &InputError{Status: http.StatusConflict, Code: "no_model", Message: "The agent's chat model is missing or disabled"}
+	}
+	if candidate.ChatModel != nil {
+		return candidate.ChatModel, nil
+	}
+	cm, rec, prov, err := state.ChatModel(ctx, candidate.ModelID)
+	if err != nil {
+		return nil, err
+	}
+	candidate.ChatModel = cm
+	candidate.Model = rec
+	candidate.Provider = prov
+	return cm, nil
+}
+
+// ResolveModelRoutes returns ordered chat model candidates for an assistant according to its strategy.
+// Only the primary candidate's ChatModel client is initialized upfront; failover backups retain
+// resolved Model/Provider metadata and lazily initialize their ChatModel client via EnsureCandidateChatModel
+// only if primary execution fails.
 // If overrideModelID > 0, that model is placed first (used for session model pin/resume).
 func (state *Service) ResolveModelRoutes(ctx context.Context, assistant *model.Assistant, overrideModelID uint64) ([]RouteCandidate, error) {
 	if overrideModelID != 0 {
@@ -182,19 +290,79 @@ func (state *Service) ResolveModelRoutes(ctx context.Context, assistant *model.A
 	}
 
 	ordered := state.orderRoutes(ctx, assistant.ID, assistant.ModelStrategy, enabled)
+
+	// Batch-load model and provider metadata upfront without instantiating backup ChatModel clients.
+	modelIDs := make([]any, 0, len(ordered))
+	seenModel := make(map[uint64]bool, len(ordered))
+	for _, r := range ordered {
+		if !seenModel[r.ModelID] {
+			seenModel[r.ModelID] = true
+			modelIDs = append(modelIDs, r.ModelID)
+		}
+	}
+	modelRows, err := state.Kit.DB().Use[model.Model]().Where(oro.Field("ID").In(modelIDs...)).Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	modelsByID := make(map[uint64]*model.Model, len(modelRows))
+	providerIDs := make([]any, 0, len(modelRows))
+	seenProv := make(map[uint64]bool, len(modelRows))
+	for _, rec := range modelRows {
+		if rec == nil || !rec.Enabled || rec.Kind != "chat" {
+			continue
+		}
+		modelsByID[rec.ID] = rec
+		if rec.ProviderID != 0 && !seenProv[rec.ProviderID] {
+			seenProv[rec.ProviderID] = true
+			providerIDs = append(providerIDs, rec.ProviderID)
+		}
+	}
+	providersByID := make(map[uint64]*model.Provider, len(providerIDs))
+	if len(providerIDs) > 0 {
+		provRows, err := state.Kit.DB().Use[model.Provider]().Where(oro.Field("ID").In(providerIDs...)).Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, prov := range provRows {
+			if prov != nil && prov.Enabled {
+				providersByID[prov.ID] = prov
+			}
+		}
+	}
+
 	candidates := make([]RouteCandidate, 0, len(ordered))
 	var lastErr error
 	for _, route := range ordered {
-		cm, rec, prov, err := state.ChatModel(ctx, route.ModelID)
-		if err != nil {
-			lastErr = err
+		rec := modelsByID[route.ModelID]
+		if rec == nil {
+			lastErr = &InputError{Status: http.StatusConflict, Code: "no_model", Message: "The agent's chat model is missing or disabled"}
+			continue
+		}
+		prov := providersByID[rec.ProviderID]
+		if prov == nil {
+			lastErr = &InputError{Status: http.StatusConflict, Code: "provider_disabled", Message: "The model provider is disabled"}
+			continue
+		}
+		if len(candidates) == 0 {
+			cm, loadedModel, loadedProv, err := state.ChatModel(ctx, route.ModelID)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			candidates = append(candidates, RouteCandidate{
+				ModelID:         loadedModel.ID,
+				Model:           loadedModel,
+				Provider:        loadedProv,
+				ChatModel:       cm,
+				Weight:          route.Weight,
+				ReasoningEffort: route.ReasoningEffort,
+			})
 			continue
 		}
 		candidates = append(candidates, RouteCandidate{
 			ModelID:         rec.ID,
 			Model:           rec,
 			Provider:        prov,
-			ChatModel:       cm,
 			Weight:          route.Weight,
 			ReasoningEffort: route.ReasoningEffort,
 		})

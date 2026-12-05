@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"sync"
 
 	"github.com/duxweb/aula"
 )
@@ -24,11 +25,28 @@ type Source struct {
 
 // Service manages software sources and multi-source aggregation for the Extension Center.
 type Service struct {
-	Kit *aula.Kit
+	Kit       *aula.Kit
+	cacheOnce sync.Once
+	cache     *marketIndexCache
 }
 
 func New(kit *aula.Kit) *Service {
-	return &Service{Kit: kit}
+	return &Service{
+		Kit:   kit,
+		cache: newMarketIndexCache(defaultMarketCacheTTL),
+	}
+}
+
+func (s *Service) marketCache() *marketIndexCache {
+	if s.cache != nil {
+		return s.cache
+	}
+	s.cacheOnce.Do(func() {
+		if s.cache == nil {
+			s.cache = newMarketIndexCache(defaultMarketCacheTTL)
+		}
+	})
+	return s.cache
 }
 
 // RawSources loads persisted software sources with unmasked tokens for server-side fetching.
@@ -123,6 +141,7 @@ func (s *Service) SaveSources(ctx context.Context, incoming []Source) ([]Source,
 	if _, err := aula.Request(ctx, s.Kit, aula.SettingsSave, map[string]string{sourcesSettingKey: string(encoded)}); err != nil {
 		return nil, err
 	}
+	s.InvalidateMarketCache()
 	return s.MaskedSources(ctx)
 }
 

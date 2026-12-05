@@ -18,6 +18,7 @@ import (
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/ai/tool"
 	"github.com/duxweb/runa/host"
+	"github.com/duxweb/runa/lock"
 	"github.com/duxweb/runa/queue"
 	"github.com/duxweb/runa/task"
 	"github.com/robfig/cron/v3"
@@ -27,12 +28,14 @@ var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month 
 
 // OpsService manages dynamic cron schedules, queue job history, multi-worker stats, and ops AI tools.
 type OpsService struct {
-	kit     *aula.Kit
-	mu      sync.Mutex
-	runner  *cron.Cron
-	runCtx  context.Context
-	started bool
-	running map[uint64]bool
+	kit       *aula.Kit
+	mu        sync.Mutex
+	reloadMu  sync.Mutex
+	reloadGen uint64
+	runner    *cron.Cron
+	runCtx    context.Context
+	started   bool
+	running   map[uint64]bool
 }
 
 // NewOps creates an OpsService bound to kit.
@@ -479,6 +482,7 @@ func (s *OpsService) StartScheduler(ctx context.Context) error {
 // StopScheduler stops the cron loop and waits for active jobs or ctx cancellation.
 func (s *OpsService) StopScheduler(ctx context.Context) error {
 	s.mu.Lock()
+	s.reloadGen++
 	runner := s.runner
 	s.runner = nil
 	s.started = false
@@ -496,14 +500,22 @@ func (s *OpsService) StopScheduler(ctx context.Context) error {
 }
 
 // ReloadScheduler rebuilds the active cron runner from database records when the scheduler is running.
+// Concurrent reloads are serialized and guarded by a monotonic generation counter so stale schedules
+// can never overwrite newer state or resurrect a stopped scheduler.
 func (s *OpsService) ReloadScheduler(ctx context.Context) error {
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
+
 	s.mu.Lock()
 	started := s.started
 	runCtx := s.runCtx
-	s.mu.Unlock()
 	if !started || s.kit.DB() == nil {
+		s.mu.Unlock()
 		return nil
 	}
+	s.reloadGen++
+	gen := s.reloadGen
+	s.mu.Unlock()
 	if runCtx == nil {
 		runCtx = context.Background()
 	}
@@ -528,9 +540,13 @@ func (s *OpsService) ReloadScheduler(ctx context.Context) error {
 			_, _ = s.RunJob(runCtx, jobID, "cron")
 		}))
 	}
-	nextRunner.Start()
 
 	s.mu.Lock()
+	if !s.started || s.reloadGen != gen {
+		s.mu.Unlock()
+		return nil
+	}
+	nextRunner.Start()
 	prev := s.runner
 	s.runner = nextRunner
 	s.mu.Unlock()
@@ -844,6 +860,66 @@ func (s *OpsService) prepareJobWithOwner(ctx context.Context, base model.Schedul
 	return base, nil
 }
 
+const scheduledJobLockTTL = 5 * time.Minute
+
+func (s *OpsService) acquireJobRunGuard(ctx context.Context, jobID uint64) (func(), bool, error) {
+	var locker lock.Locker
+	if s.kit != nil {
+		locker = s.kit.Locker()
+	}
+	if locker != nil {
+		key := fmt.Sprintf("system:schedule:job:%d", jobID)
+		lease, ok, err := locker.Try(ctx, key, lock.TTL(scheduledJobLockTTL))
+		if err != nil {
+			return nil, false, err
+		}
+		if !ok {
+			return nil, false, nil
+		}
+		renewCtx, stopRenew := context.WithCancel(context.WithoutCancel(ctx))
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(scheduledJobLockTTL / 3)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-renewCtx.Done():
+					return
+				case <-ticker.C:
+					_ = lease.Renew(renewCtx, scheduledJobLockTTL)
+				}
+			}
+		}()
+		release := func() {
+			stopRenew()
+			<-done
+			relCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = lease.Release(relCtx)
+		}
+		return release, true, nil
+	}
+
+	s.mu.Lock()
+	if s.running == nil {
+		s.running = map[uint64]bool{}
+	}
+	busy := s.running[jobID]
+	if !busy {
+		s.running[jobID] = true
+	}
+	s.mu.Unlock()
+	if busy {
+		return nil, false, nil
+	}
+	return func() {
+		s.mu.Lock()
+		delete(s.running, jobID)
+		s.mu.Unlock()
+	}, true, nil
+}
+
 // RunJob triggers a scheduled job immediately (from cron, manual click, or AI tool) and records a run log.
 func (s *OpsService) RunJob(ctx context.Context, id uint64, trigger string) (*model.ScheduleRunLog, error) {
 	job, err := s.kit.DB().Use[model.ScheduledJob]().Where(oro.Field("ID").Eq(id)).First(ctx)
@@ -857,13 +933,11 @@ func (s *OpsService) RunJob(ctx context.Context, id uint64, trigger string) (*mo
 		trigger = "manual"
 	}
 	if !job.AllowConcurrent {
-		s.mu.Lock()
-		busy := s.running[id]
-		if !busy {
-			s.running[id] = true
+		release, acquired, lockErr := s.acquireJobRunGuard(ctx, id)
+		if lockErr != nil {
+			return nil, lockErr
 		}
-		s.mu.Unlock()
-		if busy {
+		if !acquired {
 			now := time.Now()
 			logRow := model.ScheduleRunLog{
 				JobID:      job.ID,
@@ -884,11 +958,7 @@ func (s *OpsService) RunJob(ctx context.Context, id uint64, trigger string) (*mo
 			}
 			return &logRow, nil
 		}
-		defer func() {
-			s.mu.Lock()
-			delete(s.running, id)
-			s.mu.Unlock()
-		}()
+		defer release()
 	}
 
 	params := map[string]any{}

@@ -1,7 +1,10 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,12 +14,205 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula/market"
 	"go.yaml.in/yaml/v4"
+	"golang.org/x/sync/singleflight"
 )
+
+const defaultMarketCacheTTL = 60 * time.Second
+
+type marketRefreshKey struct{}
+
+// WithMarketRefresh returns a context that bypasses cached remote market index entries and refreshes them.
+func WithMarketRefresh(ctx context.Context) context.Context {
+	return context.WithValue(ctx, marketRefreshKey{}, true)
+}
+
+func shouldRefreshMarket(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(marketRefreshKey{}).(bool)
+	return v
+}
+
+type cachedBytesEntry struct {
+	data      []byte
+	expiresAt time.Time
+}
+
+type cachedGitHubSkillsEntry struct {
+	items     []SkillMarketEntry
+	expiresAt time.Time
+}
+
+type marketIndexCache struct {
+	mu           sync.RWMutex
+	ttl          time.Duration
+	gen          uint64
+	jsonEntries  map[string]cachedBytesEntry
+	ghEntries    map[string]cachedGitHubSkillsEntry
+	jsonFlight   singleflight.Group
+	githubFlight singleflight.Group
+}
+
+func newMarketIndexCache(ttl time.Duration) *marketIndexCache {
+	if ttl <= 0 {
+		ttl = defaultMarketCacheTTL
+	}
+	return &marketIndexCache{
+		ttl:         ttl,
+		jsonEntries: map[string]cachedBytesEntry{},
+		ghEntries:   map[string]cachedGitHubSkillsEntry{},
+	}
+}
+
+func (c *marketIndexCache) invalidate() {
+	c.mu.Lock()
+	c.gen++
+	clear(c.jsonEntries)
+	clear(c.ghEntries)
+	c.mu.Unlock()
+}
+
+func marketCacheKey(kind, target, token string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(token)))
+	return kind + "|" + target + "|" + hex.EncodeToString(sum[:8])
+}
+
+func (c *marketIndexCache) getJSON(ctx context.Context, rawURL, token string, bypass bool, loader func(context.Context) ([]byte, error)) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	key := marketCacheKey("json", rawURL, token)
+	now := time.Now()
+	if !bypass {
+		c.mu.RLock()
+		entry, ok := c.jsonEntries[key]
+		c.mu.RUnlock()
+		if ok && now.Before(entry.expiresAt) {
+			return bytes.Clone(entry.data), nil
+		}
+	}
+
+	c.mu.RLock()
+	startGen := c.gen
+	ttl := c.ttl
+	c.mu.RUnlock()
+
+	flightKey := key
+	if bypass {
+		flightKey = fmt.Sprintf("refresh:%d:%s", startGen, key)
+	}
+	v, err, _ := c.jsonFlight.Do(flightKey, func() (any, error) {
+		if !bypass {
+			c.mu.RLock()
+			entry, ok := c.jsonEntries[key]
+			c.mu.RUnlock()
+			if ok && time.Now().Before(entry.expiresAt) {
+				return bytes.Clone(entry.data), nil
+			}
+		}
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		data, err := loader(fetchCtx)
+		if err != nil {
+			return nil, err
+		}
+		cloned := bytes.Clone(data)
+		c.mu.Lock()
+		if c.gen == startGen {
+			c.jsonEntries[key] = cachedBytesEntry{
+				data:      cloned,
+				expiresAt: time.Now().Add(ttl),
+			}
+		}
+		c.mu.Unlock()
+		return cloned, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return bytes.Clone(v.([]byte)), nil
+}
+
+func (c *marketIndexCache) getGitHubSkills(ctx context.Context, gh githubRepoRef, token string, bypass bool, loader func(context.Context) ([]SkillMarketEntry, error)) ([]SkillMarketEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	target := gh.Owner + "/" + gh.Repo + "@" + gh.Ref + ":" + gh.Subpath
+	key := marketCacheKey("gh", target, token)
+	now := time.Now()
+	if !bypass {
+		c.mu.RLock()
+		entry, ok := c.ghEntries[key]
+		c.mu.RUnlock()
+		if ok && now.Before(entry.expiresAt) {
+			return slices.Clone(entry.items), nil
+		}
+	}
+
+	c.mu.RLock()
+	startGen := c.gen
+	ttl := c.ttl
+	c.mu.RUnlock()
+
+	flightKey := key
+	if bypass {
+		flightKey = fmt.Sprintf("refresh:%d:%s", startGen, key)
+	}
+	v, err, _ := c.githubFlight.Do(flightKey, func() (any, error) {
+		if !bypass {
+			c.mu.RLock()
+			entry, ok := c.ghEntries[key]
+			c.mu.RUnlock()
+			if ok && time.Now().Before(entry.expiresAt) {
+				return slices.Clone(entry.items), nil
+			}
+		}
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+		defer cancel()
+		items, err := loader(fetchCtx)
+		if err != nil {
+			return nil, err
+		}
+		cloned := slices.Clone(items)
+		c.mu.Lock()
+		if c.gen == startGen {
+			c.ghEntries[key] = cachedGitHubSkillsEntry{
+				items:     cloned,
+				expiresAt: time.Now().Add(ttl),
+			}
+		}
+		c.mu.Unlock()
+		return cloned, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(v.([]SkillMarketEntry)), nil
+}
+
+// InvalidateMarketCache clears all cached remote market index responses.
+func (s *Service) InvalidateMarketCache() {
+	s.marketCache().invalidate()
+}
+
+func (s *Service) fetchJSONCached(ctx context.Context, rawURL, token string) ([]byte, error) {
+	return s.marketCache().getJSON(ctx, rawURL, token, shouldRefreshMarket(ctx), func(fetchCtx context.Context) ([]byte, error) {
+		return fetchJSON(fetchCtx, rawURL, token)
+	})
+}
+
+func (s *Service) fetchGitHubSkillsCached(ctx context.Context, gh githubRepoRef, token string) ([]SkillMarketEntry, error) {
+	return s.marketCache().getGitHubSkills(ctx, gh, token, shouldRefreshMarket(ctx), func(fetchCtx context.Context) ([]SkillMarketEntry, error) {
+		return fetchGitHubSkills(fetchCtx, gh, token)
+	})
+}
 
 // MarketHTTPClient can be overridden in tests to target httptest servers.
 var MarketHTTPClient *http.Client
@@ -115,7 +311,7 @@ func (s *Service) FetchModules(ctx context.Context) ([]ModuleEntry, []SourceErro
 		if _, isGH := parseGitHubSource(src.URL); isGH && !strings.HasSuffix(strings.ToLower(src.URL), ".json") {
 			continue
 		}
-		raw, err := fetchJSON(ctx, src.URL, src.Token)
+		raw, err := s.fetchJSONCached(ctx, src.URL, src.Token)
 		if err != nil {
 			errs = append(errs, SourceError{Source: src.Name, Error: err.Error()})
 			continue
@@ -163,10 +359,10 @@ func (s *Service) FetchSkills(ctx context.Context) ([]SkillMarketEntry, []Source
 		var entries []SkillMarketEntry
 		var err error
 		if gh, ok := parseGitHubSource(src.URL); ok && !strings.HasSuffix(strings.ToLower(src.URL), ".json") {
-			entries, err = fetchGitHubSkills(ctx, gh, src.Token)
+			entries, err = s.fetchGitHubSkillsCached(ctx, gh, src.Token)
 		} else {
 			var raw []byte
-			raw, err = fetchJSON(ctx, src.URL, src.Token)
+			raw, err = s.fetchJSONCached(ctx, src.URL, src.Token)
 			if err == nil {
 				entries, err = parseSkillIndex(raw)
 			}
@@ -214,7 +410,7 @@ func (s *Service) FetchMCP(ctx context.Context) ([]MCPMarketEntry, []SourceError
 		if _, isGH := parseGitHubSource(src.URL); isGH && !strings.HasSuffix(strings.ToLower(src.URL), ".json") {
 			continue
 		}
-		raw, err := fetchJSON(ctx, src.URL, src.Token)
+		raw, err := s.fetchJSONCached(ctx, src.URL, src.Token)
 		if err != nil {
 			errs = append(errs, SourceError{Source: src.Name, Error: err.Error()})
 			continue

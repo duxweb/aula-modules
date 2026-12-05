@@ -542,6 +542,7 @@ func (state *Service) SaveSkillPackage(ctx context.Context, in aula.SkillInstall
 	if err != nil {
 		return aula.SkillInstallResult{}, err
 	}
+	state.InvalidateAssistantMetaCache()
 	return aula.SkillInstallResult{
 		ID:             skillID,
 		Slug:           slug,

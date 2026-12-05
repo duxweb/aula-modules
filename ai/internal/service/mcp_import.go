@@ -192,6 +192,7 @@ func (state *Service) UpsertMCPServer(ctx context.Context, in aula.MCPServerInst
 	if server == nil {
 		return aula.MCPServerInstallResult{}, errors.New("MCP server record unavailable after upsert")
 	}
+	state.InvalidateAssistantMetaCache()
 	result := aula.MCPServerInstallResult{ID: server.ID, Name: server.Name, Endpoint: server.Endpoint}
 	if in.Sync {
 		tools, syncErr := state.SyncMCPServer(ctx, server.ID)

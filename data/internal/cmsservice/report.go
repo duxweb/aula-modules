@@ -200,8 +200,10 @@ func documentProjection(dialect oro.Dialect, key, typ string) (oro.RawExpr, erro
 }
 
 // collectionProjection returns the scoped document projection of an enabled,
-// report-enabled collection, exposing each field under its name.
-func (s *Service) collectionProjection(ctx context.Context, key string, names []string) (*oro.DB, *oro.TableQuery, aula.ReportDataset, error) {
+// report-enabled collection, exposing each requested field under its name.
+// When strict is true, unknown field names return 422; when false (report queries),
+// names are treated as the required column set and merged with dataset defaults.
+func (s *Service) collectionProjection(ctx context.Context, key string, names []string, strict bool) (*oro.DB, *oro.TableQuery, aula.ReportDataset, error) {
 	slug, ok := strings.CutPrefix(key, "data.")
 	missing := &aula.HTTPError{Status: 404, Code: "dataset_not_found", Message: "Report dataset not found"}
 	if !ok || !slugPattern.MatchString(slug) {
@@ -240,13 +242,33 @@ func (s *Service) collectionProjection(ctx context.Context, key string, names []
 	types := fieldMap(col.Fields)
 	fields := ds.Fields
 	if names != nil {
-		fields = nil
-		for _, name := range names {
+		fields = make([]aula.ReportField, 0, len(names)+2)
+		seen := make(map[string]bool, len(names)+2)
+		addByName := func(name string) error {
+			if name == "" || seen[name] {
+				return nil
+			}
 			i := slices.IndexFunc(ds.Fields, func(f aula.ReportField) bool { return f.Name == name })
 			if i < 0 {
-				return nil, nil, aula.ReportDataset{}, &aula.HTTPError{Status: 422, Code: "invalid_report_query", Message: "Unknown field " + name}
+				if strict {
+					return &aula.HTTPError{Status: 422, Code: "invalid_report_query", Message: "Unknown field " + name}
+				}
+				return nil
 			}
+			seen[name] = true
 			fields = append(fields, ds.Fields[i])
+			return nil
+		}
+		for _, name := range names {
+			if err := addByName(name); err != nil {
+				return nil, nil, aula.ReportDataset{}, err
+			}
+		}
+		if !strict {
+			_ = addByName("id")
+			if defSort := strings.TrimPrefix(ds.DefaultSort, "-"); defSort != "" {
+				_ = addByName(defSort)
+			}
 		}
 	}
 	selects := make([]any, 0, len(fields))
@@ -264,11 +286,40 @@ func (s *Service) collectionProjection(ctx context.Context, key string, names []
 	return db, db.From(oro.Query(source.Select(selects...)).As("cms_report_entries")), ds, nil
 }
 
+func requiredCollectionFields(q aula.ReportQuery) []string {
+	// Detail queries without explicit fields fall back to dataset DefaultVisible columns.
+	if q.Mode != "summary" && len(q.Fields) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(q.Fields)+len(q.GroupBy)+len(q.Metrics)+len(q.Filters)+len(q.AndFilters)+len(q.Sort)+len(q.Joins)+1)
+	names = append(names, "id")
+	names = append(names, q.Fields...)
+	names = append(names, q.GroupBy...)
+	for _, m := range q.Metrics {
+		if m.Field != "" && m.Field != "*" {
+			names = append(names, m.Field)
+		}
+	}
+	for _, f := range q.Filters {
+		names = append(names, f.Field)
+	}
+	for _, f := range q.AndFilters {
+		names = append(names, f.Field)
+	}
+	for _, s := range q.Sort {
+		names = append(names, strings.TrimPrefix(s, "-"))
+	}
+	for _, j := range q.Joins {
+		names = append(names, j)
+	}
+	return names
+}
+
 func (s *Service) collectionReportSource(ctx context.Context, in aula.ReportSourceInput) (*aula.ReportSource, error) {
 	if len(in.Fields) == 0 {
 		return nil, &aula.HTTPError{Status: 422, Code: "invalid_report_query", Message: "Fields are required"}
 	}
-	_, query, _, err := s.collectionProjection(ctx, in.DatasetKey, in.Fields)
+	_, query, _, err := s.collectionProjection(ctx, in.DatasetKey, in.Fields, true)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +327,7 @@ func (s *Service) collectionReportSource(ctx context.Context, in aula.ReportSour
 }
 
 func (s *Service) queryCollectionReport(ctx context.Context, q aula.ReportQuery) (*aula.ReportResult, error) {
-	db, projection, ds, err := s.collectionProjection(ctx, q.DatasetKey, nil)
+	db, projection, ds, err := s.collectionProjection(ctx, q.DatasetKey, requiredCollectionFields(q), false)
 	if err != nil {
 		return nil, err
 	}

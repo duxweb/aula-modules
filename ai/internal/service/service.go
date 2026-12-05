@@ -29,8 +29,9 @@ type Service struct {
 	// AllowPrivateMCP allows connecting to private/loopback MCP endpoints (for local tests).
 	AllowPrivateMCP bool
 	catalog         catalogCache
-	router     *modelRouterState
-	rpm        *rpmLimiter
+	router          *modelRouterState
+	rpm             *rpmLimiter
+	metaCache       *assistantMetaCache
 }
 
 func New(kit *aula.Kit) (*Service, error) {
@@ -51,6 +52,7 @@ func New(kit *aula.Kit) (*Service, error) {
 		Secrets:     secrets,
 		router:      newModelRouterState(),
 		rpm:         newRPMLimiter(),
+		metaCache:   newAssistantMetaCache(defaultAssistantMetaCacheTTL),
 	}, nil
 }
 func FromKit(kit *aula.Kit) (*Service, error) {

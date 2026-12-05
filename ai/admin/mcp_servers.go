@@ -191,6 +191,7 @@ func registerMCPServers(kit *aula.Kit) error {
 				return nil, err
 			}
 		}
+		state.InvalidateAssistantMetaCache()
 		rows, err := state.Kit.DB().Use[model.MCPTool]().Where("ServerID", serverID).OrderBy("Name").Get(ctx.Context())
 		if err != nil {
 			return nil, err
@@ -210,6 +211,7 @@ func registerMCPServers(kit *aula.Kit) error {
 		if _, err := state.Kit.DB().Use[model.MCPTool]().Where("ServerID", in.ID).Delete(ctx.Context()); err != nil {
 			return nil, err
 		}
+		state.InvalidateAssistantMetaCache()
 		resp := map[string]any{"deleted": true}
 		return &resp, nil
 	}).Summary("Delete an external MCP server")
@@ -234,6 +236,7 @@ func (state *controller) saveMCPServer(ctx *route.Context, id uint64, input mcpS
 			if _, err := state.Kit.DB().Use[model.MCPServer]().Where("ID", id).Update(callCtx, oro.Map{"Enabled": *input.Enabled}); err != nil {
 				return mcpServerView{}, err
 			}
+			state.InvalidateAssistantMetaCache()
 			existing.Enabled = *input.Enabled
 			tools, _ := state.Kit.DB().Use[model.MCPTool]().Where("ServerID", id).OrderBy("Name").Get(callCtx)
 			viewTools := make([]model.MCPTool, 0, len(tools))
@@ -299,6 +302,7 @@ func (state *controller) saveMCPServer(ctx *route.Context, id uint64, input mcpS
 		if err != nil {
 			return mcpServerView{}, err
 		}
+		state.InvalidateAssistantMetaCache()
 		return mcpServerView{
 			ID:         created.ID,
 			Name:       created.Name,
@@ -321,6 +325,7 @@ func (state *controller) saveMCPServer(ctx *route.Context, id uint64, input mcpS
 	}); err != nil {
 		return mcpServerView{}, err
 	}
+	state.InvalidateAssistantMetaCache()
 	tools, _ := state.Kit.DB().Use[model.MCPTool]().Where("ServerID", id).OrderBy("Name").Get(callCtx)
 	viewTools := make([]model.MCPTool, 0, len(tools))
 	for _, t := range tools {

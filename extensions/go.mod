@@ -9,4 +9,5 @@ require (
 	github.com/duxweb/runa/event v0.1.4
 	github.com/duxweb/runa/route v0.1.4
 	go.yaml.in/yaml/v4 v4.0.0-rc.2
+	golang.org/x/sync v0.23.0
 )

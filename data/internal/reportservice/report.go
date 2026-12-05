@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -21,9 +22,30 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
-type Service struct{ Kit *aula.Kit }
+type Service struct {
+	Kit           *aula.Kit
+	snapCacheOnce sync.Once
+	snapCache     *snapshotLRUCache
+}
 
-func New(kit *aula.Kit) *Service { return &Service{Kit: kit} }
+func New(kit *aula.Kit) *Service {
+	return &Service{
+		Kit:       kit,
+		snapCache: newSnapshotLRUCache(maxSnapshotCacheEntries),
+	}
+}
+
+func (s *Service) snapshotCache() *snapshotLRUCache {
+	if s.snapCache != nil {
+		return s.snapCache
+	}
+	s.snapCacheOnce.Do(func() {
+		if s.snapCache == nil {
+			s.snapCache = newSnapshotLRUCache(maxSnapshotCacheEntries)
+		}
+	})
+	return s.snapCache
+}
 
 type DatasetsOutput struct {
 	Items     []aula.ReportDataset `json:"items"`

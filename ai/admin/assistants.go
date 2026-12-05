@@ -219,6 +219,7 @@ func registerAssistants(kit *aula.Kit) error {
 			return nil, ctx.Error(http.StatusNotFound, "Assistant not found")
 		}
 		_, _ = state.Kit.DB().Use[model.AssistantModel]().Where("AssistantID", in.ID).Delete(ctx.Context())
+		state.InvalidateAssistantMetaCache()
 		out := map[string]any{"deleted": true}
 		return &out, nil
 	}).Summary("Delete an AI assistant")
@@ -436,6 +437,7 @@ func (state *controller) saveAssistant(ctx *route.Context, id uint64, input assi
 			if _, err := state.Kit.DB().Use[model.Assistant]().Where("ID", id).Update(callCtx, oro.Map{"Enabled": *input.Enabled}); err != nil {
 				return assistantView{}, err
 			}
+			state.InvalidateAssistantMetaCache()
 			existing.Enabled = *input.Enabled
 			views, err := state.buildAssistantViews(callCtx, []*model.Assistant{existing})
 			if err != nil {
@@ -659,6 +661,7 @@ func (state *controller) saveAssistant(ctx *route.Context, id uint64, input assi
 	if err != nil {
 		return assistantView{}, err
 	}
+	state.InvalidateAssistantMetaCache()
 	views, err := state.buildAssistantViews(callCtx, []*model.Assistant{saved})
 	if err != nil {
 		return assistantView{}, err
