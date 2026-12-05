@@ -52,8 +52,9 @@ export default function (runtime) {
     const [removingDoc, setRemovingDoc] = useState(null)
     const [busyDocId, setBusyDocId] = useState(0)
 
-    // Import modal sidebar parameter state (shared cleanly across File / Q&A / Web modes).
+    // Import modal sidebar parameter state (inherits KB default unless overrideChunk is toggled on).
     const [targetBaseId, setTargetBaseId] = useState(0)
+    const [overrideChunk, setOverrideChunk] = useState(false)
     const [chunkStrategy, setChunkStrategy] = useState('heading')
     const [chunkSize, setChunkSize] = useState(800)
     const [chunkOverlap, setChunkOverlap] = useState(100)
@@ -66,6 +67,7 @@ export default function (runtime) {
     const importOptsRef = useRef({})
     importOptsRef.current = {
       targetBaseId,
+      overrideChunk,
       chunkStrategy,
       chunkSize,
       chunkOverlap,
@@ -154,6 +156,7 @@ export default function (runtime) {
     const openImport = () => {
       const initial = enabledBases.find(b => String(b.id) === String(filterModel.knowledge_base_id || '')) || enabledBases[0]
       syncBaseDefaults(initial)
+      setOverrideChunk(false)
       setUrlsInput('')
       setImporting(true)
     }
@@ -256,37 +259,46 @@ export default function (runtime) {
     }))
 
     const renderChunkFields = (disabled) => h(Fragment, null,
-      h(ui.LumiFormField, { label: t('knowledge.chunkStrategy', 'Chunk strategy'), disabled },
-        h(admin.LumiSegmented, {
-          fullWidth: true,
-          value: chunkStrategy,
-          options: strategyOptions,
-          onChange: next => { if (!disabled && next) setChunkStrategy(next) },
-        })),
-      h(ChunkGranularityControl, {
-        strategy: chunkStrategy,
-        preset: chunkPreset,
-        chunkSize,
-        chunkOverlap,
-        delimiter: chunkDelimiter,
+      h(ui.LumiSwitch, {
+        variant: 'card',
+        label: t('knowledge.overrideChunk', 'Override default chunking'),
         disabled,
-        onPresetChange: (next, vals) => {
-          setChunkPreset(next)
-          if (vals) {
-            setChunkSize(vals.size)
-            setChunkOverlap(vals.overlap)
-          }
-        },
-        onSizeChange: setChunkSize,
-        onOverlapChange: setChunkOverlap,
-        onDelimiterChange: setChunkDelimiter,
-      }))
+        value: Boolean(overrideChunk),
+        onChange: v => setOverrideChunk(Boolean(v)),
+      }),
+      overrideChunk
+        ? h(Fragment, null,
+            h(ui.LumiFormField, { label: t('knowledge.chunkStrategy', 'Chunk strategy'), disabled },
+              h(ui.LumiSelect, {
+                value: chunkStrategy,
+                disabled,
+                options: strategyOptions,
+                onChange: next => { if (next) setChunkStrategy(next) },
+              })),
+            h(ChunkGranularityControl, {
+              strategy: chunkStrategy,
+              preset: chunkPreset,
+              chunkSize,
+              chunkOverlap,
+              delimiter: chunkDelimiter,
+              disabled,
+              onPresetChange: (next, vals) => {
+                setChunkPreset(next)
+                if (vals) {
+                  setChunkSize(vals.size)
+                  setChunkOverlap(vals.overlap)
+                }
+              },
+              onSizeChange: setChunkSize,
+              onOverlapChange: setChunkOverlap,
+              onDelimiterChange: setChunkDelimiter,
+            }))
+        : null)
 
     const importModes = useMemo(() => [
       {
         key: 'file',
         label: t('knowledge.sourceFile', 'File'),
-        icon: 'file-02',
         kind: 'file',
         accept: DOC_ACCEPT,
         acceptHint: t('knowledge.fileAcceptHint', 'MD / TXT / PDF / DOCX / XLSX / CSV / HTML, max 20 MB'),
@@ -299,18 +311,19 @@ export default function (runtime) {
           if (!opts.targetBaseId) throw new Error(t('knowledge.targetBase', 'Target knowledge base'))
           const form = new FormData()
           form.append('knowledge_base_id', String(opts.targetBaseId))
-          form.append('chunk_strategy', opts.chunkStrategy || 'heading')
-          form.append('chunk_size', String(Number(opts.chunkSize) || 800))
-          form.append('chunk_overlap', String(Number(opts.chunkOverlap) || 0))
-          if (opts.chunkDelimiter) form.append('chunk_delimiter', opts.chunkDelimiter)
+          if (opts.overrideChunk) {
+            form.append('chunk_strategy', opts.chunkStrategy || 'heading')
+            form.append('chunk_size', String(Number(opts.chunkSize) || 800))
+            form.append('chunk_overlap', String(Number(opts.chunkOverlap) || 0))
+            if (opts.chunkDelimiter) form.append('chunk_delimiter', opts.chunkDelimiter)
+          }
           form.append('files', file)
           return lumi.getDataProvider().custom({ url: 'knowledge/documents', method: 'POST', payload: form })
         },
       },
       {
         key: 'qa',
-        label: t('knowledge.sourceQa', 'Q&A'),
-        icon: 'message-question',
+        label: t('knowledge.tabQa', 'Q&A'),
         kind: 'file',
         accept: '.xlsx,.csv',
         acceptHint: t('knowledge.qaAcceptHint', 'Upload XLSX or CSV with Question and Answer columns'),
@@ -336,7 +349,6 @@ export default function (runtime) {
       {
         key: 'url',
         label: t('knowledge.sourceUrl', 'Web'),
-        icon: 'globe-02',
         kind: 'items',
         emptyTitle: t('knowledge.urlEmptyTitle', 'No URLs queued'),
         emptyDescription: t('knowledge.urlEmptyDesc', 'Enter one or more web URLs on the left and add them to the queue'),
@@ -381,17 +393,20 @@ export default function (runtime) {
         onProcessItem: async ({ payload }) => {
           const opts = importOptsRef.current
           if (!opts.targetBaseId) throw new Error(t('knowledge.targetBase', 'Target knowledge base'))
+          const body = {
+            knowledge_base_id: opts.targetBaseId,
+            urls: [payload.url],
+          }
+          if (opts.overrideChunk) {
+            body.chunk_strategy = opts.chunkStrategy || 'heading'
+            body.chunk_size = Number(opts.chunkSize) || 800
+            body.chunk_overlap = Number(opts.chunkOverlap) || 0
+            body.chunk_delimiter = opts.chunkDelimiter || ''
+          }
           return lumi.getDataProvider().custom({
             url: 'knowledge/documents/url',
             method: 'POST',
-            payload: {
-              knowledge_base_id: opts.targetBaseId,
-              urls: [payload.url],
-              chunk_strategy: opts.chunkStrategy || 'heading',
-              chunk_size: Number(opts.chunkSize) || 800,
-              chunk_overlap: Number(opts.chunkOverlap) || 0,
-              chunk_delimiter: opts.chunkDelimiter || '',
-            },
+            payload: body,
           })
         },
       },
@@ -400,6 +415,7 @@ export default function (runtime) {
       enabledBaseOptions,
       enabledBases,
       targetBaseId,
+      overrideChunk,
       chunkStrategy,
       chunkPreset,
       chunkSize,
