@@ -134,16 +134,17 @@ func init() {
 }
 
 type chunkIndexDoc struct {
-	Type        string `json:"type"`
-	BaseID      string `json:"base_id"`
-	Scope       string `json:"scope"`
-	ScopeID     string `json:"scope_id"`
-	DocID       string `json:"doc_id"`
-	SourceType  string `json:"source_type"`
-	Title       string `json:"title"`
-	HeadingPath string `json:"heading_path"`
-	Content     string `json:"content"`
-	Answer      string `json:"answer"`
+	Type        string   `json:"type"`
+	BaseID      string   `json:"base_id"`
+	Scope       string   `json:"scope"`
+	ScopeID     string   `json:"scope_id"`
+	DocID       string   `json:"doc_id"`
+	SourceType  string   `json:"source_type"`
+	Tags        []string `json:"tags,omitempty"`
+	Title       string   `json:"title"`
+	HeadingPath string   `json:"heading_path"`
+	Content     string   `json:"content"`
+	Answer      string   `json:"answer"`
 }
 
 func buildBleveMapping() mapping.IndexMapping {
@@ -174,6 +175,7 @@ func buildBleveMapping() mapping.IndexMapping {
 	docMapping.AddFieldMappingsAt("scope_id", kw)
 	docMapping.AddFieldMappingsAt("doc_id", kw)
 	docMapping.AddFieldMappingsAt("source_type", kw)
+	docMapping.AddFieldMappingsAt("tags", kw)
 	docMapping.AddFieldMappingsAt("title", titleField)
 	docMapping.AddFieldMappingsAt("heading_path", textField)
 	docMapping.AddFieldMappingsAt("content", textField)
@@ -235,7 +237,7 @@ func parseChunkBleveID(id string) uint64 {
 	return v
 }
 
-func (e *BleveEngine) IndexChunks(chunks []*model.Chunk, scope, scopeID, docTitle, sourceType string) error {
+func (e *BleveEngine) IndexChunks(chunks []*model.Chunk, scope, scopeID, docTitle, sourceType string, tags ...string) error {
 	if len(chunks) == 0 {
 		return nil
 	}
@@ -247,6 +249,7 @@ func (e *BleveEngine) IndexChunks(chunks []*model.Chunk, scope, scopeID, docTitl
 	if scope == "" {
 		scope = "general"
 	}
+	cleanTags := NormalizeTags(tags)
 	const bleveBatchSize = 2000
 	batch := e.index.NewBatch()
 	for _, ch := range chunks {
@@ -263,6 +266,7 @@ func (e *BleveEngine) IndexChunks(chunks []*model.Chunk, scope, scopeID, docTitl
 				ScopeID:     scopeID,
 				DocID:       strconv.FormatUint(ch.DocumentID, 10),
 				SourceType:  sourceType,
+				Tags:        cleanTags,
 				Title:       docTitle,
 				HeadingPath: ch.HeadingPath,
 				Content:     ch.Content,
@@ -365,26 +369,29 @@ type SearchInput struct {
 	Scope            string   `json:"scope,omitempty"`
 	ScopeID          string   `json:"scope_id,omitempty"`
 	DocumentID       uint64   `json:"document_id,omitempty"`
+	Tags             []string `json:"tags,omitempty"`
 	Query            string   `json:"query"`
 	Limit            int      `json:"limit,omitempty"`
 	MinScore         float64  `json:"min_score,omitempty"`
 	TitleBoost       *bool    `json:"title_boost,omitempty"`
+	Source           string   `json:"source,omitempty"`
 }
 
 // SearchHit represents one ranked chunk returned by Bleve BM25 search.
 type SearchHit struct {
-	ChunkID         uint64  `json:"chunk_id"`
-	DocumentID      uint64  `json:"document_id"`
-	KnowledgeBaseID uint64  `json:"knowledge_base_id"`
-	DocumentTitle   string  `json:"document_title"`
-	Filename        string  `json:"filename"`
-	SourceType      string  `json:"source_type"`
-	Seq             int     `json:"seq"`
-	HeadingPath     string  `json:"heading_path,omitempty"`
-	Content         string  `json:"content"`
-	Answer          string  `json:"answer,omitempty"`
-	Highlight       string  `json:"highlight,omitempty"`
-	Score           float64 `json:"score"`
+	ChunkID         uint64   `json:"chunk_id"`
+	DocumentID      uint64   `json:"document_id"`
+	KnowledgeBaseID uint64   `json:"knowledge_base_id"`
+	DocumentTitle   string   `json:"document_title"`
+	Filename        string   `json:"filename"`
+	SourceType      string   `json:"source_type"`
+	Tags            []string `json:"tags,omitempty"`
+	Seq             int      `json:"seq"`
+	HeadingPath     string   `json:"heading_path,omitempty"`
+	Content         string   `json:"content"`
+	Answer          string   `json:"answer,omitempty"`
+	Highlight       string   `json:"highlight,omitempty"`
+	Score           float64  `json:"score"`
 }
 
 // SearchResponse wraps ranked hits with timing and engine metadata.
@@ -415,7 +422,9 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 		return nil, err
 	}
 	if len(allowedBases) == 0 {
-		return &SearchResponse{Items: []SearchHit{}, Total: 0, DurationMS: time.Since(start).Milliseconds(), Engine: "bleve-bm25"}, nil
+		dur := time.Since(start).Milliseconds()
+		state.recordSearchLog(ctx, input, qText, nil, dur)
+		return &SearchResponse{Items: []SearchHit{}, Total: 0, DurationMS: dur, Engine: "bleve-bm25"}, nil
 	}
 
 	titleBoost := true
@@ -471,6 +480,19 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 		docQ.SetField("doc_id")
 		conj.AddQuery(docQ)
 	}
+	if cleanTags := NormalizeTags(input.Tags); len(cleanTags) > 0 {
+		tagQueries := make([]query.Query, 0, len(cleanTags))
+		for _, tag := range cleanTags {
+			tq := bleve.NewTermQuery(tag)
+			tq.SetField("tags")
+			tagQueries = append(tagQueries, tq)
+		}
+		if len(tagQueries) == 1 {
+			conj.AddQuery(tagQueries[0])
+		} else {
+			conj.AddQuery(bleve.NewDisjunctionQuery(tagQueries...))
+		}
+	}
 
 	req := bleve.NewSearchRequestOptions(conj, limit*2, 0, false)
 	req.Highlight = bleve.NewHighlightWithStyle(html.Name)
@@ -490,7 +512,9 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 		return nil, err
 	}
 	if len(res.Hits) == 0 {
-		return &SearchResponse{Items: []SearchHit{}, Total: 0, DurationMS: time.Since(start).Milliseconds(), Engine: "bleve-bm25"}, nil
+		dur := time.Since(start).Milliseconds()
+		state.recordSearchLog(ctx, input, qText, nil, dur)
+		return &SearchResponse{Items: []SearchHit{}, Total: 0, DurationMS: dur, Engine: "bleve-bm25"}, nil
 	}
 
 	chunkIDs := make([]any, 0, len(res.Hits))
@@ -562,6 +586,7 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 			DocumentTitle:   title,
 			Filename:        doc.Filename,
 			SourceType:      doc.SourceType,
+			Tags:            ParseDocumentTags(doc.Tags),
 			Seq:             ch.Seq,
 			HeadingPath:     ch.HeadingPath,
 			Content:         ch.Content,
@@ -570,12 +595,61 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 			Score:           h.Score,
 		})
 	}
+	dur := time.Since(start).Milliseconds()
+	state.incrementChunkHitCounts(ctx, items)
+	state.recordSearchLog(ctx, input, qText, items, dur)
 	return &SearchResponse{
 		Items:      items,
 		Total:      len(items),
-		DurationMS: time.Since(start).Milliseconds(),
+		DurationMS: dur,
 		Engine:     "bleve-bm25",
 	}, nil
+}
+
+func (state *Service) incrementChunkHitCounts(ctx context.Context, items []SearchHit) {
+	if state.Kit == nil || state.Kit.DB() == nil || len(items) == 0 {
+		return
+	}
+	db := state.Kit.DB()
+	placeholders := make([]string, 0, len(items))
+	args := make([]any, 0, len(items))
+	for _, item := range items {
+		if item.ChunkID == 0 {
+			continue
+		}
+		placeholders = append(placeholders, "?")
+		args = append(args, item.ChunkID)
+	}
+	if len(args) == 0 {
+		return
+	}
+	table := db.TableName("knowledge_chunks")
+	_, _ = db.Raw("UPDATE "+table+" SET hit_count = hit_count + 1 WHERE id IN ("+strings.Join(placeholders, ",")+")", args...).Exec(ctx)
+}
+
+func (state *Service) recordSearchLog(ctx context.Context, input SearchInput, qText string, items []SearchHit, durationMS int64) {
+	if state.Kit == nil || state.Kit.DB() == nil || qText == "" {
+		return
+	}
+	source := strings.TrimSpace(input.Source)
+	if source == "" {
+		source = "api"
+	}
+	if len(qText) > 512 {
+		qText = string([]rune(qText)[:min(len([]rune(qText)), 512)])
+	}
+	var topScore float64
+	if len(items) > 0 {
+		topScore = items[0].Score
+	}
+	_, _ = state.Kit.DB().Use[model.SearchLog]().Create(ctx, &model.SearchLog{
+		KnowledgeBaseID: input.KnowledgeBaseID,
+		Query:           qText,
+		HitCount:        len(items),
+		TopScore:        topScore,
+		DurationMS:      durationMS,
+		Source:          source,
+	})
 }
 
 func (state *Service) resolveSearchBaseIDs(ctx context.Context, single uint64, multi []uint64, scope, scopeID string) ([]uint64, error) {
@@ -675,7 +749,7 @@ func (state *Service) SyncFromDB(ctx context.Context) error {
 		if b != nil {
 			scope, scopeID = b.Scope, b.ScopeID
 		}
-		if err := state.Index.IndexChunks(chunks, scope, scopeID, title, d.SourceType); err != nil {
+		if err := state.Index.IndexChunks(chunks, scope, scopeID, title, d.SourceType, ParseDocumentTags(d.Tags)...); err != nil {
 			return fmt.Errorf("index doc %d: %w", d.ID, err)
 		}
 	}
@@ -711,7 +785,7 @@ func (state *Service) RebuildBaseIndex(ctx context.Context, baseID uint64) (int,
 		if title == "" {
 			title = d.Filename
 		}
-		if err := state.Index.IndexChunks(chunks, base.Scope, base.ScopeID, title, d.SourceType); err != nil {
+		if err := state.Index.IndexChunks(chunks, base.Scope, base.ScopeID, title, d.SourceType, ParseDocumentTags(d.Tags)...); err != nil {
 			return total, err
 		}
 		total += len(chunks)

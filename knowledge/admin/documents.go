@@ -36,7 +36,9 @@ func registerDocuments(kit *aula.Kit) error {
 	admin.Get("/knowledge/documents/qa/template", state.downloadQATemplate).Name("knowledge.document.qaTemplate").Summary("Download Q&A Excel template").SkipPermission()
 	admin.Post("/knowledge/documents/qa/upload", state.uploadQAFile).Name("knowledge.document.importQAFile").Meta("labelKey", "knowledge.action.upload").Summary("Import Q&A pairs from XLSX or CSV file")
 	admin.Post("/knowledge/preview-chunks", state.previewChunks).Name("knowledge.document.preview").Summary("Preview chunk splitting and PageIndex TOC").SkipPermission()
-	admin.Put("/knowledge/documents/{id}", state.updateDocument).Name("knowledge.document.edit").Summary("Update document title or enabled state")
+	admin.Put("/knowledge/documents/{id}", state.updateDocument).Name("knowledge.document.edit").Summary("Update document title, tags, metadata, sync interval, or enabled state")
+	admin.Patch("/knowledge/documents/{id}", state.updateDocument).Name("knowledge.document.patch").Meta("labelKey", "knowledge.edit").Summary("Partially update document metadata, tags, sync interval, or enabled state")
+	admin.Post("/knowledge/documents/batch", state.batchDocuments).Name("knowledge.document.batch").Meta("labelKey", "knowledge.action.batch").Summary("Batch enable, disable, move, or delete knowledge documents")
 	admin.Post("/knowledge/documents/{id}/rechunk", state.rechunkDocument).Name("knowledge.document.rechunk").Meta("labelKey", "knowledge.action.rechunk").Summary("Re-chunk and re-index a document")
 	admin.Delete("/knowledge/documents/{id}", state.deleteDocument).Name("knowledge.document.delete").Summary("Delete a knowledge document")
 
@@ -165,6 +167,64 @@ func parseChunkFormOverride(r *http.Request) *service.ChunkOptions {
 	}
 }
 
+func parseFormTags(r *http.Request) []string {
+	if r == nil {
+		return nil
+	}
+	var rawValues []string
+	if r.MultipartForm != nil {
+		rawValues = append(rawValues, r.MultipartForm.Value["tags"]...)
+		rawValues = append(rawValues, r.MultipartForm.Value["tags[]"]...)
+	} else if v := strings.TrimSpace(r.FormValue("tags")); v != "" {
+		rawValues = append(rawValues, v)
+	}
+	var out []string
+	for _, raw := range rawValues {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "[") {
+			var arr []string
+			if err := json.Unmarshal([]byte(trimmed), &arr); err == nil {
+				out = append(out, arr...)
+				continue
+			}
+		}
+		for _, part := range strings.Split(trimmed, ",") {
+			if p := strings.TrimSpace(part); p != "" {
+				out = append(out, p)
+			}
+		}
+	}
+	return service.NormalizeTags(out)
+}
+
+func parseFormMetadata(r *http.Request) map[string]string {
+	if r == nil {
+		return nil
+	}
+	raw := strings.TrimSpace(r.FormValue("metadata"))
+	if raw == "" {
+		return nil
+	}
+	var meta map[string]string
+	if err := json.Unmarshal([]byte(raw), &meta); err != nil {
+		return nil
+	}
+	return meta
+}
+
+func parseFormIngestOptions(r *http.Request) service.IngestOptions {
+	return service.IngestOptions{
+		Chunk:           parseChunkFormOverride(r),
+		DuplicatePolicy: strings.TrimSpace(r.FormValue("duplicate_policy")),
+		Tags:            parseFormTags(r),
+		Metadata:        parseFormMetadata(r),
+		SyncInterval:    strings.TrimSpace(r.FormValue("sync_interval")),
+	}
+}
+
 func wantsAsync(ctx *route.Context, bodyFlag bool) bool {
 	if bodyFlag {
 		return true
@@ -194,7 +254,7 @@ func (state *controller) uploadDocument(ctx *route.Context) error {
 	if err != nil || baseID == 0 {
 		return ctx.Error(http.StatusBadRequest, "A knowledge base is required")
 	}
-	override := parseChunkFormOverride(ctx.Request())
+	ingestOpts := parseFormIngestOptions(ctx.Request())
 
 	var headers []*multipart.FileHeader
 	if ctx.Request().MultipartForm != nil {
@@ -215,25 +275,41 @@ func (state *controller) uploadDocument(ctx *route.Context) error {
 		}
 		created := make([]*model.Document, 0, len(headers))
 		jobIDs := make([]string, 0, len(headers))
+		var dupIDs []uint64
 		for _, fh := range headers {
-			doc, jobID, status, err := state.queueSingleHeader(ctx.Context(), base, fh, override)
+			res, jobID, status, err := state.queueSingleHeader(ctx.Context(), base, fh, ingestOpts)
 			if err != nil {
 				if len(headers) == 1 {
 					return ctx.Error(status, err)
 				}
 				continue
 			}
-			created = append(created, doc)
-			jobIDs = append(jobIDs, jobID)
+			created = append(created, res.Document)
+			if jobID != "" {
+				jobIDs = append(jobIDs, jobID)
+			}
+			if res.Duplicate {
+				dupIDs = append(dupIDs, res.Document.ID)
+			}
 		}
 		if len(created) == 0 {
 			return ctx.Error(http.StatusBadRequest, "No files could be imported")
 		}
-		ctx.Status(http.StatusAccepted)
 		if len(headers) == 1 {
+			if len(dupIDs) == 1 {
+				ctx.Status(http.StatusOK)
+				return ctx.JSON(map[string]any{"data": created[0], "duplicate": true, "status": created[0].Status})
+			}
+			ctx.Status(http.StatusAccepted)
 			return ctx.JSON(map[string]any{"data": created[0], "job_id": jobIDs[0], "status": "processing"})
 		}
-		return ctx.JSON(map[string]any{"data": created, "job_ids": jobIDs, "status": "processing"})
+		ctx.Status(http.StatusAccepted)
+		resp := map[string]any{"data": created, "job_ids": jobIDs, "status": "processing"}
+		if len(dupIDs) > 0 {
+			resp["duplicate"] = true
+			resp["duplicate_ids"] = dupIDs
+		}
+		return ctx.JSON(resp)
 	}
 	return state.baseLock(ctx, baseID, func() error {
 		workCtx, cancel := context.WithTimeout(ctx.Context(), 3*time.Minute)
@@ -244,28 +320,42 @@ func (state *controller) uploadDocument(ctx *route.Context) error {
 			return ctx.Error(http.StatusNotFound, err)
 		}
 		created := make([]*model.Document, 0, len(headers))
+		var dupIDs []uint64
 		for _, fh := range headers {
-			doc, status, err := state.ingestSingleHeader(ctx.Context(), base, fh, override)
+			res, status, err := state.ingestSingleHeader(ctx.Context(), base, fh, ingestOpts)
 			if err != nil {
 				if len(headers) == 1 {
 					return ctx.Error(status, err)
 				}
 				continue
 			}
-			created = append(created, doc)
+			created = append(created, res.Document)
+			if res.Duplicate {
+				dupIDs = append(dupIDs, res.Document.ID)
+			}
 		}
 		if len(created) == 0 {
 			return ctx.Error(http.StatusBadRequest, "No files could be imported")
 		}
-		ctx.Status(http.StatusCreated)
 		if len(headers) == 1 {
-			return ctx.JSON(map[string]any{"data": created[0]})
+			if len(dupIDs) == 1 {
+				ctx.Status(http.StatusOK)
+				return ctx.JSON(map[string]any{"data": created[0], "duplicate": true})
+			}
+			ctx.Status(http.StatusCreated)
+			return ctx.JSON(map[string]any{"data": created[0], "duplicate": false})
 		}
-		return ctx.JSON(map[string]any{"data": created})
+		ctx.Status(http.StatusCreated)
+		resp := map[string]any{"data": created}
+		if len(dupIDs) > 0 {
+			resp["duplicate"] = true
+			resp["duplicate_ids"] = dupIDs
+		}
+		return ctx.JSON(resp)
 	})
 }
 
-func (state *controller) ingestSingleHeader(ctx context.Context, base *model.KnowledgeBase, fh *multipart.FileHeader, override *service.ChunkOptions) (*model.Document, int, error) {
+func (state *controller) ingestSingleHeader(ctx context.Context, base *model.KnowledgeBase, fh *multipart.FileHeader, ingestOpts service.IngestOptions) (*service.IngestResult, int, error) {
 	if fh.Size > 20<<20 {
 		return nil, http.StatusRequestEntityTooLarge, errors.New("file exceeds 20 MiB limit")
 	}
@@ -293,12 +383,12 @@ func (state *controller) ingestSingleHeader(ctx context.Context, base *model.Kno
 	if contentType == "" {
 		contentType = http.DetectContentType(data)
 	}
-	doc, err := state.IngestDocument(ctx, base, service.DocumentSource{
+	res, err := state.IngestDocumentWithOptions(ctx, base, service.DocumentSource{
 		Filename:    fh.Filename,
 		ContentType: contentType,
 		Data:        data,
 		Text:        parsedText,
-	}, ext, override)
+	}, ext, ingestOpts)
 	if err != nil {
 		var writeErr *service.WriteError
 		if errors.As(err, &writeErr) {
@@ -306,10 +396,10 @@ func (state *controller) ingestSingleHeader(ctx context.Context, base *model.Kno
 		}
 		return nil, http.StatusInternalServerError, err
 	}
-	return doc, http.StatusCreated, nil
+	return res, http.StatusCreated, nil
 }
 
-func (state *controller) queueSingleHeader(ctx context.Context, base *model.KnowledgeBase, fh *multipart.FileHeader, override *service.ChunkOptions) (*model.Document, string, int, error) {
+func (state *controller) queueSingleHeader(ctx context.Context, base *model.KnowledgeBase, fh *multipart.FileHeader, ingestOpts service.IngestOptions) (*service.IngestResult, string, int, error) {
 	if fh.Size > 20<<20 {
 		return nil, "", http.StatusRequestEntityTooLarge, errors.New("file exceeds 20 MiB limit")
 	}
@@ -330,11 +420,11 @@ func (state *controller) queueSingleHeader(ctx context.Context, base *model.Know
 	if contentType == "" {
 		contentType = http.DetectContentType(data)
 	}
-	doc, jobID, err := state.QueueIngestFile(ctx, base, service.DocumentSource{
+	res, jobID, err := state.QueueIngestFileWithOptions(ctx, base, service.DocumentSource{
 		Filename:    fh.Filename,
 		ContentType: contentType,
 		Data:        data,
-	}, ext, override)
+	}, ext, ingestOpts)
 	if err != nil {
 		var writeErr *service.WriteError
 		if errors.As(err, &writeErr) {
@@ -342,14 +432,17 @@ func (state *controller) queueSingleHeader(ctx context.Context, base *model.Know
 		}
 		return nil, "", http.StatusInternalServerError, err
 	}
-	return doc, jobID, http.StatusAccepted, nil
+	return res, jobID, http.StatusAccepted, nil
 }
 
 type importTextInput struct {
-	KnowledgeBaseID uint64 `json:"knowledge_base_id"`
-	Title           string `json:"title"`
-	Content         string `json:"content"`
-	ExternalID      string `json:"external_id,omitempty"`
+	KnowledgeBaseID uint64            `json:"knowledge_base_id"`
+	Title           string            `json:"title"`
+	Content         string            `json:"content"`
+	ExternalID      string            `json:"external_id,omitempty"`
+	DuplicatePolicy string            `json:"duplicate_policy,omitempty"`
+	Tags            []string          `json:"tags,omitempty"`
+	Metadata        map[string]string `json:"metadata,omitempty"`
 	service.ChunkOptions
 }
 
@@ -366,19 +459,32 @@ func (state *controller) importText(ctx *route.Context) error {
 		if err != nil {
 			return ctx.Error(http.StatusNotFound, err)
 		}
-		doc, err := state.IngestText(ctx.Context(), base, input.Title, input.Content, input.ExternalID, &input.ChunkOptions)
+		res, err := state.IngestTextWithOptions(ctx.Context(), base, input.Title, input.Content, input.ExternalID, service.IngestOptions{
+			Chunk:           &input.ChunkOptions,
+			DuplicatePolicy: input.DuplicatePolicy,
+			Tags:            input.Tags,
+			Metadata:        input.Metadata,
+		})
 		if err != nil {
 			return writeServiceError(ctx, err)
 		}
-		ctx.Status(http.StatusCreated)
-		return ctx.JSON(map[string]any{"data": doc})
+		if res.Duplicate {
+			ctx.Status(http.StatusOK)
+		} else {
+			ctx.Status(http.StatusCreated)
+		}
+		return ctx.JSON(map[string]any{"data": res.Document, "duplicate": res.Duplicate})
 	})
 }
 
 type importURLInput struct {
-	KnowledgeBaseID uint64   `json:"knowledge_base_id"`
-	URLs            []string `json:"urls"`
-	Async           bool     `json:"async,omitempty"`
+	KnowledgeBaseID uint64            `json:"knowledge_base_id"`
+	URLs            []string          `json:"urls"`
+	Async           bool              `json:"async,omitempty"`
+	DuplicatePolicy string            `json:"duplicate_policy,omitempty"`
+	Tags            []string          `json:"tags,omitempty"`
+	Metadata        map[string]string `json:"metadata,omitempty"`
+	SyncInterval    string            `json:"sync_interval,omitempty"`
 	service.ChunkOptions
 }
 
@@ -402,6 +508,13 @@ func (state *controller) importURLs(ctx *route.Context) error {
 	if len(cleanURLs) > 20 {
 		return ctx.Error(http.StatusBadRequest, "at most 20 URLs per batch")
 	}
+	ingestOpts := service.IngestOptions{
+		Chunk:           &input.ChunkOptions,
+		DuplicatePolicy: input.DuplicatePolicy,
+		Tags:            input.Tags,
+		Metadata:        input.Metadata,
+		SyncInterval:    input.SyncInterval,
+	}
 	if wantsAsync(ctx, input.Async) {
 		base, err := state.KnowledgeBase(ctx.Context(), input.KnowledgeBaseID)
 		if err != nil {
@@ -411,7 +524,7 @@ func (state *controller) importURLs(ctx *route.Context) error {
 		jobIDs := make([]string, 0, len(cleanURLs))
 		var firstErr error
 		for _, rawURL := range cleanURLs {
-			doc, jobID, err := state.QueueIngestURL(ctx.Context(), base, rawURL, &input.ChunkOptions)
+			doc, jobID, err := state.QueueIngestURLWithOptions(ctx.Context(), base, rawURL, ingestOpts)
 			if err != nil {
 				if firstErr == nil {
 					firstErr = err
@@ -437,16 +550,20 @@ func (state *controller) importURLs(ctx *route.Context) error {
 			return ctx.Error(http.StatusNotFound, err)
 		}
 		created := make([]*model.Document, 0, len(cleanURLs))
+		var dupIDs []uint64
 		var firstErr error
 		for _, rawURL := range cleanURLs {
-			doc, err := state.IngestURL(ctx.Context(), base, rawURL, &input.ChunkOptions)
+			res, err := state.IngestURLWithOptions(ctx.Context(), base, rawURL, ingestOpts)
 			if err != nil {
 				if firstErr == nil {
 					firstErr = err
 				}
 				continue
 			}
-			created = append(created, doc)
+			created = append(created, res.Document)
+			if res.Duplicate {
+				dupIDs = append(dupIDs, res.Document.ID)
+			}
 		}
 		if len(created) == 0 && firstErr != nil {
 			var writeErr *service.WriteError
@@ -456,15 +573,23 @@ func (state *controller) importURLs(ctx *route.Context) error {
 			return ctx.Error(http.StatusBadRequest, firstErr)
 		}
 		ctx.Status(http.StatusCreated)
-		return ctx.JSON(map[string]any{"data": created})
+		resp := map[string]any{"data": created}
+		if len(dupIDs) > 0 {
+			resp["duplicate"] = true
+			resp["duplicate_ids"] = dupIDs
+		}
+		return ctx.JSON(resp)
 	})
 }
 
 type importQAInput struct {
-	KnowledgeBaseID uint64           `json:"knowledge_base_id"`
-	Title           string           `json:"title"`
-	Pairs           []service.QAPair `json:"pairs"`
-	RawText         string           `json:"raw_text,omitempty"`
+	KnowledgeBaseID uint64            `json:"knowledge_base_id"`
+	Title           string            `json:"title"`
+	Pairs           []service.QAPair  `json:"pairs"`
+	RawText         string            `json:"raw_text,omitempty"`
+	DuplicatePolicy string            `json:"duplicate_policy,omitempty"`
+	Tags            []string          `json:"tags,omitempty"`
+	Metadata        map[string]string `json:"metadata,omitempty"`
 }
 
 func (state *controller) importQA(ctx *route.Context) error {
@@ -484,12 +609,20 @@ func (state *controller) importQA(ctx *route.Context) error {
 		if err != nil {
 			return ctx.Error(http.StatusNotFound, err)
 		}
-		doc, err := state.IngestQA(ctx.Context(), base, input.Title, pairs)
+		res, err := state.IngestQAWithOptions(ctx.Context(), base, input.Title, pairs, service.IngestOptions{
+			DuplicatePolicy: input.DuplicatePolicy,
+			Tags:            input.Tags,
+			Metadata:        input.Metadata,
+		})
 		if err != nil {
 			return writeServiceError(ctx, err)
 		}
-		ctx.Status(http.StatusCreated)
-		return ctx.JSON(map[string]any{"data": doc})
+		if res.Duplicate {
+			ctx.Status(http.StatusOK)
+		} else {
+			ctx.Status(http.StatusCreated)
+		}
+		return ctx.JSON(map[string]any{"data": res.Document, "duplicate": res.Duplicate})
 	})
 }
 
@@ -537,17 +670,22 @@ func (state *controller) uploadQAFile(ctx *route.Context) error {
 		baseName := filepath.Base(header.Filename)
 		title = strings.TrimSuffix(baseName, filepath.Ext(baseName))
 	}
+	ingestOpts := parseFormIngestOptions(req)
 	return state.baseLock(ctx, baseID, func() error {
 		base, err := state.KnowledgeBase(ctx.Context(), baseID)
 		if err != nil {
 			return ctx.Error(http.StatusNotFound, err)
 		}
-		doc, err := state.IngestQA(ctx.Context(), base, title, pairs)
+		res, err := state.IngestQAWithOptions(ctx.Context(), base, title, pairs, ingestOpts)
 		if err != nil {
 			return writeServiceError(ctx, err)
 		}
-		ctx.Status(http.StatusCreated)
-		return ctx.JSON(map[string]any{"data": doc})
+		if res.Duplicate {
+			ctx.Status(http.StatusOK)
+		} else {
+			ctx.Status(http.StatusCreated)
+		}
+		return ctx.JSON(map[string]any{"data": res.Document, "duplicate": res.Duplicate})
 	})
 }
 
@@ -575,8 +713,11 @@ func (state *controller) previewChunks(ctx *route.Context) error {
 }
 
 type updateDocumentInput struct {
-	Title   *string `json:"title"`
-	Enabled *bool   `json:"enabled"`
+	Title        *string            `json:"title"`
+	Enabled      *bool              `json:"enabled"`
+	Tags         *[]string          `json:"tags"`
+	Metadata     *map[string]string `json:"metadata"`
+	SyncInterval *string            `json:"sync_interval"`
 }
 
 func (state *controller) updateDocument(ctx *route.Context) error {
@@ -585,11 +726,35 @@ func (state *controller) updateDocument(ctx *route.Context) error {
 	if err != nil {
 		return err
 	}
-	doc, err := state.UpdateDocument(ctx.Context(), id, input.Title, input.Enabled)
+	doc, err := state.UpdateDocumentFields(ctx.Context(), id, service.UpdateDocumentInput{
+		Title:        input.Title,
+		Enabled:      input.Enabled,
+		Tags:         input.Tags,
+		Metadata:     input.Metadata,
+		SyncInterval: input.SyncInterval,
+	})
 	if err != nil {
 		return writeServiceError(ctx, err)
 	}
 	return ctx.JSON(map[string]any{"data": doc})
+}
+
+type batchDocumentsInput struct {
+	Action       string   `json:"action"`
+	IDs          []uint64 `json:"ids"`
+	TargetBaseID uint64   `json:"target_base_id,omitempty"`
+}
+
+func (state *controller) batchDocuments(ctx *route.Context) error {
+	input, err := ctx.Input[batchDocumentsInput]()
+	if err != nil {
+		return err
+	}
+	affected, err := state.BatchDocuments(ctx.Context(), input.Action, input.IDs, input.TargetBaseID)
+	if err != nil {
+		return writeServiceError(ctx, err)
+	}
+	return ctx.JSON(map[string]any{"data": map[string]any{"affected": affected}})
 }
 
 type rechunkDocumentInput struct {

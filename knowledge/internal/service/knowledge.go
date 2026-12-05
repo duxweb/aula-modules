@@ -17,11 +17,19 @@ import (
 )
 
 type Service struct {
-	Kit       *aula.Kit
-	Parsers   *rag.ParserRegistry
-	Scopes    *contract.ScopeRegistry
-	Index     *BleveEngine
-	IndexPath string
+	Kit              *aula.Kit
+	Parsers          *rag.ParserRegistry
+	Scopes           *contract.ScopeRegistry
+	Index            *BleveEngine
+	IndexPath        string
+	FetchWebPageFunc func(ctx context.Context, rawURL string) (string, string, error)
+}
+
+func (state *Service) fetchWebPage(ctx context.Context, rawURL string) (string, string, error) {
+	if state.FetchWebPageFunc != nil {
+		return state.FetchWebPageFunc(ctx, rawURL)
+	}
+	return FetchWebPage(ctx, rawURL)
 }
 
 func resolveIndexPath(explicit string) string {

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,159 @@ var (
 	ErrDocumentNotFound = errors.New("document not found")
 	ErrChunkNotFound    = errors.New("chunk not found")
 )
+
+const (
+	DuplicatePolicyAllow     = "allow"
+	DuplicatePolicySkip      = "skip"
+	DuplicatePolicyOverwrite = "overwrite"
+
+	SyncIntervalNone   = ""
+	SyncIntervalDaily  = "daily"
+	SyncIntervalWeekly = "weekly"
+)
+
+// IngestOptions configures deduplication, tags, metadata, sync schedule, and chunk overrides.
+type IngestOptions struct {
+	Chunk           *ChunkOptions
+	DuplicatePolicy string
+	Tags            []string
+	Metadata        map[string]string
+	SyncInterval    string
+}
+
+// IngestResult wraps the resulting document and whether it was skipped as a duplicate.
+type IngestResult struct {
+	Document  *model.Document
+	Duplicate bool
+}
+
+// UpdateDocumentInput describes editable metadata and state fields for a document.
+type UpdateDocumentInput struct {
+	Title        *string
+	Enabled      *bool
+	Tags         *[]string
+	Metadata     *map[string]string
+	SyncInterval *string
+}
+
+// NormalizeDuplicatePolicy normalizes duplicate_policy to "allow", "skip", or "overwrite".
+func NormalizeDuplicatePolicy(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case DuplicatePolicySkip:
+		return DuplicatePolicySkip
+	case DuplicatePolicyOverwrite:
+		return DuplicatePolicyOverwrite
+	default:
+		return DuplicatePolicyAllow
+	}
+}
+
+// NormalizeSyncInterval validates and normalizes sync_interval ("", "daily", "weekly").
+func NormalizeSyncInterval(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "none", "off":
+		return SyncIntervalNone, nil
+	case SyncIntervalDaily:
+		return SyncIntervalDaily, nil
+	case SyncIntervalWeekly:
+		return SyncIntervalWeekly, nil
+	default:
+		return "", &WriteError{Cause: fmt.Errorf("invalid sync_interval %q (expected empty, daily, or weekly)", raw)}
+	}
+}
+
+// NormalizeTags trims, drops empties, and deduplicates tags preserving order.
+func NormalizeTags(tags []string) []string {
+	if len(tags) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(tags))
+	out := make([]string, 0, len(tags))
+	for _, raw := range tags {
+		tag := strings.TrimSpace(raw)
+		if tag == "" {
+			continue
+		}
+		if _, ok := seen[tag]; ok {
+			continue
+		}
+		seen[tag] = struct{}{}
+		out = append(out, tag)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// ParseDocumentTags decodes a document's JSON tags array.
+func ParseDocumentTags(raw oro.JSONRaw) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var tags []string
+	if err := json.Unmarshal(raw, &tags); err != nil {
+		return nil
+	}
+	return NormalizeTags(tags)
+}
+
+// EncodeTags encodes normalized tags as JSONRaw.
+func EncodeTags(tags []string) oro.JSONRaw {
+	clean := NormalizeTags(tags)
+	if len(clean) == 0 {
+		return oro.JSONRaw("[]")
+	}
+	b, _ := json.Marshal(clean)
+	return oro.JSONRaw(b)
+}
+
+// EncodeMetadata encodes cleaned key-value metadata as JSONRaw.
+func EncodeMetadata(meta map[string]string) oro.JSONRaw {
+	if len(meta) == 0 {
+		return oro.JSONRaw("{}")
+	}
+	clean := make(map[string]string, len(meta))
+	for k, v := range meta {
+		kk := strings.TrimSpace(k)
+		if kk == "" {
+			continue
+		}
+		clean[kk] = strings.TrimSpace(v)
+	}
+	b, _ := json.Marshal(clean)
+	return oro.JSONRaw(b)
+}
+
+// SHA256Hex computes a lowercase 64-char SHA-256 hex digest.
+func SHA256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// SHA256QAPairs computes a deterministic SHA-256 hex digest for Q&A pairs.
+func SHA256QAPairs(pairs []QAPair) string {
+	h := sha256.New()
+	for _, p := range pairs {
+		h.Write([]byte(strings.TrimSpace(p.Question)))
+		h.Write([]byte{0})
+		h.Write([]byte(strings.TrimSpace(p.Answer)))
+		h.Write([]byte{'\n'})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (state *Service) findDuplicateByHash(ctx context.Context, baseID uint64, hash string) (*model.Document, error) {
+	if hash == "" {
+		return nil, nil
+	}
+	return state.Kit.DB().Use[model.Document]().
+		SelectHidden("StoragePath").
+		Where("KnowledgeBaseID", baseID).
+		Where("ContentHash", hash).
+		OrderByDesc("ID").
+		First(ctx)
+}
 
 // DocumentSource is a validated uploaded file source.
 type DocumentSource struct {
@@ -64,16 +218,123 @@ func resolveChunkOpts(base *model.KnowledgeBase, override *ChunkOptions) ChunkOp
 
 // IngestDocument ingests an uploaded file into private storage, SQL chunks, and Bleve.
 func (state *Service) IngestDocument(ctx context.Context, base *model.KnowledgeBase, source DocumentSource, extension string, override *ChunkOptions) (*model.Document, error) {
-	documentID, err := newDocumentID()
+	res, err := state.IngestDocumentWithOptions(ctx, base, source, extension, IngestOptions{Chunk: override})
 	if err != nil {
 		return nil, err
 	}
+	return res.Document, nil
+}
+
+// IngestDocumentWithOptions ingests an uploaded file with deduplication policy, tags, and metadata.
+func (state *Service) IngestDocumentWithOptions(ctx context.Context, base *model.KnowledgeBase, source DocumentSource, extension string, ingestOpts IngestOptions) (*IngestResult, error) {
 	title := strings.TrimSpace(source.Title)
 	if title == "" {
 		title = strings.TrimSuffix(source.Filename, filepath.Ext(source.Filename))
 		if title == "" {
 			title = source.Filename
 		}
+	}
+	var contentHash string
+	if len(source.Data) > 0 {
+		contentHash = SHA256Hex(source.Data)
+	} else if source.Text != "" {
+		contentHash = SHA256Hex([]byte(source.Text))
+	}
+
+	policy := NormalizeDuplicatePolicy(ingestOpts.DuplicatePolicy)
+	var existing *model.Document
+	if policy == DuplicatePolicySkip || policy == DuplicatePolicyOverwrite {
+		var err error
+		existing, err = state.findDuplicateByHash(ctx, base.ID, contentHash)
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil && policy == DuplicatePolicySkip {
+			return &IngestResult{Document: existing, Duplicate: true}, nil
+		}
+	}
+
+	opts := resolveChunkOpts(base, ingestOpts.Chunk)
+	cfgJSON, _ := json.Marshal(opts)
+
+	var tagsJSON oro.JSONRaw
+	if len(ingestOpts.Tags) > 0 {
+		tagsJSON = EncodeTags(ingestOpts.Tags)
+	}
+	var metaJSON oro.JSONRaw
+	if len(ingestOpts.Metadata) > 0 {
+		metaJSON = EncodeMetadata(ingestOpts.Metadata)
+	}
+
+	if existing != nil && policy == DuplicatePolicyOverwrite {
+		oldStoragePath := existing.StoragePath
+		newStoragePath := oldStoragePath
+		if len(source.Data) > 0 {
+			candidatePath := fmt.Sprintf("knowledge/%d/%s%s", base.ID, existing.DocumentID, extension)
+			if disk, err := state.Kit.Storage().Of(storage.DiskPrivate); err == nil && disk != nil {
+				if err := disk.PutBytes(ctx, candidatePath, source.Data, storage.ContentType(source.ContentType)); err != nil {
+					return nil, err
+				}
+				newStoragePath = candidatePath
+			}
+		}
+		var preview ChunkPreview
+		if len(source.Data) > 0 && IsTabularExtension(extension) && opts.Strategy != "qa" {
+			sheets, parseErr := ParseTabularFile(source.Filename, source.Data)
+			if parseErr != nil {
+				return nil, &WriteError{Cause: parseErr}
+			}
+			preview = BuildTabularChunks(sheets, opts)
+		} else {
+			text := source.Text
+			if text == "" && len(source.Data) > 0 {
+				parsed, err := state.Parsers.Parse(ctx, source.Filename, source.Data)
+				if err != nil {
+					return nil, &WriteError{Cause: err}
+				}
+				text = parsed
+			}
+			preview = BuildChunks(text, nil, opts)
+		}
+		existing.Title = title
+		existing.Filename = source.Filename
+		existing.Size = int64(len(source.Data))
+		existing.ContentHash = contentHash
+		existing.ChunkConfig = oro.JSONRaw(cfgJSON)
+		existing.StoragePath = newStoragePath
+		extra := oro.Map{
+			"Title":       existing.Title,
+			"Filename":    existing.Filename,
+			"Size":        existing.Size,
+			"ContentHash": existing.ContentHash,
+			"ChunkConfig": existing.ChunkConfig,
+			"StoragePath": existing.StoragePath,
+		}
+		if len(tagsJSON) > 0 {
+			existing.Tags = tagsJSON
+			extra["Tags"] = tagsJSON
+		}
+		if len(metaJSON) > 0 {
+			existing.Metadata = metaJSON
+			extra["Metadata"] = metaJSON
+		}
+		if extID := strings.TrimSpace(source.ExternalID); extID != "" {
+			existing.ExternalID = extID
+			extra["ExternalID"] = extID
+		}
+		doc, err := state.commitDocumentChunks(ctx, base, existing, preview, extra, true)
+		if err != nil {
+			return nil, err
+		}
+		if oldStoragePath != "" && oldStoragePath != newStoragePath {
+			state.deletePrivateFile(ctx, oldStoragePath)
+		}
+		return &IngestResult{Document: doc, Duplicate: false}, nil
+	}
+
+	documentID, err := newDocumentID()
+	if err != nil {
+		return nil, err
 	}
 	var storagePath string
 	if len(source.Data) > 0 {
@@ -87,8 +348,6 @@ func (state *Service) IngestDocument(ctx context.Context, base *model.KnowledgeB
 		}
 	}
 
-	opts := resolveChunkOpts(base, override)
-	cfgJSON, _ := json.Marshal(opts)
 	record, err := state.Kit.DB().Use[model.Document]().Create(ctx, &model.Document{
 		KnowledgeBaseID: base.ID,
 		DocumentID:      documentID,
@@ -98,6 +357,9 @@ func (state *Service) IngestDocument(ctx context.Context, base *model.KnowledgeB
 		SourceType:      "file",
 		StoragePath:     storagePath,
 		Size:            int64(len(source.Data)),
+		ContentHash:     contentHash,
+		Tags:            tagsJSON,
+		Metadata:        metaJSON,
 		ChunkConfig:     oro.JSONRaw(cfgJSON),
 		Enabled:         true,
 		Status:          "processing",
@@ -113,7 +375,11 @@ func (state *Service) IngestDocument(ctx context.Context, base *model.KnowledgeB
 			return nil, state.failDocument(ctx, record, parseErr)
 		}
 		preview := BuildTabularChunks(sheets, opts)
-		return state.finalizePreview(ctx, base, record, preview)
+		doc, err := state.finalizePreview(ctx, base, record, preview)
+		if err != nil {
+			return nil, err
+		}
+		return &IngestResult{Document: doc}, nil
 	}
 
 	text := source.Text
@@ -124,11 +390,24 @@ func (state *Service) IngestDocument(ctx context.Context, base *model.KnowledgeB
 		}
 		text = parsed
 	}
-	return state.finalizeIngest(ctx, base, record, text, nil, opts)
+	doc, err := state.finalizeIngest(ctx, base, record, text, nil, opts)
+	if err != nil {
+		return nil, err
+	}
+	return &IngestResult{Document: doc}, nil
 }
 
 // IngestText ingests manual Markdown / plain text directly into SQL chunks and Bleve.
 func (state *Service) IngestText(ctx context.Context, base *model.KnowledgeBase, title, content, externalID string, override *ChunkOptions) (*model.Document, error) {
+	res, err := state.IngestTextWithOptions(ctx, base, title, content, externalID, IngestOptions{Chunk: override})
+	if err != nil {
+		return nil, err
+	}
+	return res.Document, nil
+}
+
+// IngestTextWithOptions ingests manual text with deduplication policy, tags, and metadata.
+func (state *Service) IngestTextWithOptions(ctx context.Context, base *model.KnowledgeBase, title, content, externalID string, ingestOpts IngestOptions) (*IngestResult, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return nil, &WriteError{Cause: errors.New("title is required")}
@@ -136,13 +415,69 @@ func (state *Service) IngestText(ctx context.Context, base *model.KnowledgeBase,
 	if strings.TrimSpace(content) == "" {
 		return nil, &WriteError{Cause: errors.New("content is required")}
 	}
+	contentHash := SHA256Hex([]byte(content))
+	policy := NormalizeDuplicatePolicy(ingestOpts.DuplicatePolicy)
+	var existing *model.Document
+	if policy == DuplicatePolicySkip || policy == DuplicatePolicyOverwrite {
+		var err error
+		existing, err = state.findDuplicateByHash(ctx, base.ID, contentHash)
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil && policy == DuplicatePolicySkip {
+			return &IngestResult{Document: existing, Duplicate: true}, nil
+		}
+	}
+
+	opts := resolveChunkOpts(base, ingestOpts.Chunk)
+	cfgJSON, _ := json.Marshal(opts)
+	filename := title + ".md"
+	var tagsJSON oro.JSONRaw
+	if len(ingestOpts.Tags) > 0 {
+		tagsJSON = EncodeTags(ingestOpts.Tags)
+	}
+	var metaJSON oro.JSONRaw
+	if len(ingestOpts.Metadata) > 0 {
+		metaJSON = EncodeMetadata(ingestOpts.Metadata)
+	}
+
+	if existing != nil && policy == DuplicatePolicyOverwrite {
+		existing.Title = title
+		existing.Filename = filename
+		existing.Size = int64(len(content))
+		existing.ContentHash = contentHash
+		existing.ChunkConfig = oro.JSONRaw(cfgJSON)
+		extra := oro.Map{
+			"Title":       existing.Title,
+			"Filename":    existing.Filename,
+			"Size":        existing.Size,
+			"ContentHash": existing.ContentHash,
+			"ChunkConfig": existing.ChunkConfig,
+		}
+		if len(tagsJSON) > 0 {
+			existing.Tags = tagsJSON
+			extra["Tags"] = tagsJSON
+		}
+		if len(metaJSON) > 0 {
+			existing.Metadata = metaJSON
+			extra["Metadata"] = metaJSON
+		}
+		if extID := strings.TrimSpace(externalID); extID != "" {
+			existing.ExternalID = extID
+			extra["ExternalID"] = extID
+		}
+		preview := BuildChunks(content, nil, opts)
+		doc, err := state.commitDocumentChunks(ctx, base, existing, preview, extra, true)
+		if err != nil {
+			return nil, err
+		}
+		return &IngestResult{Document: doc}, nil
+	}
+
 	documentID, err := newDocumentID()
 	if err != nil {
 		return nil, err
 	}
-	opts := resolveChunkOpts(base, override)
-	cfgJSON, _ := json.Marshal(opts)
-	filename := title + ".md"
 	record, err := state.Kit.DB().Use[model.Document]().Create(ctx, &model.Document{
 		KnowledgeBaseID: base.ID,
 		DocumentID:      documentID,
@@ -151,6 +486,9 @@ func (state *Service) IngestText(ctx context.Context, base *model.KnowledgeBase,
 		Filename:        filename,
 		SourceType:      "text",
 		Size:            int64(len(content)),
+		ContentHash:     contentHash,
+		Tags:            tagsJSON,
+		Metadata:        metaJSON,
 		ChunkConfig:     oro.JSONRaw(cfgJSON),
 		Enabled:         true,
 		Status:          "processing",
@@ -158,28 +496,120 @@ func (state *Service) IngestText(ctx context.Context, base *model.KnowledgeBase,
 	if err != nil {
 		return nil, err
 	}
-	return state.finalizeIngest(ctx, base, record, content, nil, opts)
+	doc, err := state.finalizeIngest(ctx, base, record, content, nil, opts)
+	if err != nil {
+		return nil, err
+	}
+	return &IngestResult{Document: doc}, nil
 }
 
 // IngestURL fetches a public web page safely, extracts Markdown, and indexes it.
 func (state *Service) IngestURL(ctx context.Context, base *model.KnowledgeBase, rawURL string, override *ChunkOptions) (*model.Document, error) {
-	rawURL = strings.TrimSpace(rawURL)
-	if _, err := ValidateFetchURL(rawURL); err != nil {
-		return nil, &WriteError{Cause: err}
+	res, err := state.IngestURLWithOptions(ctx, base, rawURL, IngestOptions{Chunk: override})
+	if err != nil {
+		return nil, err
 	}
+	return res.Document, nil
+}
+
+// IngestURLWithOptions fetches a web page with deduplication, tags, metadata, and sync schedule.
+func (state *Service) IngestURLWithOptions(ctx context.Context, base *model.KnowledgeBase, rawURL string, ingestOpts IngestOptions) (*IngestResult, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	if state.FetchWebPageFunc == nil {
+		if _, err := ValidateFetchURL(rawURL); err != nil {
+			return nil, &WriteError{Cause: err}
+		}
+	} else if rawURL == "" {
+		return nil, &WriteError{Cause: errors.New("url is required")}
+	}
+	syncInterval, err := NormalizeSyncInterval(ingestOpts.SyncInterval)
+	if err != nil {
+		return nil, err
+	}
+
+	opts := resolveChunkOpts(base, ingestOpts.Chunk)
+	cfgJSON, _ := json.Marshal(opts)
+	var tagsJSON oro.JSONRaw
+	if len(ingestOpts.Tags) > 0 {
+		tagsJSON = EncodeTags(ingestOpts.Tags)
+	}
+	var metaJSON oro.JSONRaw
+	if len(ingestOpts.Metadata) > 0 {
+		metaJSON = EncodeMetadata(ingestOpts.Metadata)
+	}
+
+	title, md, fetchErr := state.fetchWebPage(ctx, rawURL)
+	if fetchErr != nil {
+		return nil, &WriteError{Cause: fetchErr}
+	}
+	if strings.TrimSpace(title) == "" {
+		title = rawURL
+	}
+	contentHash := SHA256Hex([]byte(md))
+	now := time.Now().UTC()
+
+	policy := NormalizeDuplicatePolicy(ingestOpts.DuplicatePolicy)
+	if policy == DuplicatePolicySkip || policy == DuplicatePolicyOverwrite {
+		existing, err := state.findDuplicateByHash(ctx, base.ID, contentHash)
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil && policy == DuplicatePolicySkip {
+			return &IngestResult{Document: existing, Duplicate: true}, nil
+		}
+		if existing != nil && policy == DuplicatePolicyOverwrite {
+			existing.Title = title
+			existing.SourceURL = rawURL
+			existing.Size = int64(len(md))
+			existing.ContentHash = contentHash
+			existing.ChunkConfig = oro.JSONRaw(cfgJSON)
+			existing.LastSyncedAt = &now
+			extra := oro.Map{
+				"Title":        existing.Title,
+				"SourceURL":    existing.SourceURL,
+				"Size":         existing.Size,
+				"ContentHash":  existing.ContentHash,
+				"ChunkConfig":  existing.ChunkConfig,
+				"LastSyncedAt": existing.LastSyncedAt,
+			}
+			if syncInterval != "" {
+				existing.SyncInterval = syncInterval
+				extra["SyncInterval"] = syncInterval
+			}
+			if len(tagsJSON) > 0 {
+				existing.Tags = tagsJSON
+				extra["Tags"] = tagsJSON
+			}
+			if len(metaJSON) > 0 {
+				existing.Metadata = metaJSON
+				extra["Metadata"] = metaJSON
+			}
+			preview := BuildChunks(md, nil, opts)
+			doc, err := state.commitDocumentChunks(ctx, base, existing, preview, extra, true)
+			if err != nil {
+				return nil, err
+			}
+			return &IngestResult{Document: doc}, nil
+		}
+	}
+
 	documentID, err := newDocumentID()
 	if err != nil {
 		return nil, err
 	}
-	opts := resolveChunkOpts(base, override)
-	cfgJSON, _ := json.Marshal(opts)
 	record, err := state.Kit.DB().Use[model.Document]().Create(ctx, &model.Document{
 		KnowledgeBaseID: base.ID,
 		DocumentID:      documentID,
-		Title:           rawURL,
+		Title:           title,
 		Filename:        rawURL,
 		SourceType:      "url",
 		SourceURL:       rawURL,
+		Size:            int64(len(md)),
+		ContentHash:     contentHash,
+		Tags:            tagsJSON,
+		Metadata:        metaJSON,
+		SyncInterval:    syncInterval,
+		LastSyncedAt:    &now,
 		ChunkConfig:     oro.JSONRaw(cfgJSON),
 		Enabled:         true,
 		Status:          "processing",
@@ -187,21 +617,24 @@ func (state *Service) IngestURL(ctx context.Context, base *model.KnowledgeBase, 
 	if err != nil {
 		return nil, err
 	}
-	title, md, err := FetchWebPage(ctx, rawURL)
+	doc, err := state.finalizeIngest(ctx, base, record, md, nil, opts)
 	if err != nil {
-		return nil, state.failDocument(ctx, record, err)
+		return nil, err
 	}
-	record.Title = title
-	record.Size = int64(len(md))
-	_, _ = state.Kit.DB().Use[model.Document]().Where("ID", record.ID).Update(ctx, oro.Map{
-		"Title": title,
-		"Size":  record.Size,
-	})
-	return state.finalizeIngest(ctx, base, record, md, nil, opts)
+	return &IngestResult{Document: doc}, nil
 }
 
 // IngestQA ingests structured Q&A pairs as discrete searchable chunks.
 func (state *Service) IngestQA(ctx context.Context, base *model.KnowledgeBase, title string, pairs []QAPair) (*model.Document, error) {
+	res, err := state.IngestQAWithOptions(ctx, base, title, pairs, IngestOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return res.Document, nil
+}
+
+// IngestQAWithOptions ingests Q&A pairs with deduplication policy, tags, and metadata.
+func (state *Service) IngestQAWithOptions(ctx context.Context, base *model.KnowledgeBase, title string, pairs []QAPair, ingestOpts IngestOptions) (*IngestResult, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return nil, &WriteError{Cause: errors.New("title is required")}
@@ -209,18 +642,71 @@ func (state *Service) IngestQA(ctx context.Context, base *model.KnowledgeBase, t
 	if len(pairs) == 0 {
 		return nil, &WriteError{Cause: errors.New("at least one Q&A pair is required")}
 	}
+	contentHash := SHA256QAPairs(pairs)
+	policy := NormalizeDuplicatePolicy(ingestOpts.DuplicatePolicy)
+	var existing *model.Document
+	if policy == DuplicatePolicySkip || policy == DuplicatePolicyOverwrite {
+		var err error
+		existing, err = state.findDuplicateByHash(ctx, base.ID, contentHash)
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil && policy == DuplicatePolicySkip {
+			return &IngestResult{Document: existing, Duplicate: true}, nil
+		}
+	}
+
+	opts := ChunkOptions{Strategy: "qa"}
+	cfgJSON, _ := json.Marshal(opts)
+	var tagsJSON oro.JSONRaw
+	if len(ingestOpts.Tags) > 0 {
+		tagsJSON = EncodeTags(ingestOpts.Tags)
+	}
+	var metaJSON oro.JSONRaw
+	if len(ingestOpts.Metadata) > 0 {
+		metaJSON = EncodeMetadata(ingestOpts.Metadata)
+	}
+
+	if existing != nil && policy == DuplicatePolicyOverwrite {
+		existing.Title = title
+		existing.Filename = title + ".qa"
+		existing.ContentHash = contentHash
+		existing.ChunkConfig = oro.JSONRaw(cfgJSON)
+		extra := oro.Map{
+			"Title":       existing.Title,
+			"Filename":    existing.Filename,
+			"ContentHash": existing.ContentHash,
+			"ChunkConfig": existing.ChunkConfig,
+		}
+		if len(tagsJSON) > 0 {
+			existing.Tags = tagsJSON
+			extra["Tags"] = tagsJSON
+		}
+		if len(metaJSON) > 0 {
+			existing.Metadata = metaJSON
+			extra["Metadata"] = metaJSON
+		}
+		preview := BuildChunks("", pairs, opts)
+		doc, err := state.commitDocumentChunks(ctx, base, existing, preview, extra, true)
+		if err != nil {
+			return nil, err
+		}
+		return &IngestResult{Document: doc}, nil
+	}
+
 	documentID, err := newDocumentID()
 	if err != nil {
 		return nil, err
 	}
-	opts := ChunkOptions{Strategy: "qa"}
-	cfgJSON, _ := json.Marshal(opts)
 	record, err := state.Kit.DB().Use[model.Document]().Create(ctx, &model.Document{
 		KnowledgeBaseID: base.ID,
 		DocumentID:      documentID,
 		Title:           title,
 		Filename:        title + ".qa",
 		SourceType:      "qa",
+		ContentHash:     contentHash,
+		Tags:            tagsJSON,
+		Metadata:        metaJSON,
 		ChunkConfig:     oro.JSONRaw(cfgJSON),
 		Enabled:         true,
 		Status:          "processing",
@@ -228,7 +714,11 @@ func (state *Service) IngestQA(ctx context.Context, base *model.KnowledgeBase, t
 	if err != nil {
 		return nil, err
 	}
-	return state.finalizeIngest(ctx, base, record, "", pairs, opts)
+	doc, err := state.finalizeIngest(ctx, base, record, "", pairs, opts)
+	if err != nil {
+		return nil, err
+	}
+	return &IngestResult{Document: doc}, nil
 }
 
 // UpsertExternalText creates or replaces a document identified by (knowledge_base_id, external_id).
@@ -372,7 +862,7 @@ func (state *Service) commitDocumentChunks(ctx context.Context, base *model.Know
 			if title == "" {
 				title = record.Filename
 			}
-			if err := state.Index.IndexChunks(createdChunks, base.Scope, base.ScopeID, title, record.SourceType); err != nil {
+			if err := state.Index.IndexChunks(createdChunks, base.Scope, base.ScopeID, title, record.SourceType, ParseDocumentTags(record.Tags)...); err != nil {
 				return nil, state.failDocument(ctx, record, err)
 			}
 		}
@@ -407,6 +897,11 @@ func (state *Service) deletePrivateFile(ctx context.Context, path string) {
 
 // UpdateDocument updates title and/or enabled status and keeps Bleve in sync.
 func (state *Service) UpdateDocument(ctx context.Context, id uint64, title *string, enabled *bool) (*model.Document, error) {
+	return state.UpdateDocumentFields(ctx, id, UpdateDocumentInput{Title: title, Enabled: enabled})
+}
+
+// UpdateDocumentFields updates document metadata (title, enabled, tags, metadata, sync_interval) and syncs Bleve.
+func (state *Service) UpdateDocumentFields(ctx context.Context, id uint64, input UpdateDocumentInput) (*model.Document, error) {
 	doc, err := state.Kit.DB().Use[model.Document]().Where("ID", id).First(ctx)
 	if err != nil {
 		return nil, err
@@ -415,17 +910,39 @@ func (state *Service) UpdateDocument(ctx context.Context, id uint64, title *stri
 		return nil, ErrDocumentNotFound
 	}
 	updates := oro.Map{}
-	if title != nil {
-		t := strings.TrimSpace(*title)
+	reindexNeeded := false
+	if input.Title != nil {
+		t := strings.TrimSpace(*input.Title)
 		if t == "" {
 			return nil, &WriteError{Cause: errors.New("title is required")}
 		}
 		doc.Title = t
 		updates["Title"] = t
+		reindexNeeded = true
 	}
-	if enabled != nil {
-		doc.Enabled = *enabled
-		updates["Enabled"] = *enabled
+	if input.Enabled != nil {
+		doc.Enabled = *input.Enabled
+		updates["Enabled"] = *input.Enabled
+		reindexNeeded = true
+	}
+	if input.Tags != nil {
+		encoded := EncodeTags(*input.Tags)
+		doc.Tags = encoded
+		updates["Tags"] = encoded
+		reindexNeeded = true
+	}
+	if input.Metadata != nil {
+		encoded := EncodeMetadata(*input.Metadata)
+		doc.Metadata = encoded
+		updates["Metadata"] = encoded
+	}
+	if input.SyncInterval != nil {
+		norm, err := NormalizeSyncInterval(*input.SyncInterval)
+		if err != nil {
+			return nil, err
+		}
+		doc.SyncInterval = norm
+		updates["SyncInterval"] = norm
 	}
 	if len(updates) == 0 {
 		return doc, nil
@@ -433,7 +950,7 @@ func (state *Service) UpdateDocument(ctx context.Context, id uint64, title *stri
 	if _, err := state.Kit.DB().Use[model.Document]().Where("ID", id).Update(ctx, updates); err != nil {
 		return nil, err
 	}
-	if state.Index != nil {
+	if reindexNeeded && state.Index != nil {
 		if !doc.Enabled || doc.Status != "ready" {
 			_ = state.Index.DeleteByField("doc_id", strconv.FormatUint(doc.ID, 10))
 		} else {
@@ -445,12 +962,112 @@ func (state *Service) UpdateDocument(ctx context.Context, id uint64, title *stri
 					if t == "" {
 						t = doc.Filename
 					}
-					_ = state.Index.IndexChunks(chunks, base.Scope, base.ScopeID, t, doc.SourceType)
+					_ = state.Index.IndexChunks(chunks, base.Scope, base.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...)
 				}
 			}
 		}
 	}
 	return doc, nil
+}
+
+// BatchDocuments executes enable, disable, delete, or move on a batch of documents with SQL + Bleve consistency.
+func (state *Service) BatchDocuments(ctx context.Context, action string, ids []uint64, targetBaseID uint64) (int, error) {
+	action = strings.ToLower(strings.TrimSpace(action))
+	switch action {
+	case "enable", "disable", "delete", "move":
+	default:
+		return 0, &WriteError{Cause: fmt.Errorf("unsupported batch action %q", action)}
+	}
+	uniqueIDs := make([]uint64, 0, len(ids))
+	seen := make(map[uint64]struct{}, len(ids))
+	for _, id := range ids {
+		if id == 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		uniqueIDs = append(uniqueIDs, id)
+	}
+	if len(uniqueIDs) == 0 {
+		return 0, &WriteError{Cause: errors.New("at least one document id is required")}
+	}
+
+	var targetBase *model.KnowledgeBase
+	if action == "move" {
+		if targetBaseID == 0 {
+			return 0, &WriteError{Cause: errors.New("target_base_id is required for move")}
+		}
+		var err error
+		targetBase, err = state.KnowledgeBaseAny(ctx, targetBaseID)
+		if err != nil {
+			return 0, err
+		}
+	}
+
+	affected := 0
+	for _, id := range uniqueIDs {
+		doc, err := state.Kit.DB().Use[model.Document]().SelectHidden("StoragePath").Where("ID", id).First(ctx)
+		if err != nil {
+			return affected, err
+		}
+		if doc == nil {
+			continue
+		}
+		switch action {
+		case "enable":
+			flag := true
+			if _, err := state.UpdateDocumentFields(ctx, doc.ID, UpdateDocumentInput{Enabled: &flag}); err != nil {
+				return affected, err
+			}
+			affected++
+		case "disable":
+			flag := false
+			if _, err := state.UpdateDocumentFields(ctx, doc.ID, UpdateDocumentInput{Enabled: &flag}); err != nil {
+				return affected, err
+			}
+			affected++
+		case "delete":
+			if err := state.RemoveDocument(ctx, doc); err != nil {
+				return affected, err
+			}
+			affected++
+		case "move":
+			if doc.KnowledgeBaseID == targetBase.ID {
+				affected++
+				continue
+			}
+			if err := state.Kit.DB().Transaction(ctx, func(tx *oro.DB) error {
+				if _, err := tx.Use[model.Document]().Where("ID", doc.ID).Update(ctx, oro.Map{
+					"KnowledgeBaseID": targetBase.ID,
+				}); err != nil {
+					return err
+				}
+				_, err := tx.Use[model.Chunk]().Where("DocumentID", doc.ID).Update(ctx, oro.Map{
+					"KnowledgeBaseID": targetBase.ID,
+				})
+				return err
+			}); err != nil {
+				return affected, err
+			}
+			if state.Index != nil {
+				_ = state.Index.DeleteByField("doc_id", strconv.FormatUint(doc.ID, 10))
+				if targetBase.Enabled && doc.Enabled && doc.Status == "ready" {
+					chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).Where("Enabled", true).OrderBy("Seq").Get(ctx)
+					if err == nil {
+						t := doc.Title
+						if t == "" {
+							t = doc.Filename
+						}
+						_ = state.Index.IndexChunks(chunks, targetBase.Scope, targetBase.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...)
+					}
+				}
+			}
+			affected++
+		}
+	}
+	return affected, nil
 }
 
 // RechunkDocument re-parses (for file/URL) or re-chunks an existing document with new or saved options.
@@ -481,11 +1098,15 @@ func (state *Service) RechunkDocument(ctx context.Context, id uint64, override *
 	var tabularPreview *ChunkPreview
 	switch doc.SourceType {
 	case "url":
-		title, md, err := FetchWebPage(ctx, doc.SourceURL)
+		title, md, err := state.fetchWebPage(ctx, doc.SourceURL)
 		if err != nil {
 			return nil, state.failDocument(ctx, doc, err)
 		}
 		text = md
+		doc.ContentHash = SHA256Hex([]byte(md))
+		doc.Size = int64(len(md))
+		now := time.Now().UTC()
+		doc.LastSyncedAt = &now
 		if title != "" {
 			doc.Title = title
 		}
@@ -536,10 +1157,17 @@ func (state *Service) RechunkDocument(ctx context.Context, id uint64, override *
 	}
 	cfgJSON, _ := json.Marshal(effective)
 	doc.ChunkConfig = oro.JSONRaw(cfgJSON)
-	return state.commitDocumentChunks(ctx, base, doc, preview, oro.Map{
+	extra := oro.Map{
 		"Title":       doc.Title,
 		"ChunkConfig": doc.ChunkConfig,
-	}, true)
+	}
+	if doc.ContentHash != "" {
+		extra["ContentHash"] = doc.ContentHash
+	}
+	if doc.LastSyncedAt != nil {
+		extra["LastSyncedAt"] = doc.LastSyncedAt
+	}
+	return state.commitDocumentChunks(ctx, base, doc, preview, extra, true)
 }
 
 // RemoveDocument removes SQL chunks and document row first, then Bleve entries and private original.
@@ -600,7 +1228,7 @@ func (state *Service) CreateChunk(ctx context.Context, docID uint64, headingPath
 			if t == "" {
 				t = doc.Filename
 			}
-			_ = state.Index.IndexChunks([]*model.Chunk{created}, base.Scope, base.ScopeID, t, doc.SourceType)
+			_ = state.Index.IndexChunks([]*model.Chunk{created}, base.Scope, base.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...)
 		}
 	}
 	return created, nil
@@ -651,7 +1279,7 @@ func (state *Service) UpdateChunk(ctx context.Context, chunkID uint64, headingPa
 				if t == "" {
 					t = doc.Filename
 				}
-				_ = state.Index.IndexChunks([]*model.Chunk{ch}, base.Scope, base.ScopeID, t, doc.SourceType)
+				_ = state.Index.IndexChunks([]*model.Chunk{ch}, base.Scope, base.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...)
 			}
 		}
 	}

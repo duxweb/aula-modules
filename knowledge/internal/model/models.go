@@ -1,6 +1,10 @@
 package model
 
-import "github.com/duxweb/oro"
+import (
+	"time"
+
+	"github.com/duxweb/oro"
+)
 
 type KnowledgeBase struct {
 	oro.Model
@@ -45,6 +49,11 @@ type Document struct {
 	Size            int64       `json:"size"`
 	CharCount       int         `json:"char_count"`
 	ChunkCount      int         `json:"chunk_count"`
+	ContentHash     string      `json:"content_hash,omitempty"`
+	Tags            oro.JSONRaw `json:"tags,omitempty"`
+	Metadata        oro.JSONRaw `json:"metadata,omitempty"`
+	SyncInterval    string      `json:"sync_interval,omitempty"`
+	LastSyncedAt    *time.Time  `json:"last_synced_at,omitempty"`
 	TOC             oro.JSONRaw `json:"toc,omitempty"`
 	ChunkConfig     oro.JSONRaw `json:"chunk_config,omitempty"`
 	Enabled         bool        `json:"enabled"`
@@ -65,6 +74,11 @@ func (Document) Define(schema *oro.SchemaBuilder) {
 	schema.Field("Size").BigInt().Default(0)
 	schema.Field("CharCount").Int().Default(0)
 	schema.Field("ChunkCount").Int().Default(0)
+	schema.Field("ContentHash").String().Size(64).Default("").Index()
+	schema.Field("Tags").JSON().Nullable()
+	schema.Field("Metadata").JSON().Nullable()
+	schema.Field("SyncInterval").String().Size(16).Default("").Index()
+	schema.Field("LastSyncedAt").Timestamp().Nullable()
 	schema.Field("TOC").JSON().Nullable()
 	schema.Field("ChunkConfig").JSON().Nullable()
 	schema.Field("Enabled").Bool().Default(true).Index()
@@ -81,6 +95,7 @@ type Chunk struct {
 	Content         string `json:"content"`
 	Answer          string `json:"answer,omitempty"`
 	CharCount       int    `json:"char_count"`
+	HitCount        int64  `json:"hit_count"`
 	Enabled         bool   `json:"enabled"`
 }
 
@@ -93,5 +108,26 @@ func (Chunk) Define(schema *oro.SchemaBuilder) {
 	schema.Field("Content").Text()
 	schema.Field("Answer").Text().Nullable()
 	schema.Field("CharCount").Int().Default(0)
+	schema.Field("HitCount").BigInt().Default(0)
 	schema.Field("Enabled").Bool().Default(true).Index()
+}
+
+type SearchLog struct {
+	oro.Model
+	KnowledgeBaseID uint64  `json:"knowledge_base_id"`
+	Query           string  `json:"query"`
+	HitCount        int     `json:"hit_count"`
+	TopScore        float64 `json:"top_score"`
+	DurationMS      int64   `json:"duration_ms"`
+	Source          string  `json:"source"`
+}
+
+func (SearchLog) Define(schema *oro.SchemaBuilder) {
+	schema.Table("knowledge_search_logs")
+	schema.Field("KnowledgeBaseID").UnsignedBigInt().Default(0).Index()
+	schema.Field("Query").String().Size(512)
+	schema.Field("HitCount").Int().Default(0).Index()
+	schema.Field("TopScore").Float().Default(0)
+	schema.Field("DurationMS").BigInt().Default(0)
+	schema.Field("Source").String().Size(32).Default("api").Index()
 }

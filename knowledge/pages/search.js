@@ -27,6 +27,7 @@ export default function (runtime) {
     const [baseId, setBaseId] = useState('')
     const [scopeFilter, setScopeFilter] = useState('')
     const [docId, setDocId] = useState('')
+    const [tagsInput, setTagsInput] = useState('')
     const [query, setQuery] = useState('')
     const [topK, setTopK] = useState(8)
     const [minScore, setMinScore] = useState(0)
@@ -35,6 +36,12 @@ export default function (runtime) {
     const [searching, setSearching] = useState(false)
     const [result, setResult] = useState(null)
     const [contextModal, setContextModal] = useState(null)
+
+    const [logsOpen, setLogsOpen] = useState(false)
+    const [logsLoading, setLogsLoading] = useState(false)
+    const [logs, setLogs] = useState([])
+    const [logsTotal, setLogsTotal] = useState(0)
+    const [zeroHitOnly, setZeroHitOnly] = useState(false)
 
     const loadMeta = useCallback(async () => {
       try {
@@ -85,6 +92,29 @@ export default function (runtime) {
       return m
     }, [scopes])
 
+    const loadLogs = useCallback(async () => {
+      setLogsLoading(true)
+      try {
+        const qs = new URLSearchParams({ page: '1', pageSize: '30' })
+        if (baseId) qs.set('knowledge_base_id', String(baseId))
+        if (zeroHitOnly) qs.set('zero_hit', 'true')
+        const res = await lumi.getDataProvider().custom({ url: 'knowledge/search-logs?' + qs.toString(), method: 'GET' })
+        const list = Array.isArray(res?.data) ? res.data : []
+        setLogs(list)
+        setLogsTotal(Number(res?.meta?.total ?? list.length))
+      }
+      catch (err) {
+        toast.open({ tone: 'danger', message: err?.message || 'Failed to load search logs' })
+      }
+      finally {
+        setLogsLoading(false)
+      }
+    }, [baseId, zeroHitOnly, lumi, toast])
+
+    useEffect(() => {
+      if (logsOpen) void loadLogs()
+    }, [logsOpen, loadLogs])
+
     async function runSearch(e) {
       if (e) e.preventDefault()
       if (!query.trim() || searching) return
@@ -104,6 +134,10 @@ export default function (runtime) {
         }
         if (docId) {
           payload.document_id = Number(docId)
+        }
+        const parsedTags = tagsInput.split(',').map(s => s.trim()).filter(Boolean)
+        if (parsedTags.length > 0) {
+          payload.tags = parsedTags
         }
         const res = await lumi.getDataProvider().custom({ url: 'knowledge/search', method: 'POST', payload })
         setResult(res?.data || { items: [], total: 0, duration_ms: 0 })
@@ -134,6 +168,12 @@ export default function (runtime) {
       h(admin.LumiPageHeader, {
         title: t('knowledge.searchMenu', 'Search'),
         description: t('knowledge.searchPageDesc', 'Run Bleve BM25 full-text search across knowledge bases with highlighted snippets and document context'),
+        actions: h(ui.LumiButton, {
+          icon: 'clock-01',
+          appearance: 'outline',
+          label: t('knowledge.searchLogs', 'Search logs'),
+          onClick: () => setLogsOpen(true),
+        }),
       }),
       h('div', { className: 'kb-search__grid' },
         h('div', { className: 'lumi-box flex flex-col gap-4' },
@@ -171,6 +211,12 @@ export default function (runtime) {
                   onChange: next => setDocId(next || ''),
                 }))
             : null,
+          h(ui.LumiFormField, {
+            label: t('knowledge.tags', 'Tags'),
+            placeholder: t('knowledge.tagsFilterPlaceholder', 'Filter by tags separated by commas'),
+            value: tagsInput,
+            onChange: setTagsInput,
+          }),
           h(ui.LumiFormField, { label: t('knowledge.hitTopK', 'Top K'), widget: 'NumberInput', fieldType: 'number', min: 1, max: 20, value: topK, onChange: v => setTopK(v ?? 8) }),
           h(ui.LumiFormField, { label: t('knowledge.hitMinScore', 'Min score'), widget: 'NumberInput', fieldType: 'number', min: 0, max: 100, step: 0.1, value: minScore, onChange: v => setMinScore(v ?? 0) }),
           h(ui.LumiSwitch, {
@@ -224,7 +270,10 @@ export default function (runtime) {
                           kb ? h(ui.LumiBadge, { label: kb.name, tone: 'brand', appearance: 'soft' }) : null,
                           h(ui.LumiBadge, { label: `#${hit.seq}`, tone: 'neutral', appearance: 'soft' }),
                           h('span', { className: 'text-sm text-foreground truncate' }, hit.document_title),
-                          hit.heading_path ? h('span', { className: 'text-caption text-muted-foreground truncate' }, hit.heading_path) : null),
+                          hit.heading_path ? h('span', { className: 'text-caption text-muted-foreground truncate' }, hit.heading_path) : null,
+                          Array.isArray(hit.tags) && hit.tags.length > 0
+                            ? hit.tags.map(tag => h(ui.LumiBadge, { key: tag, label: tag, tone: 'neutral', appearance: 'outline' }))
+                            : null),
                         h('div', { className: 'flex items-center gap-2 shrink-0' },
                           h(ui.LumiBadge, { label: `${Number(hit.score || 0).toFixed(2)}`, tone: 'info', appearance: 'soft' }),
                           h(ui.LumiButton, {
@@ -259,6 +308,45 @@ export default function (runtime) {
               ch.heading_path ? h('span', { className: 'truncate' }, ch.heading_path) : null),
             h('p', { className: 'm-0 text-sm text-foreground whitespace-pre-wrap break-words' }, ch.content),
             ch.answer ? h('div', { className: 'lumi-box-subtle whitespace-pre-wrap break-words text-sm text-foreground' }, ch.answer) : null)))
-        : null))
+        : null),
+      h(ui.LumiDrawer, {
+        id: 'knowledge-search-logs-drawer',
+        open: logsOpen,
+        size: 'lg',
+        title: t('knowledge.searchLogs', 'Search logs'),
+        onOpenChange: setLogsOpen,
+        footerStart: h('span', { className: 'text-caption text-muted-foreground tabular-nums' }, String(logsTotal)),
+        footerEnd: [
+          h(ui.LumiButton, { key: 'refresh', icon: 'refresh', label: t('knowledge.searchLogsRefresh', 'Refresh'), appearance: 'outline', loading: logsLoading, onClick: () => void loadLogs() }),
+          h(ui.LumiButton, { key: 'close', label: t('knowledge.cancel', 'Cancel'), appearance: 'outline', onClick: () => setLogsOpen(false) }),
+        ],
+      },
+      h('div', { className: 'flex flex-col gap-4' },
+        h(ui.LumiSwitch, {
+          variant: 'card',
+          label: t('knowledge.searchLogsZeroHit', 'Zero-hit queries only'),
+          value: Boolean(zeroHitOnly),
+          onChange: v => setZeroHitOnly(Boolean(v)),
+        }),
+        logsLoading
+          ? h(ui.LumiSkeleton, { variant: 'list-row', lines: 5 })
+          : logs.length === 0
+            ? h(ui.LumiEmpty, { size: 'sm', surface: 'plain', title: t('knowledge.searchLogsEmpty', 'No search logs yet') })
+            : h('div', { className: 'flex flex-col gap-2' },
+                logs.map(item => h('div', { key: item.id, className: 'flex flex-col gap-1 p-3 border border-border rounded-panel bg-card' },
+                  h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
+                    h('span', { className: 'text-sm text-foreground break-words' }, item.query),
+                    h('div', { className: 'flex items-center gap-2 shrink-0' },
+                      h(ui.LumiBadge, {
+                        label: t('knowledge.hitCount', '{count} hits', { count: item.hit_count ?? 0 }),
+                        tone: Number(item.hit_count) === 0 ? 'warning' : 'success',
+                        appearance: 'soft',
+                      }),
+                      h(ui.LumiBadge, { label: item.source || 'api', tone: 'neutral', appearance: 'soft' }))),
+                  h('div', { className: 'flex items-center gap-4 flex-wrap text-caption text-muted-foreground tabular-nums' },
+                    item.knowledge_base_name ? h('span', null, item.knowledge_base_name) : null,
+                    h('span', null, `${t('knowledge.searchLogsScore', 'Top score')}: ${Number(item.top_score || 0).toFixed(2)}`),
+                    h('span', null, `${item.duration_ms ?? 0} ms`),
+                    item.created_at ? h('span', null, String(item.created_at).slice(0, 19).replace('T', ' ')) : null)))))))
   }
 }

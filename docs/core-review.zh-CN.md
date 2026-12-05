@@ -60,3 +60,16 @@ Apple M4 Pro，`-benchmem -benchtime=250ms -count=5 -cpu=1`（26 节点三层部
 | `BenchmarkAuthenticateRequest` | 30.03 µs | 0.78 µs | 38.6× | 17,750 → 952 B/op（253 → 13 allocs） |
 | `BenchmarkResolveDataScope` | 40.33 µs | 1.45 µs | 27.8× | 22,711 → 1,680 B/op（290 → 13 allocs） |
 
+## 剩余技术债清零与知识库产品治理套件
+
+1. **`extensions` 市场索引缓存（严格保留 Token 明文存储约定）**：在 `extensions/internal/service/market.go` 新增 60s TTL + `singleflight.Group` 市场索引缓存与 `?refresh=1` 强制刷新，在 `sources.go` 变更源配置时自动失效，**保持私有源 Token 明文存储不动**。
+2. **`ai` 懒加载 Failover 与元数据缓存**：`ResolveModelRoutes` 仅预初始化主模型，备用 failover 客户端在 `GetFailoverModel` 时按需创建（`BenchmarkResolveModelRoutes_Failover` 中位数 `71.11 µs`）；`recentGlobalUsage` 改为 SQL `GROUP BY` 聚合 + `singleflight`；`chat.go` 为助手 Skills/KB/MCP 元数据新增 15s TTL 缓存并在写操作时同步失效。
+3. **`data` 大快照 LRU 缓存与游标导出**：`snapshots.go` 新增 16 槽位 `(snapshotID, updatedAt)` LRU 解码缓存（5,000 行快照翻页 `BenchmarkSnapshotPageRead` 中位数 `53.21 µs`）；`collectionProjection` 按查询所需字段裁剪 JSON 投影；未分组明细导出改为 `id > lastID` 游标分页。
+4. **`system` 分布式定时任务锁与串行重载**：`AllowConcurrent: false` 升级为 `kit.Locker()` 分布式锁（带后台续租与无锁回退）；`ReloadScheduler` 通过互斥锁 + 单调代际号 `reloadGen` 串行化，防止并发重载写回过期调度。
+5. **`knowledge` 完整治理能力**：
+   - **SHA-256 去重与覆盖策略**：`Document.ContentHash` 支持 `allow` / `skip` / `overwrite`（原地原子重建并保留 `Document.ID`）；
+   - **标签与自定义元数据预过滤**：`Document.Tags` / `Metadata` 写入 Bleve `tags` 关键字字段，管理端与 `knowledge.search` AI 工具均支持按 `tags` 过滤；
+   - **分片命中计数与检索日志**：`Chunk.HitCount` 检索命中增量更新，新增 `knowledge_search_logs` 表与 `GET /api/admin/knowledge/search-logs`（支持 `zero_hit=true`）；
+   - **定时网页同步**：`Document.SyncInterval`（`daily`/`weekly`）+ `knowledge.url.sync` 定时任务，仅在 `ContentHash` 变化时重建切片；
+   - **批量文档运维与导入切片预览**：新增 `POST /api/admin/knowledge/documents/batch`（启停/移动/删除），前端 `documents.js`、`chunks-drawer.js`、`search.js` 补齐批量操作栏、标签/去重/同步配置、导入前「切片预览」、命中计数与检索日志抽屉，中英文 170 项文案完整对齐。
+

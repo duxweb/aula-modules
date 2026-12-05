@@ -23,7 +23,7 @@ type Module struct {
 func (Module) Name() string { return "knowledge" }
 
 func (module Module) Register(_ context.Context, kit *aula.Kit) error {
-	if err := kit.Models(model.KnowledgeBase{}, model.Document{}, model.Chunk{}); err != nil {
+	if err := kit.Models(model.KnowledgeBase{}, model.Document{}, model.Chunk{}, model.SearchLog{}); err != nil {
 		return err
 	}
 	state, err := service.New(kit, module.Parsers, module.IndexPath, module.Scopes...)
@@ -75,9 +75,14 @@ func (module Module) Register(_ context.Context, kit *aula.Kit) error {
 	if err := kit.RegisterTool(
 		tool.Define[service.SearchInput, *service.SearchResponse]{
 			Name:        "knowledge.search",
-			Description: "Full-text BM25 search across knowledge bases returning ranked snippets with document IDs and chunk sequence numbers",
+			Description: "Full-text BM25 search across knowledge bases returning ranked snippets with document IDs and chunk sequence numbers (supports optional tags filter)",
 			Permission:  "knowledge.search",
-			Handler:     state.Search,
+			Handler: func(ctx context.Context, input service.SearchInput) (*service.SearchResponse, error) {
+				if input.Source == "" {
+					input.Source = "ai"
+				}
+				return state.Search(ctx, input)
+			},
 		},
 		aula.ToolMeta{Audience: aula.ToolAudienceBoth, Group: "knowledge", Label: "Search knowledge base", LabelKey: "knowledge.tool.search"},
 	); err != nil {

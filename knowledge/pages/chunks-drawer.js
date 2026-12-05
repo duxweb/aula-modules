@@ -175,7 +175,8 @@ export function createChunksDrawer(runtime) {
                   h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
                     h(ui.LumiBadge, { label: `#${ch.seq}`, tone: 'neutral', appearance: 'soft' }),
                     ch.heading_path ? h('span', { className: 'text-caption text-muted-foreground truncate' }, ch.heading_path) : null,
-                    h('span', { className: 'text-caption text-muted-foreground tabular-nums' }, `${ch.char_count} ${t('knowledge.statChars', 'Chars')}`)),
+                    h('span', { className: 'text-caption text-muted-foreground tabular-nums' }, `${ch.char_count} ${t('knowledge.statChars', 'Chars')}`),
+                    h('span', { className: 'text-caption text-muted-foreground tabular-nums' }, t('knowledge.chunkHits', '{count} hits', { count: ch.hit_count ?? 0 }))),
                   h('div', { className: 'flex items-center gap-1' },
                     editable ? h(ui.LumiSwitch, { value: Boolean(ch.enabled), onChange: next => void toggleChunk(ch, next) }) : null,
                     editable

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/knowledge/internal/model"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/lock"
@@ -23,6 +24,7 @@ const (
 	TaskBaseRebuild        = "knowledge.base.rebuild"
 	TaskDocumentIngestFile = "knowledge.document.ingest_file"
 	TaskDocumentIngestURL  = "knowledge.document.ingest_url"
+	TaskURLSync            = "knowledge.url.sync"
 
 	stalledDocumentAge = 10 * time.Minute
 )
@@ -155,7 +157,123 @@ func (state *Service) RegisterJobs() error {
 		return state.runDocumentIngestURLJob(ctx, docID)
 	}, task.Meta("aula.internal", true))
 
+	if err := k.AddScheduledTask(aula.ScheduledTask{
+		Key:          TaskURLSync,
+		Label:        "Sync knowledge web pages",
+		LabelKey:     "knowledge.task.urlSync",
+		Description:  "Re-fetch due scheduled URL documents and re-chunk only when SHA-256 content changes",
+		DefaultCron:  "0 4 * * *",
+		DefaultQueue: QueueKnowledge,
+		Module:       "knowledge",
+	}, func(ctx context.Context, _ map[string]any) error {
+		_, err := state.SyncDueURLDocuments(ctx)
+		return err
+	}); err != nil {
+		return err
+	}
+
 	return nil
+}
+
+// URLSyncResult summarizes one scheduled web-page sync sweep.
+type URLSyncResult struct {
+	Checked   int `json:"checked"`
+	Updated   int `json:"updated"`
+	Unchanged int `json:"unchanged"`
+	Failed    int `json:"failed"`
+}
+
+// SyncDueURLDocuments re-fetches enabled URL documents whose sync_interval ("daily" / "weekly") is due
+// and re-chunks/re-indexes only when the newly fetched Markdown's SHA-256 ContentHash differs.
+func (state *Service) SyncDueURLDocuments(ctx context.Context) (URLSyncResult, error) {
+	return state.syncDueURLDocumentsAt(ctx, time.Now().UTC())
+}
+
+func (state *Service) syncDueURLDocumentsAt(ctx context.Context, now time.Time) (URLSyncResult, error) {
+	var result URLSyncResult
+	if state.Kit == nil || state.Kit.DB() == nil {
+		return result, nil
+	}
+	docs, err := state.Kit.DB().Use[model.Document]().
+		Where("SourceType", "url").
+		Where("Enabled", true).
+		Where(oro.Field("SyncInterval").In(SyncIntervalDaily, SyncIntervalWeekly)).
+		Get(ctx)
+	if err != nil {
+		return result, err
+	}
+	for _, doc := range docs {
+		if strings.TrimSpace(doc.SourceURL) == "" {
+			continue
+		}
+		if !isURLSyncDue(doc.SyncInterval, doc.LastSyncedAt, now) {
+			continue
+		}
+		result.Checked++
+		syncErr := state.withBaseLock(ctx, doc.KnowledgeBaseID, func(callCtx context.Context) error {
+			base, err := state.KnowledgeBaseAny(callCtx, doc.KnowledgeBaseID)
+			if err != nil || base == nil || !base.Enabled {
+				return nil
+			}
+			title, md, err := state.fetchWebPage(callCtx, doc.SourceURL)
+			if err != nil {
+				result.Failed++
+				return nil
+			}
+			newHash := SHA256Hex([]byte(md))
+			syncedAt := now
+			if doc.ContentHash != "" && newHash == doc.ContentHash {
+				_, _ = state.Kit.DB().Use[model.Document]().Where("ID", doc.ID).Update(callCtx, oro.Map{
+					"LastSyncedAt": &syncedAt,
+				})
+				result.Unchanged++
+				return nil
+			}
+			var savedOpts ChunkOptions
+			if len(doc.ChunkConfig) > 0 {
+				_ = json.Unmarshal(doc.ChunkConfig, &savedOpts)
+			}
+			opts := resolveChunkOpts(base, &savedOpts)
+			preview := BuildChunks(md, nil, opts)
+			if strings.TrimSpace(title) != "" {
+				doc.Title = strings.TrimSpace(title)
+			}
+			doc.Size = int64(len(md))
+			doc.ContentHash = newHash
+			doc.LastSyncedAt = &syncedAt
+			if _, err := state.commitDocumentChunks(callCtx, base, doc, preview, oro.Map{
+				"Title":        doc.Title,
+				"Size":         doc.Size,
+				"ContentHash":  doc.ContentHash,
+				"LastSyncedAt": doc.LastSyncedAt,
+			}, true); err != nil {
+				result.Failed++
+				return nil
+			}
+			result.Updated++
+			return nil
+		})
+		if syncErr != nil {
+			result.Failed++
+		}
+	}
+	return result, nil
+}
+
+func isURLSyncDue(interval string, lastSyncedAt *time.Time, now time.Time) bool {
+	var period time.Duration
+	switch interval {
+	case SyncIntervalDaily:
+		period = 24 * time.Hour
+	case SyncIntervalWeekly:
+		period = 7 * 24 * time.Hour
+	default:
+		return false
+	}
+	if lastSyncedAt == nil || lastSyncedAt.IsZero() {
+		return true
+	}
+	return now.Sub(*lastSyncedAt) >= period
 }
 
 func (state *Service) runDocumentRechunkJob(ctx context.Context, docID uint64, override *ChunkOptions) error {
@@ -251,16 +369,23 @@ func (state *Service) runDocumentIngestURLJob(ctx context.Context, docID uint64)
 			_ = json.Unmarshal(doc.ChunkConfig, &savedOpts)
 		}
 		opts := resolveChunkOpts(base, &savedOpts)
-		title, md, err := FetchWebPage(callCtx, doc.SourceURL)
+		title, md, err := state.fetchWebPage(callCtx, doc.SourceURL)
 		if err != nil {
 			return state.failDocument(callCtx, doc, err)
 		}
-		doc.Title = title
+		now := time.Now().UTC()
+		if strings.TrimSpace(title) != "" {
+			doc.Title = strings.TrimSpace(title)
+		}
 		doc.Size = int64(len(md))
+		doc.ContentHash = SHA256Hex([]byte(md))
+		doc.LastSyncedAt = &now
 		preview := BuildChunks(md, nil, opts)
 		_, err = state.commitDocumentChunks(callCtx, base, doc, preview, oro.Map{
-			"Title": doc.Title,
-			"Size":  doc.Size,
+			"Title":        doc.Title,
+			"Size":         doc.Size,
+			"ContentHash":  doc.ContentHash,
+			"LastSyncedAt": doc.LastSyncedAt,
 		}, true)
 		return err
 	})
@@ -321,10 +446,15 @@ func (state *Service) QueueRebuildBase(ctx context.Context, baseID uint64) (stri
 // QueueIngestFile persists an uploaded file to private storage, creates a processing document row,
 // and enqueues background parsing/chunking/indexing.
 func (state *Service) QueueIngestFile(ctx context.Context, base *model.KnowledgeBase, source DocumentSource, extension string, override *ChunkOptions) (*model.Document, string, error) {
-	documentID, err := newDocumentID()
+	res, jobID, err := state.QueueIngestFileWithOptions(ctx, base, source, extension, IngestOptions{Chunk: override})
 	if err != nil {
 		return nil, "", err
 	}
+	return res.Document, jobID, nil
+}
+
+// QueueIngestFileWithOptions persists an uploaded file and enqueues background ingestion with dedup/tags/metadata.
+func (state *Service) QueueIngestFileWithOptions(ctx context.Context, base *model.KnowledgeBase, source DocumentSource, extension string, ingestOpts IngestOptions) (*IngestResult, string, error) {
 	title := strings.TrimSpace(source.Title)
 	if title == "" {
 		title = strings.TrimSuffix(source.Filename, filepath.Ext(source.Filename))
@@ -332,7 +462,31 @@ func (state *Service) QueueIngestFile(ctx context.Context, base *model.Knowledge
 			title = source.Filename
 		}
 	}
-	storagePath := fmt.Sprintf("knowledge/%d/%s%s", base.ID, documentID, extension)
+	contentHash := SHA256Hex(source.Data)
+	policy := NormalizeDuplicatePolicy(ingestOpts.DuplicatePolicy)
+	var existing *model.Document
+	if policy == DuplicatePolicySkip || policy == DuplicatePolicyOverwrite {
+		var err error
+		existing, err = state.findDuplicateByHash(ctx, base.ID, contentHash)
+		if err != nil {
+			return nil, "", err
+		}
+		if existing != nil && policy == DuplicatePolicySkip {
+			return &IngestResult{Document: existing, Duplicate: true}, "", nil
+		}
+	}
+
+	opts := resolveChunkOpts(base, ingestOpts.Chunk)
+	cfgJSON, _ := json.Marshal(opts)
+	var tagsJSON oro.JSONRaw
+	if len(ingestOpts.Tags) > 0 {
+		tagsJSON = EncodeTags(ingestOpts.Tags)
+	}
+	var metaJSON oro.JSONRaw
+	if len(ingestOpts.Metadata) > 0 {
+		metaJSON = EncodeMetadata(ingestOpts.Metadata)
+	}
+
 	disk, err := state.Kit.Storage().Of(storage.DiskPrivate)
 	if err != nil || disk == nil {
 		if err == nil {
@@ -340,12 +494,61 @@ func (state *Service) QueueIngestFile(ctx context.Context, base *model.Knowledge
 		}
 		return nil, "", err
 	}
+
+	if existing != nil && policy == DuplicatePolicyOverwrite {
+		oldStoragePath := existing.StoragePath
+		storagePath := fmt.Sprintf("knowledge/%d/%s%s", base.ID, existing.DocumentID, extension)
+		if err := disk.PutBytes(ctx, storagePath, source.Data, storage.ContentType(source.ContentType)); err != nil {
+			return nil, "", err
+		}
+		updates := oro.Map{
+			"Title":       title,
+			"Filename":    source.Filename,
+			"StoragePath": storagePath,
+			"Size":        int64(len(source.Data)),
+			"ContentHash": contentHash,
+			"ChunkConfig": oro.JSONRaw(cfgJSON),
+			"Status":      "processing",
+			"Error":       "",
+		}
+		if len(tagsJSON) > 0 {
+			existing.Tags = tagsJSON
+			updates["Tags"] = tagsJSON
+		}
+		if len(metaJSON) > 0 {
+			existing.Metadata = metaJSON
+			updates["Metadata"] = metaJSON
+		}
+		if _, err := state.Kit.DB().Use[model.Document]().Where("ID", existing.ID).Update(ctx, updates); err != nil {
+			return nil, "", err
+		}
+		if oldStoragePath != "" && oldStoragePath != storagePath {
+			state.deletePrivateFile(ctx, oldStoragePath)
+		}
+		existing.Title = title
+		existing.Filename = source.Filename
+		existing.StoragePath = storagePath
+		existing.Size = int64(len(source.Data))
+		existing.ContentHash = contentHash
+		existing.Status = "processing"
+		existing.Error = ""
+		jobID, err := state.Kit.Tasks().Dispatch(ctx, TaskDocumentIngestFile, map[string]any{"document_id": existing.ID}, task.Queue(QueueKnowledge))
+		if err != nil {
+			_ = state.failDocument(ctx, existing, err)
+			return nil, "", err
+		}
+		return &IngestResult{Document: existing}, jobID, nil
+	}
+
+	documentID, err := newDocumentID()
+	if err != nil {
+		return nil, "", err
+	}
+	storagePath := fmt.Sprintf("knowledge/%d/%s%s", base.ID, documentID, extension)
 	if err := disk.PutBytes(ctx, storagePath, source.Data, storage.ContentType(source.ContentType)); err != nil {
 		return nil, "", err
 	}
 
-	opts := resolveChunkOpts(base, override)
-	cfgJSON, _ := json.Marshal(opts)
 	record, err := state.Kit.DB().Use[model.Document]().Create(ctx, &model.Document{
 		KnowledgeBaseID: base.ID,
 		DocumentID:      documentID,
@@ -355,6 +558,9 @@ func (state *Service) QueueIngestFile(ctx context.Context, base *model.Knowledge
 		SourceType:      "file",
 		StoragePath:     storagePath,
 		Size:            int64(len(source.Data)),
+		ContentHash:     contentHash,
+		Tags:            tagsJSON,
+		Metadata:        metaJSON,
 		ChunkConfig:     oro.JSONRaw(cfgJSON),
 		Enabled:         true,
 		Status:          "processing",
@@ -369,21 +575,38 @@ func (state *Service) QueueIngestFile(ctx context.Context, base *model.Knowledge
 		_ = state.failDocument(ctx, record, err)
 		return nil, "", err
 	}
-	return record, jobID, nil
+	return &IngestResult{Document: record}, jobID, nil
 }
 
 // QueueIngestURL validates a public URL, creates a processing document row, and enqueues background fetch/chunking.
 func (state *Service) QueueIngestURL(ctx context.Context, base *model.KnowledgeBase, rawURL string, override *ChunkOptions) (*model.Document, string, error) {
+	return state.QueueIngestURLWithOptions(ctx, base, rawURL, IngestOptions{Chunk: override})
+}
+
+// QueueIngestURLWithOptions validates a public URL and enqueues background fetch/chunking with tags/metadata/sync_interval.
+func (state *Service) QueueIngestURLWithOptions(ctx context.Context, base *model.KnowledgeBase, rawURL string, ingestOpts IngestOptions) (*model.Document, string, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if _, err := ValidateFetchURL(rawURL); err != nil {
 		return nil, "", &WriteError{Cause: err}
+	}
+	syncInterval, err := NormalizeSyncInterval(ingestOpts.SyncInterval)
+	if err != nil {
+		return nil, "", err
 	}
 	documentID, err := newDocumentID()
 	if err != nil {
 		return nil, "", err
 	}
-	opts := resolveChunkOpts(base, override)
+	opts := resolveChunkOpts(base, ingestOpts.Chunk)
 	cfgJSON, _ := json.Marshal(opts)
+	var tagsJSON oro.JSONRaw
+	if len(ingestOpts.Tags) > 0 {
+		tagsJSON = EncodeTags(ingestOpts.Tags)
+	}
+	var metaJSON oro.JSONRaw
+	if len(ingestOpts.Metadata) > 0 {
+		metaJSON = EncodeMetadata(ingestOpts.Metadata)
+	}
 	record, err := state.Kit.DB().Use[model.Document]().Create(ctx, &model.Document{
 		KnowledgeBaseID: base.ID,
 		DocumentID:      documentID,
@@ -391,6 +614,9 @@ func (state *Service) QueueIngestURL(ctx context.Context, base *model.KnowledgeB
 		Filename:        rawURL,
 		SourceType:      "url",
 		SourceURL:       rawURL,
+		Tags:            tagsJSON,
+		Metadata:        metaJSON,
+		SyncInterval:    syncInterval,
 		ChunkConfig:     oro.JSONRaw(cfgJSON),
 		Enabled:         true,
 		Status:          "processing",
