@@ -41,10 +41,16 @@ func (module Module) Register(_ context.Context, kit *aula.Kit) error {
 		return err
 	}
 	moduleevent.Register(kit, state)
-	if err := kit.Menus().Add(menu.Dir("knowledge", "Knowledge").LabelKey("knowledge.title").Icon("book-open-01").Sort(300).Children(
-		menu.Dir("knowledge.content", "Content").LabelKey("knowledge.group.content").Sort(10),
-	)); err != nil {
-		return err
+	if parent, ok := kit.MenuRegistry().Lookup("ai"); ok && parent.Kind == menu.Directory {
+		if err := kit.Menus().Add(menu.Dir("knowledge.content", "Knowledge").LabelKey("knowledge.title").Icon("book-open-01").Parent("ai").Sort(25)); err != nil {
+			return err
+		}
+	} else {
+		if err := kit.Menus().Add(menu.Dir("knowledge", "Knowledge").LabelKey("knowledge.title").Icon("book-open-01").Sort(300).Children(
+			menu.Dir("knowledge.content", "Content").LabelKey("knowledge.group.content").Sort(10),
+		)); err != nil {
+			return err
+		}
 	}
 	if err := admin.Register(kit); err != nil {
 		return err

@@ -151,7 +151,7 @@
   "ai.error.models_size": "每个服务商最多 1000 个模型",
   "ai.settings": "AI 设置",
   "ai.settings.section": "AI 助手",
-  "ai.settings.sectionDescription": "助手面板和默认智能体",
+  "ai.settings.sectionDescription": "面板与默认智能体",
   "ai.settings.card": "AI 助手",
   "ai.settings.enabled": "启用 AI 助手",
   "ai.settings.enabledHelp": "关闭后隐藏助手面板并停止对话",

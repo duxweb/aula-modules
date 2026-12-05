@@ -695,6 +695,38 @@ func (s *OpsService) UpsertManagedJob(ctx context.Context, input aula.ManagedSch
 		return nil, err
 	}
 	if existing != nil && input.PreserveSchedule {
+		targetTaskKey := strings.TrimSpace(input.TaskKey)
+		targetMode := strings.TrimSpace(input.Mode)
+		if targetMode == "" {
+			targetMode = existing.Mode
+		}
+		targetQueue := strings.TrimSpace(input.Queue)
+		if targetMode == "queue" && targetQueue == "" {
+			targetQueue = existing.Queue
+		}
+		if existing.TaskKey == targetTaskKey && existing.Mode == targetMode && existing.Queue == targetQueue {
+			return existing, nil
+		}
+		updates := map[string]any{
+			"TaskKey": targetTaskKey,
+			"Mode":    targetMode,
+			"Queue":   targetQueue,
+		}
+		if existing.LastStatus == "failed" && existing.TaskKey != targetTaskKey {
+			updates["LastStatus"] = ""
+			updates["LastError"] = ""
+		}
+		if _, err := s.kit.DB().Use[model.ScheduledJob]().Where(oro.Field("ID").Eq(existing.ID)).Update(ctx, updates); err != nil {
+			return nil, err
+		}
+		existing.TaskKey = targetTaskKey
+		existing.Mode = targetMode
+		existing.Queue = targetQueue
+		if _, cleared := updates["LastStatus"]; cleared {
+			existing.LastStatus = ""
+			existing.LastError = ""
+		}
+		_ = s.ReloadScheduler(ctx)
 		return existing, nil
 	}
 	paramsJSON := ""

@@ -432,16 +432,31 @@ export default function (runtime) {
       }
     }
 
-    const displayRows = useMemo(() => rows.map(row => ({
-      ...row,
-      schedule_sub: row.next_run_at ? `${t('system.schedule.nextShort', 'Next')}: ${formatDateTime(row.next_run_at)}` : '',
-      mode_label: row.mode === 'direct' ? t('system.schedule.modeDirectShort', 'Direct') : (row.queue || 'default'),
-      last_status_key: row.last_status || '',
-      last_run_text: row.last_run_at ? `${formatDateTime(row.last_run_at)} · ${formatDuration(row.last_duration_ms)}` : '-',
-    })), [rows, t])
+    const taskMap = useMemo(() => {
+      const m = {}
+      for (const task of tasks) {
+        if (task?.key) m[task.key] = task
+      }
+      return m
+    }, [tasks])
+
+    const displayRows = useMemo(() => rows.map(row => {
+      const task = taskMap[row.task_key]
+      const displayName = task?.label_key && (!row.name || row.name === task.label)
+        ? t(task.label_key, row.name || task.label)
+        : row.name
+      return {
+        ...row,
+        display_name: displayName,
+        schedule_sub: row.next_run_at ? `${t('system.schedule.nextShort', 'Next')}: ${formatDateTime(row.next_run_at)}` : '',
+        mode_label: row.mode === 'direct' ? t('system.schedule.modeDirectShort', 'Direct') : (row.queue || 'default'),
+        last_status_key: row.last_status || '',
+        last_run_text: row.last_run_at ? `${formatDateTime(row.last_run_at)} ${formatDuration(row.last_duration_ms)}` : '-',
+      }
+    }), [rows, taskMap, t])
 
     const columns = [
-      { field: 'name', label: t('system.schedule.name', 'Job name'), kind: 'entity', descriptionField: 'task_key' },
+      { field: 'display_name', label: t('system.schedule.name', 'Job name'), kind: 'entity', descriptionField: 'task_key' },
       { field: 'cron_expr', label: t('system.schedule.cron', 'Schedule'), kind: 'entity', descriptionField: 'schedule_sub' },
       { field: 'mode_label', label: t('system.schedule.mode', 'Execution'), kind: 'badge' },
       {

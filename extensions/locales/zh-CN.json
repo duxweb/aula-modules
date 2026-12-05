@@ -5,7 +5,7 @@
   "extensions.market": "扩展市场",
   "extensions.sources": "软件源",
   "extensions.settings.title": "扩展源",
-  "extensions.settings.desc": "配置扩展与市场软件源",
+  "extensions.settings.desc": "扩展市场软件源",
   "extensions.settings.sourcesLabel": "软件源列表",
   "extensions.source.name": "名称",
   "extensions.source.kind": "类型",

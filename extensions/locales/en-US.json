@@ -5,7 +5,7 @@
   "extensions.market": "Extension market",
   "extensions.sources": "Software sources",
   "extensions.settings.title": "Extension sources",
-  "extensions.settings.desc": "Configure extension market sources",
+  "extensions.settings.desc": "Market sources",
   "extensions.settings.sourcesLabel": "Sources",
   "extensions.source.name": "Name",
   "extensions.source.kind": "Kind",

@@ -255,3 +255,72 @@ func TestReloadSchedulerSerializedAndGenerationGuarded(t *testing.T) {
 		t.Fatal("ReloadScheduler must not install a runner after StopScheduler")
 	}
 }
+
+func TestUpsertManagedJobPreserveScheduleHealsDriftedBinding(t *testing.T) {
+	ctx := context.Background()
+	db, err := oro.Open(oro.Config{Connections: map[string]oro.ConnectionConfig{"default": {Driver: sqlite.Open(":memory:")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close(ctx) })
+	if err := db.Register(&model.ScheduledJob{}, &model.ScheduleRunLog{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	app := aula.New().Database(db)
+	kit := app.Kit()
+	if err := kit.AddScheduledTask(aula.ScheduledTask{Key: "data.report.snapshots.cleanup", Label: "Clean report snapshots"}, func(context.Context, map[string]any) error {
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Freeze(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Runa().Shutdown(ctx) })
+
+	// Seed a stale legacy row with an old task key, old queue, custom cron, and failure status.
+	stale, err := db.Use[model.ScheduledJob]().Create(ctx, &model.ScheduledJob{
+		ManagedKey: "report:snapshots.cleanup",
+		Name:       "Clean report snapshots",
+		TaskKey:    "report.snapshots.cleanup",
+		CronExpr:   "45 4 * * *",
+		Mode:       "queue",
+		Queue:      "reports",
+		Enabled:    true,
+		LastStatus: "failed",
+		LastError:  "aula: scheduled task report.snapshots.cleanup has no execution listener",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ops := NewOps(kit)
+	healed, err := ops.UpsertManagedJob(ctx, aula.ManagedScheduledJob{
+		Key:              "report:snapshots.cleanup",
+		Name:             "Clean report snapshots",
+		TaskKey:          "data.report.snapshots.cleanup",
+		CronExpr:         "15 3 * * *",
+		Mode:             "queue",
+		Queue:            "data",
+		Enabled:          true,
+		PreserveSchedule: true,
+	})
+	if err != nil {
+		t.Fatalf("UpsertManagedJob: %v", err)
+	}
+	if healed.ID != stale.ID {
+		t.Fatalf("expected same row ID %d, got %d", stale.ID, healed.ID)
+	}
+	if healed.TaskKey != "data.report.snapshots.cleanup" || healed.Queue != "data" {
+		t.Fatalf("expected healed binding data.report.snapshots.cleanup/data, got %s/%s", healed.TaskKey, healed.Queue)
+	}
+	if healed.CronExpr != "45 4 * * *" {
+		t.Fatalf("expected user custom cron 45 4 * * * to be preserved, got %q", healed.CronExpr)
+	}
+	if healed.LastStatus != "" || healed.LastError != "" {
+		t.Fatalf("expected stale failure cleared, got status=%q err=%q", healed.LastStatus, healed.LastError)
+	}
+}

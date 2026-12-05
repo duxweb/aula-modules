@@ -151,7 +151,7 @@
   "ai.error.models_size": "At most 1000 models per provider",
   "ai.settings": "AI settings",
   "ai.settings.section": "AI",
-  "ai.settings.sectionDescription": "Assistant panel and default agent",
+  "ai.settings.sectionDescription": "Panel & default agent",
   "ai.settings.card": "AI assistant",
   "ai.settings.enabled": "Enable the AI assistant",
   "ai.settings.enabledHelp": "Off hides the assistant panel and stops chats",
