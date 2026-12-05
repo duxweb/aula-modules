@@ -52,7 +52,6 @@
           "name": "",
           "kind": "all",
           "url": "",
-          "token": "",
           "enabled": true
         },
         "columns": [
@@ -68,28 +67,20 @@
             "label": {
               "$t": "extensions.source.kind"
             },
-            "width": 130
+            "width": 120
           },
           {
             "key": "url",
             "label": {
               "$t": "extensions.source.url"
-            },
-            "width": 280
-          },
-          {
-            "key": "token",
-            "label": {
-              "$t": "extensions.source.token"
-            },
-            "width": 160
+            }
           },
           {
             "key": "enabled",
             "label": {
               "$t": "extensions.source.enabled"
             },
-            "width": 80
+            "width": 72
           }
         ]
       },
@@ -107,7 +98,6 @@
         "extensions-src-name",
         "extensions-src-kind",
         "extensions-src-url",
-        "extensions-src-token",
         "extensions-src-enabled"
       ]
     },
@@ -166,18 +156,6 @@
         },
         "placeholder": {
           "$t": "extensions.source.urlPlaceholder"
-        }
-      },
-      "children": []
-    },
-    "extensions-src-token": {
-      "type": "Input",
-      "props": {
-        "value": {
-          "$bindItem": "token"
-        },
-        "placeholder": {
-          "$t": "extensions.source.tokenPlaceholder"
         }
       },
       "children": []
