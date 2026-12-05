@@ -814,9 +814,7 @@ export default function (runtime) {
       chunksDoc
         ? h(ChunksDrawer, {
             doc: chunksDoc,
-            editable: allow.edit,
             onClose: () => setChunksDoc(null),
-            onChanged: () => { void loadDocs() },
           })
         : null,
       h(ui.LumiDialog, {

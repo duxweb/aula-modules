@@ -1,5 +1,5 @@
-// Document TOC (PageIndex) and chunk editor drawer: browse outline nodes,
-// search chunks, add/edit/toggle/delete individual chunks with instant Bleve sync.
+// Read-only document TOC (PageIndex) and chunk browser drawer:
+// inspect headings, search chunks, and expand long content with selectable text.
 const CHUNKS_STYLE = `
 .kb-chunk__card{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card);overflow:hidden;transition:border-color 150ms}
 .kb-chunk__card:hover{border-color:color-mix(in oklab,var(--foreground) 20%,var(--border))}
@@ -23,7 +23,7 @@ export function createChunksDrawer(runtime) {
   const { createElement: h, useCallback, useEffect, useState } = runtime.React
   const ui = runtime.ui
 
-  return function ChunksDrawer({ doc, editable, onClose, onChanged }) {
+  return function ChunksDrawer({ doc, onClose }) {
     const lumi = runtime.lumi.useLumi()
     const toast = runtime.lumi.useToast()
     const { t } = ui.useUiText()
@@ -32,8 +32,6 @@ export function createChunksDrawer(runtime) {
     const [chunks, setChunks] = useState([])
     const [total, setTotal] = useState(0)
     const [keyword, setKeyword] = useState('')
-    const [editing, setEditing] = useState(null) // { id | null, heading_path, content, answer }
-    const [saving, setSaving] = useState(false)
     const [toc, setToc] = useState([])
     const [expandedIds, setExpandedIds] = useState({})
 
@@ -68,72 +66,6 @@ export function createChunksDrawer(runtime) {
 
     useEffect(() => { void load() }, [load])
 
-    async function saveChunk() {
-      if (!editing || saving) return
-      setSaving(true)
-      try {
-        if (editing.id) {
-          await lumi.getDataProvider().custom({
-            url: 'knowledge/chunks/' + editing.id,
-            method: 'PUT',
-            payload: {
-              heading_path: editing.heading_path || '',
-              content: editing.content || '',
-              answer: editing.answer || '',
-            },
-          })
-        }
-        else {
-          await lumi.getDataProvider().custom({
-            url: `knowledge/documents/${doc.id}/chunks`,
-            method: 'POST',
-            payload: {
-              heading_path: editing.heading_path || '',
-              content: editing.content || '',
-              answer: editing.answer || '',
-            },
-          })
-        }
-        toast.open({ tone: 'success', message: t('knowledge.chunkSaved', 'Chunk saved and indexed') })
-        setEditing(null)
-        await load()
-        onChanged()
-      }
-      catch (err) {
-        toast.open({ tone: 'danger', message: err?.message || 'Save failed' })
-      }
-      finally {
-        setSaving(false)
-      }
-    }
-
-    async function toggleChunk(ch, enabled) {
-      try {
-        await lumi.getDataProvider().custom({
-          url: 'knowledge/chunks/' + ch.id,
-          method: 'PUT',
-          payload: { enabled: Boolean(enabled) },
-        })
-        await load()
-        onChanged()
-      }
-      catch (err) {
-        toast.open({ tone: 'danger', message: err?.message || 'Update failed' })
-      }
-    }
-
-    async function removeChunk(ch) {
-      try {
-        await lumi.getDataProvider().custom({ url: 'knowledge/chunks/' + ch.id, method: 'DELETE' })
-        toast.open({ tone: 'success', message: t('knowledge.chunkDeleted', 'Chunk deleted') })
-        await load()
-        onChanged()
-      }
-      catch (err) {
-        toast.open({ tone: 'danger', message: err?.message || 'Delete failed' })
-      }
-    }
-
     return h(ui.LumiDrawer, {
       id: 'knowledge-chunks-drawer',
       open: true,
@@ -159,35 +91,15 @@ export function createChunksDrawer(runtime) {
                 onClick: () => setKeyword(cur => cur === node.title ? '' : node.title),
               }))))
         : null,
-      h('div', { className: 'flex items-center justify-between gap-3 flex-wrap' },
-        h('div', { className: 'lumi-list-page__search', style: { flex: '1 1 auto', minWidth: 0 } },
-          h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
-          h(ui.LumiInput, {
-            value: keyword,
-            clearable: true,
-            placeholder: t('knowledge.chunkSearchPlaceholder', 'Search chunks or headings'),
-            ariaLabel: t('knowledge.chunkSearchPlaceholder', 'Search chunks or headings'),
-            onChange: setKeyword,
-          })),
-        editable
-          ? h(ui.LumiButton, {
-              icon: 'plus',
-              label: t('knowledge.addChunk', 'Add chunk'),
-              appearance: 'outline',
-              onClick: () => setEditing({ id: null, heading_path: '', content: '', answer: '' }),
-            })
-          : null),
-      editing
-        ? h('div', { className: 'rounded-panel bg-subtle p-4 flex flex-col gap-3' },
-            h(ui.LumiFormField, { label: t('knowledge.headingPath', 'Heading path'), value: editing.heading_path, onChange: v => setEditing(cur => ({ ...cur, heading_path: v })) }),
-            h(ui.LumiFormField, { label: t('knowledge.chunkContent', 'Chunk content'), widget: 'Textarea', rows: 4, required: true, value: editing.content, onChange: v => setEditing(cur => ({ ...cur, content: v })) }),
-            doc.source_type === 'qa' || editing.answer
-              ? h(ui.LumiFormField, { label: t('knowledge.chunkAnswer', 'Answer (optional for Q&A)'), widget: 'Textarea', rows: 3, value: editing.answer, onChange: v => setEditing(cur => ({ ...cur, answer: v })) })
-              : null,
-            h('div', { className: 'flex items-center justify-end gap-2' },
-              h(ui.LumiButton, { label: t('knowledge.cancel', 'Cancel'), appearance: 'outline', size: 'sm', disabled: saving, onClick: () => setEditing(null) }),
-              h(ui.LumiButton, { label: t('knowledge.save', 'Save'), appearance: 'solid', size: 'sm', loading: saving, onClick: saveChunk })))
-        : null,
+      h('div', { className: 'lumi-list-page__search', style: { flex: '1 1 auto', minWidth: 0 } },
+        h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
+        h(ui.LumiInput, {
+          value: keyword,
+          clearable: true,
+          placeholder: t('knowledge.chunkSearchPlaceholder', 'Search chunks or headings'),
+          ariaLabel: t('knowledge.chunkSearchPlaceholder', 'Search chunks or headings'),
+          onChange: setKeyword,
+        })),
       loading
         ? h(ui.LumiSkeleton, { variant: 'list-row', lines: 5 })
         : chunks.length === 0
@@ -198,31 +110,12 @@ export function createChunksDrawer(runtime) {
                 const expanded = Boolean(expandedIds[ch.id])
                 return h('article', { key: ch.id, className: 'kb-chunk__card' },
                   h('div', { className: 'kb-chunk__head' },
-                    h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
+                    h('div', { className: 'flex items-center gap-2 min-w-0 flex-1 flex-wrap' },
                       h(ui.LumiBadge, { label: `#${ch.seq}`, tone: 'neutral', appearance: 'soft' }),
-                      ch.heading_path ? h('span', { className: 'text-sm text-foreground truncate' }, ch.heading_path) : null,
-                      h('span', { className: 'text-caption text-muted-foreground tabular-nums' }, `${ch.char_count} ${t('knowledge.statChars', 'Chars')}`),
-                      h('span', { className: 'text-caption text-muted-foreground tabular-nums' }, t('knowledge.chunkHits', '{count} hits', { count: ch.hit_count ?? 0 }))),
-                    h('div', { className: 'flex items-center gap-1 shrink-0' },
-                      editable ? h(ui.LumiSwitch, { value: Boolean(ch.enabled), onChange: next => void toggleChunk(ch, next) }) : null,
-                      editable
-                        ? h(ui.LumiButton, {
-                            icon: 'edit',
-                            label: t('knowledge.edit', 'Edit'),
-                            appearance: 'ghost',
-                            size: 'sm',
-                            shape: 'square',
-                            onClick: () => setEditing({ id: ch.id, heading_path: ch.heading_path || '', content: ch.content || '', answer: ch.answer || '' }),
-                          })
-                        : null,
-                      editable
-                        ? h(ui.LumiPopconfirm, {
-                            title: t('knowledge.delete', 'Delete'),
-                            confirmText: t('knowledge.delete', 'Delete'),
-                            cancelText: t('knowledge.cancel', 'Cancel'),
-                            onConfirm: () => void removeChunk(ch),
-                          }, h(ui.LumiButton, { icon: 'delete-02', label: t('knowledge.delete', 'Delete'), appearance: 'ghost', size: 'sm', shape: 'square' }))
-                        : null)),
+                      ch.heading_path ? h('span', { className: 'text-sm text-foreground truncate' }, ch.heading_path) : null),
+                    h('div', { className: 'flex items-center gap-3 shrink-0 text-caption text-muted-foreground tabular-nums' },
+                      h('span', null, `${ch.char_count} ${t('knowledge.statChars', 'Chars')}`),
+                      h('span', null, t('knowledge.chunkHits', '{count} hits', { count: ch.hit_count ?? 0 })))),
                   h('div', { className: 'kb-chunk__body' },
                     h('p', {
                       className: 'kb-chunk__text' + (collapsible && !expanded ? ' kb-chunk__clamp' : ''),
