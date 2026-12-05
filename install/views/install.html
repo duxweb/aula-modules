@@ -129,7 +129,8 @@ main{align-items:flex-start;padding:28px 20px 48px}
 <section class="card hidden" id="view-database" aria-labelledby="db-title">
 <h2 id="db-title" data-t="install.database.title"></h2>
 <p class="sub" data-t="install.database.description"></p>
-<form id="form-database" novalidate>
+<form id="form-database" method="post" novalidate>
+<label class="field"><span data-t="install.credential.label"></span><input type="password" data-credential autocomplete="off" spellcheck="false" required><small data-t="install.credential.hint"></small></label>
 <div class="field"><span data-t="install.database.driver"></span>
 <div class="drivers" role="radiogroup">
 <label class="driver"><input type="radio" name="driver" value="sqlite" checked><b>SQLite</b><span data-t="install.database.sqliteHint"></span></label>
@@ -162,7 +163,8 @@ main{align-items:flex-start;padding:28px 20px 48px}
 <section class="card hidden" id="view-admin" aria-labelledby="admin-title">
 <h2 id="admin-title" data-t="install.admin.title"></h2>
 <p class="sub" data-t="install.admin.description"></p>
-<form id="form-admin" novalidate>
+<form id="form-admin" method="post" novalidate>
+<label class="field"><span data-t="install.credential.label"></span><input type="password" data-credential autocomplete="off" spellcheck="false" required><small data-t="install.credential.hint"></small></label>
 <div class="row2">
 <label class="field"><span data-t="install.admin.username"></span><input name="username" autocomplete="username" spellcheck="false" required></label>
 <label class="field"><span data-t="install.admin.name"></span><input name="name" autocomplete="name"></label>
@@ -329,8 +331,14 @@ main{align-items:flex-start;padding:28px 20px 48px}
       button.querySelector('.spin')?.remove()
     }
   }
-  async function post(url, body) {
-    const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
+  window.addEventListener('pagehide', () => $$('[data-credential]').forEach(input => { input.value = '' }))
+  async function post(form, url, body) {
+    const input = $('[data-credential]', form)
+    const token = input.value
+    input.value = ''
+    if (!token) throw new Error(t('install.credential.required'))
+    const response = await fetch(url, { method: 'POST', mode: 'same-origin', redirect: 'error', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
+    if (response.status === 403) throw new Error(t('install.credential.denied'))
     const result = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(result.message ?? result.error?.message ?? t('install.common.failed'))
     return result
@@ -365,7 +373,7 @@ main{align-items:flex-start;padding:28px 20px 48px}
     if (invalid || blocked()) return
     setBusy(db, true)
     try {
-      await post(boot.databaseURL, { driver: driver(), dsn: buildDSN(), table_prefix: db.elements.prefix.value.trim() })
+      await post(db, boot.databaseURL, { driver: driver(), dsn: buildDSN(), table_prefix: db.elements.prefix.value.trim() })
     } catch (error) {
       setBusy(db, false)
       setError(db, error.message)
@@ -389,7 +397,7 @@ main{align-items:flex-start;padding:28px 20px 48px}
     if (invalid) return
     setBusy(admin, true)
     try {
-      await post(boot.completeURL, { username: f.username.value.trim(), name: f.name.value.trim(), password: f.password.value })
+      await post(admin, boot.completeURL, { username: f.username.value.trim(), name: f.name.value.trim(), password: f.password.value })
     } catch (error) {
       setBusy(admin, false)
       setError(admin, error.message)

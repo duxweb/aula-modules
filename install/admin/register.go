@@ -2,8 +2,12 @@ package admin
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"net/http"
+	"os"
+	"strings"
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/system/contract"
@@ -39,6 +43,34 @@ type administratorInput struct {
 
 type administratorOutput struct {
 	Data map[string]bool `json:"data"`
+}
+
+// Installation precedes account authentication. Only the deployer supplies this
+// secret; it is never issued by the wizard or stored in project settings.
+func requireInstallToken(manager *setup.Manager) route.Middleware {
+	return func(next route.Handler) route.Handler {
+		return func(ctx *route.Context) error {
+			state, err := manager.State()
+			if err != nil {
+				return err
+			}
+			if state == setup.Ready {
+				return ctx.Error(http.StatusNotFound, "Installation is complete")
+			}
+			expected := os.Getenv("AULA_INSTALL_TOKEN")
+			headers := ctx.Request().Header.Values("Authorization")
+			if expected != "" && strings.TrimSpace(expected) == expected && len(headers) == 1 {
+				scheme, token, found := strings.Cut(headers[0], " ")
+				if found && strings.EqualFold(scheme, "Bearer") {
+					want, got := sha256.Sum256([]byte(expected)), sha256.Sum256([]byte(token))
+					if subtle.ConstantTimeCompare(want[:], got[:]) == 1 {
+						return next(ctx)
+					}
+				}
+			}
+			return ctx.Error(http.StatusForbidden, "Installation credential required")
+		}
+	}
 }
 
 func Register(kit *aula.Kit) error {
@@ -82,7 +114,7 @@ func Register(kit *aula.Kit) error {
 		result.Data.RestartRequired = true
 		kit.RestartAfterResponse(ctx)
 		return result, nil
-	}).Name("install.database.configure").Summary("Configure the project database").SkipAuth().SkipPermission()
+	}).Use(requireInstallToken(manager)).Name("install.database.configure").Summary("Configure the project database").SkipAuth().SkipPermission()
 	route.Post[administratorInput, administratorOutput](admin, "/install/complete", func(ctx *route.Context, input *administratorInput) (*administratorOutput, error) {
 		err := manager.Complete(ctx.Context(), func(ctx context.Context) error {
 			_, err := aula.Request(ctx, kit, contract.CreateAdmin, contract.CreateAdminInput{
@@ -97,7 +129,7 @@ func Register(kit *aula.Kit) error {
 		}
 		kit.RestartAfterResponse(ctx)
 		return &administratorOutput{Data: map[string]bool{"restart_required": true}}, nil
-	}).Name("install.complete").Summary("Create the first administrator").SkipAuth().SkipPermission()
+	}).Use(requireInstallToken(manager)).Name("install.complete").Summary("Create the first administrator").SkipAuth().SkipPermission()
 
 	return nil
 }
