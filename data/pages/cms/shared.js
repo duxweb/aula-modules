@@ -25,7 +25,7 @@ export const css = `
 .cms-stack-xs{display:grid;gap:var(--lumi-space-1);min-width:0}
 .cms-grid{display:grid;gap:var(--lumi-space-3);grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));align-items:start}
 .cms-tools{display:flex;align-items:center;flex-wrap:wrap;gap:var(--lumi-space-2)}
-.cms-muted{color:var(--muted-foreground);font-size:var(--lumi-fs-caption)}
+.cms-muted{color:var(--muted-foreground);font-size:var(--lumi-fs-body)}
 .cms-rule{height:1px;background:var(--border)}
 .cms-split{display:grid;grid-template-columns:minmax(0,1fr) var(--lumi-layout-aside);gap:var(--lumi-space-4);align-items:start}
 .cms-studio{display:grid;grid-template-columns:15rem minmax(0,1fr) var(--lumi-layout-aside);gap:var(--lumi-space-4);align-items:start}

@@ -10,8 +10,8 @@ const STYLE = `
 .ai-skills__file-head>:first-child{flex:1;min-width:0}
 .ai-skills__section-head{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2)}
 .ai-skills__section-head h4{margin:0;font-size:var(--lumi-fs-body);font-weight:var(--lumi-font-weight-semibold)}
-.ai-skills__upload-box{display:flex;flex-direction:column;align-items:center;gap:var(--lumi-space-3);padding:var(--lumi-space-6);border:1px dashed var(--border);border-radius:var(--lumi-radius-panel);text-align:center}
-.ai-skills__muted{margin:0;color:var(--muted-foreground);font-size:var(--lumi-fs-caption)}
+.ai-skills__upload-box{display:flex;flex-direction:column;align-items:center;gap:var(--lumi-space-3);padding:var(--lumi-space-6);border:1px dashed var(--border);border-radius:var(--lumi-radius-panel);text-align:center;font-size:var(--lumi-fs-body)}
+.ai-skills__muted{margin:0;color:var(--muted-foreground);font-size:var(--lumi-fs-body)}
 `
 
 const SWATCHES = ['#8b5cf6', '#3b82f6', '#6366f1', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#10b981', '#14b8a6', '#06b6d4']

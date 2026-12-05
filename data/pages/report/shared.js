@@ -8,7 +8,7 @@ export const styles = `
 .rpt-between{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--lumi-space-2)}
 .rpt-grid{display:grid;gap:var(--lumi-space-3);grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));align-items:start}
 .rpt-totals{display:flex;flex-wrap:wrap;gap:var(--lumi-space-4);font-variant-numeric:tabular-nums}
-.rpt-hint{color:var(--muted-foreground);font-size:var(--lumi-fs-caption)}
+.rpt-hint{color:var(--muted-foreground);font-size:var(--lumi-fs-body)}
 .rpt-rule{height:1px;background:var(--border)}
 .rpt-mono,.rpt-mono input,.rpt-mono textarea{font-family:var(--lumi-font-mono)}
 .rpt-studio{display:grid;grid-template-columns:15.5rem minmax(0,1fr) var(--lumi-layout-aside);gap:var(--lumi-space-4);align-items:start}
