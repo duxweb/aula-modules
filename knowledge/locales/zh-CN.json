@@ -12,7 +12,6 @@
   "knowledge.save": "保存",
   "knowledge.cancel": "取消",
   "knowledge.back": "返回知识库",
-  "knowledge.manage": "管理",
   "knowledge.import": "导入",
   "knowledge.importTitle": "导入数据",
   "knowledge.preview": "预览切片",
@@ -143,11 +142,5 @@
   "knowledge.presetBalanced": "均衡",
   "knowledge.presetLong": "长段",
   "knowledge.presetCustom": "自定义",
-  "knowledge.presetCompactHelp": "约 400 字/段（重叠 50 字），适合 FAQ、条文与短说明，命中定位更精准",
-  "knowledge.presetBalancedHelp": "约 800 字/段（重叠 100 字），通用推荐，兼顾上下文完整与检索准确",
-  "knowledge.presetLongHelp": "约 1600 字/段（重叠 200 字），适合教程、制度与技术长文，保留更多上下文",
-  "knowledge.presetCustomHelp": "自定义每段最大字数及相邻分段的重叠字数",
-  "knowledge.chunkSizeHelp": "每段最大字数（100–10000 字）",
-  "knowledge.chunkOverlapHelp": "相邻分段保留的重叠字数，避免断句丢失上下文",
   "knowledge.chunkQaAutoHint": "每组问答将自动作为独立分段索引，无需设置分段长度"
 }

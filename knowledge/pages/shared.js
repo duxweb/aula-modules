@@ -90,18 +90,11 @@ export function createChunkGranularityControl(runtime) {
         t('knowledge.chunkQaAutoHint', 'Each Q&A pair is indexed as an independent chunk automatically'))
     }
 
-    const helpMap = {
-      compact: t('knowledge.presetCompactHelp', 'About 400 chars/chunk (50 overlap) — best for FAQs, clauses, and pinpoint matches'),
-      balanced: t('knowledge.presetBalancedHelp', 'About 800 chars/chunk (100 overlap) — recommended default balancing accuracy and context'),
-      long: t('knowledge.presetLongHelp', 'About 1,600 chars/chunk (200 overlap) — best for guides, policies, and long-form docs'),
-      custom: t('knowledge.presetCustomHelp', 'Customize max characters per chunk and overlap between adjacent chunks'),
-    }
-    const activePreset = helpMap[preset] ? preset : 'balanced'
+    const activePreset = (preset === 'compact' || preset === 'balanced' || preset === 'long' || preset === 'custom') ? preset : 'balanced'
 
     return h(Fragment, null,
       h(ui.LumiFormField, {
         label: t('knowledge.chunkGranularity', 'Chunk granularity'),
-        help: helpMap[activePreset],
       },
       h(admin.LumiSegmented, {
         fullWidth: true,
@@ -122,7 +115,6 @@ export function createChunkGranularityControl(runtime) {
         ? h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
             h(ui.LumiFormField, {
               label: t('knowledge.chunkSize', 'Chunk size'),
-              help: t('knowledge.chunkSizeHelp', 'Max characters per chunk (100–10,000)'),
               widget: 'NumberInput',
               fieldType: 'number',
               min: 100,
@@ -134,7 +126,6 @@ export function createChunkGranularityControl(runtime) {
             }),
             h(ui.LumiFormField, {
               label: t('knowledge.chunkOverlap', 'Chunk overlap'),
-              help: t('knowledge.chunkOverlapHelp', 'Shared characters kept between adjacent chunks to preserve context'),
               widget: 'NumberInput',
               fieldType: 'number',
               min: 0,

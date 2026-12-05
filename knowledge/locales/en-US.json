@@ -12,7 +12,6 @@
   "knowledge.save": "Save",
   "knowledge.cancel": "Cancel",
   "knowledge.back": "Back to bases",
-  "knowledge.manage": "Manage",
   "knowledge.import": "Import",
   "knowledge.importTitle": "Import data",
   "knowledge.preview": "Preview",
@@ -143,11 +142,5 @@
   "knowledge.presetBalanced": "Balanced",
   "knowledge.presetLong": "Long",
   "knowledge.presetCustom": "Custom",
-  "knowledge.presetCompactHelp": "About 400 chars/chunk (50 overlap) — best for FAQs, clauses, and pinpoint matches",
-  "knowledge.presetBalancedHelp": "About 800 chars/chunk (100 overlap) — recommended default balancing accuracy and context",
-  "knowledge.presetLongHelp": "About 1,600 chars/chunk (200 overlap) — best for guides, policies, and long-form docs",
-  "knowledge.presetCustomHelp": "Customize max characters per chunk and overlap between adjacent chunks",
-  "knowledge.chunkSizeHelp": "Max characters per chunk (100–10,000)",
-  "knowledge.chunkOverlapHelp": "Shared characters kept between adjacent chunks to preserve context",
   "knowledge.chunkQaAutoHint": "Each Q&A pair is indexed as an independent chunk automatically"
 }

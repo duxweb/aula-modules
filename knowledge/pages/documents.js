@@ -1,16 +1,15 @@
-// Standalone Documents Management page: browse, filter, import, inspect chunks,
-// re-chunk, and delete documents across all knowledge bases.
+// Standalone Documents Management page built on LumiListPage + LumiFilterBar:
+// browse, filter, import, inspect chunks, re-chunk, and delete documents across bases.
 import { createChunksDrawer } from './chunks-drawer.js'
 import { createImportDrawer } from './import-drawer.js'
 import { formatCompact } from './shared.js'
 
 const DOCS_STYLE = `
 .kb-docs__err-icon{display:inline-flex;align-items:center;justify-content:center;padding:2px;border-radius:var(--lumi-radius-item);color:var(--lumi-text-danger);cursor:help}
-.kb-docs__search{flex:0 1 15rem;width:15rem;min-width:11rem;max-width:100%}
 `
 
 export default function (runtime) {
-  const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
+  const { createElement: h, Fragment, useCallback, useEffect, useMemo, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
   const useAccess = runtime.lumi.useAccess ?? (() => () => true)
@@ -31,10 +30,10 @@ export default function (runtime) {
     }
 
     const [bases, setBases] = useState([])
-    const [baseFilter, setBaseFilter] = useState('')
-    const [status, setStatus] = useState('')
-    const [sourceType, setSourceType] = useState('')
+    const [view, setView] = useState('')
+    const [searchText, setSearchText] = useState('')
     const [keyword, setKeyword] = useState('')
+    const [filterModel, setFilterModel] = useState({})
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(20)
 
@@ -46,6 +45,14 @@ export default function (runtime) {
     const [chunksDoc, setChunksDoc] = useState(null)
     const [removingDoc, setRemovingDoc] = useState(null)
     const [busyDocId, setBusyDocId] = useState(0)
+
+    useEffect(() => {
+      const timer = setTimeout(() => {
+        setKeyword(searchText.trim())
+        setPage(1)
+      }, 250)
+      return () => clearTimeout(timer)
+    }, [searchText])
 
     const loadBases = useCallback(async () => {
       try {
@@ -64,10 +71,10 @@ export default function (runtime) {
           page: String(page),
           pageSize: String(pageSize),
         })
-        if (baseFilter) qs.set('knowledge_base_id', String(baseFilter))
-        if (status) qs.set('status', status)
-        if (sourceType) qs.set('source_type', sourceType)
-        if (keyword.trim()) qs.set('keyword', keyword.trim())
+        if (filterModel.knowledge_base_id) qs.set('knowledge_base_id', String(filterModel.knowledge_base_id))
+        if (view) qs.set('status', view)
+        if (filterModel.source_type) qs.set('source_type', String(filterModel.source_type))
+        if (keyword) qs.set('keyword', keyword)
         const res = await lumi.getDataProvider().custom({ url: 'knowledge/documents?' + qs.toString(), method: 'GET' })
         const list = Array.isArray(res?.data) ? res.data : []
         setDocs(list)
@@ -79,7 +86,7 @@ export default function (runtime) {
       finally {
         setLoading(false)
       }
-    }, [baseFilter, status, sourceType, keyword, page, pageSize, lumi, toast])
+    }, [filterModel.knowledge_base_id, filterModel.source_type, view, keyword, page, pageSize, lumi, toast])
 
     useEffect(() => { void loadBases() }, [loadBases])
     useEffect(() => { void loadDocs() }, [loadDocs])
@@ -90,10 +97,21 @@ export default function (runtime) {
       for (const b of bases) m[b.id] = b
       return m
     }, [bases])
+    const baseOptions = useMemo(() => bases.map(b => ({ value: String(b.id), label: b.name })), [bases])
+    const sourceOptions = useMemo(() => [
+      { value: 'file', label: t('knowledge.sourceFile', 'File') },
+      { value: 'text', label: t('knowledge.sourceText', 'Text') },
+      { value: 'url', label: t('knowledge.sourceUrl', 'Web') },
+      { value: 'qa', label: t('knowledge.sourceQa', 'Q&A') },
+    ], [t])
+    const sourceValueMap = useMemo(() => Object.fromEntries(sourceOptions.map(o => [o.value, o.label])), [sourceOptions])
+
     const selectedBase = useMemo(
-      () => enabledBases.find(b => String(b.id) === String(baseFilter)) || enabledBases[0] || null,
-      [enabledBases, baseFilter],
+      () => enabledBases.find(b => String(b.id) === String(filterModel.knowledge_base_id || '')) || enabledBases[0] || null,
+      [enabledBases, filterModel.knowledge_base_id],
     )
+
+    const activeFilters = [filterModel.knowledge_base_id, filterModel.source_type].filter(Boolean).length
 
     const goBases = () => {
       if (go) go({ to: '/knowledge/bases' })
@@ -144,46 +162,40 @@ export default function (runtime) {
       }
     }
 
-    const sourceLabel = type => {
-      if (type === 'text') return t('knowledge.sourceText', 'Text')
-      if (type === 'url') return t('knowledge.sourceUrl', 'Web')
-      if (type === 'qa') return t('knowledge.sourceQa', 'Q&A')
-      return t('knowledge.sourceFile', 'File')
-    }
-
     const displayDocs = useMemo(() => docs.map(d => ({
       ...d,
       display_title: d.title || d.filename || ('#' + d.id),
       base_name: baseMap[d.knowledge_base_id]?.name || ('#' + d.knowledge_base_id),
-      source_label: sourceLabel(d.source_type),
-      char_count_text: formatCompact(d.char_count),
-    })), [docs, baseMap, t])
+      chars_fmt: formatCompact(d.char_count),
+    })), [docs, baseMap])
 
     const columns = useMemo(() => [
       { field: 'display_title', label: t('knowledge.docTitle', 'Title'), width: 240 },
       { field: 'base_name', label: t('knowledge.baseColumn', 'Knowledge base'), width: 150 },
-      { field: 'source_label', label: t('knowledge.source', 'Source'), width: 90 },
+      { field: 'source_type', label: t('knowledge.source', 'Source'), kind: 'badge', valueMap: sourceValueMap, width: 95 },
       { field: 'chunk_count', label: t('knowledge.docChunks', 'Chunks'), width: 85, align: 'right' },
-      { field: 'char_count_text', label: t('knowledge.statChars', 'Chars'), width: 85, align: 'right' },
+      { field: 'chars_fmt', label: t('knowledge.statChars', 'Chars'), width: 85, align: 'right' },
       {
         field: 'status',
         label: t('knowledge.docStatus', 'Status'),
+        kind: 'badge',
         width: 110,
-        render: 'badge',
-        map: {
-          ready: { label: t('knowledge.status.ready', 'Ready'), tone: 'success' },
-          processing: { label: t('knowledge.status.processing', 'Processing'), tone: 'info' },
-          pending: { label: t('knowledge.status.pending', 'Pending'), tone: 'warning' },
-          failed: { label: t('knowledge.status.failed', 'Failed'), tone: 'danger' },
+        valueMap: {
+          ready: t('knowledge.status.ready', 'Ready'),
+          processing: t('knowledge.status.processing', 'Processing'),
+          pending: t('knowledge.status.pending', 'Pending'),
+          failed: t('knowledge.status.failed', 'Failed'),
         },
+        toneMap: { ready: 'success', processing: 'info', pending: 'warning', failed: 'danger' },
       },
-      { field: 'enabled', label: t('knowledge.enabled', 'Enabled'), width: 85, render: 'switch', editable: allow.edit },
-      { field: 'updated_at', label: t('knowledge.updatedAt', 'Updated'), width: 165 },
-    ], [allow.edit, t])
+      { field: 'enabled', label: t('knowledge.enabled', 'Enabled'), kind: 'switch', editable: allow.edit, width: 85 },
+      { field: 'updated_at', label: t('knowledge.updatedAt', 'Updated'), kind: 'datetime', width: 165 },
+      { field: 'actions', kind: 'actions', label: t('knowledge.docActions', 'Actions') },
+    ], [allow.edit, sourceValueMap, t])
 
-    return h(admin.LumiPage, { stack: true, ariaLabel: t('knowledge.documents', 'Documents') },
+    return h(Fragment, null,
       h('style', { href: 'knowledge-documents', precedence: 'default' }, DOCS_STYLE),
-      h(admin.LumiPageHeader, {
+      h(admin.LumiListPage, {
         title: t('knowledge.documents', 'Documents'),
         description: t('knowledge.docsPageDesc', 'Manage files, web pages, and Q&A documents across knowledge bases with batch import, chunk inspection, and re-chunking'),
         actions: allow.upload
@@ -201,110 +213,94 @@ export default function (runtime) {
                   onClick: goBases,
                 }))
           : undefined,
-      }),
-      h('div', { className: 'flex items-center justify-between gap-3 flex-wrap' },
-        h(admin.LumiSegmented, {
-          value: status,
-          onChange: next => { setStatus(next ?? ''); setPage(1) },
+        views: {
+          value: view,
+          onChange: next => { setView(next || ''); setPage(1) },
           options: [
-            { value: '', label: t('knowledge.all', 'All') },
-            { value: 'ready', label: t('knowledge.status.ready', 'Ready') },
-            { value: 'processing', label: t('knowledge.status.processing', 'Processing') },
-            { value: 'failed', label: t('knowledge.status.failed', 'Failed') },
+            { name: '', label: t('knowledge.all', 'All') },
+            { name: 'ready', label: t('knowledge.status.ready', 'Ready') },
+            { name: 'processing', label: t('knowledge.status.processing', 'Processing') },
+            { name: 'failed', label: t('knowledge.status.failed', 'Failed') },
           ],
-        }),
-        h('div', { className: 'flex items-center gap-2 flex-wrap' },
-          h(ui.LumiSelect, {
-            value: baseFilter || null,
-            clearable: true,
-            placeholder: t('knowledge.allBases', 'All knowledge bases'),
-            options: bases.map(b => ({ value: String(b.id), label: b.name })),
-            onChange: next => { setBaseFilter(next || ''); setPage(1) },
-          }),
-          h(ui.LumiSelect, {
-            value: sourceType || null,
-            clearable: true,
-            placeholder: t('knowledge.sourceAll', 'All sources'),
-            options: [
-              { value: 'file', label: t('knowledge.sourceFile', 'File') },
-              { value: 'text', label: t('knowledge.sourceText', 'Text') },
-              { value: 'url', label: t('knowledge.sourceUrl', 'Web') },
-              { value: 'qa', label: t('knowledge.sourceQa', 'Q&A') },
-            ],
-            onChange: next => { setSourceType(next || ''); setPage(1) },
-          }),
-          h('div', { className: 'lumi-list-page__search kb-docs__search' },
-            h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
-            h(ui.LumiInput, {
-              value: keyword,
-              clearable: true,
-              placeholder: t('knowledge.docSearchPlaceholder', 'Search documents'),
-              ariaLabel: t('knowledge.docSearchPlaceholder', 'Search documents'),
-              onChange: val => { setKeyword(val); setPage(1) },
-            })))),
-      !loading && displayDocs.length === 0
-        ? h(admin.LumiEmptyState, {
-            kind: 'empty',
-            surface: 'dashed',
-            title: t('knowledge.emptyDocs', 'No documents yet'),
-            reason: t('knowledge.emptyDocsHint', 'Import files, Markdown text, web URLs, or Q&A pairs from the top right'),
-          })
-        : h(admin.LumiDataGrid, {
-            loading,
-            rows: displayDocs,
-            columns,
-            rowKey: 'id',
-            page,
-            pageSize,
-            total,
-            onPageChange: (p, ps) => { setPage(p); if (ps) setPageSize(ps) },
-            onCellEdit: ({ row, field, value }) => { if (field === 'enabled') void toggleDocEnabled(row, value) },
-            renderCell: (row, col) => {
-              if (col.field === 'status' && row.status === 'failed' && row.error) {
-                return h('div', { className: 'inline-flex items-center gap-1' },
-                  h(ui.LumiBadge, { label: t('knowledge.status.failed', 'Failed'), tone: 'danger', appearance: 'soft' }),
-                  h(ui.LumiTooltip, { content: row.error, side: 'left' },
-                    h('span', { className: 'kb-docs__err-icon', tabIndex: 0, role: 'img', 'aria-label': row.error },
-                      h(ui.LumiIcon, { name: 'alert-circle', size: 15 }))))
-              }
-              return undefined
+        },
+        search: {
+          value: searchText,
+          placeholder: t('knowledge.docSearchPlaceholder', 'Search documents'),
+          onChange: setSearchText,
+        },
+        panel: {
+          layout: 'inline',
+          active: activeFilters,
+          onReset: () => { setFilterModel({}); setPage(1) },
+          bar: {
+            applyMode: 'immediate',
+            value: filterModel,
+            onChange: next => { setFilterModel(next || {}); setPage(1) },
+            schema: {
+              fields: [
+                { field: 'knowledge_base_id', label: t('knowledge.baseColumn', 'Knowledge base'), widget: 'select', options: baseOptions },
+                { field: 'source_type', label: t('knowledge.source', 'Source'), widget: 'select', options: sourceOptions },
+              ],
             },
-            renderRowActions: row => [
-              h(ui.LumiButton, {
-                key: 'chunks',
-                icon: 'view',
-                label: t('knowledge.viewChunks', 'Chunks'),
-                appearance: 'ghost',
-                size: 'sm',
-                shape: 'square',
-                onClick: () => setChunksDoc(row),
-              }),
-              allow.upload
-                ? h(ui.LumiButton, {
-                    key: 'rechunk',
-                    icon: 'refresh',
-                    label: row.status === 'failed' ? t('knowledge.retry', 'Retry') : t('knowledge.rechunk', 'Re-chunk'),
-                    appearance: 'ghost',
-                    size: 'sm',
-                    shape: 'square',
-                    loading: busyDocId === row.id,
-                    disabled: Boolean(busyDocId),
-                    onClick: () => void rechunkDoc(row),
-                  })
-                : null,
-              allow.delete
-                ? h(ui.LumiButton, {
-                    key: 'del',
-                    icon: 'delete-02',
-                    label: t('knowledge.delete', 'Delete'),
-                    appearance: 'ghost',
-                    size: 'sm',
-                    shape: 'square',
-                    onClick: () => setRemovingDoc(row),
-                  })
-                : null,
-            ],
-          }),
+          },
+        },
+        grid: {
+          loading,
+          rows: displayDocs,
+          columns,
+          rowKey: 'id',
+          page,
+          pageSize,
+          total,
+          onPageChange: (p, ps) => { setPage(p); if (ps) setPageSize(ps) },
+          onCellEdit: ({ row, field, value }) => { if (field === 'enabled') void toggleDocEnabled(row, value) },
+          renderCell: (row, col) => {
+            if (col.field === 'status' && row.status === 'failed' && row.error) {
+              return h('div', { className: 'inline-flex items-center gap-1' },
+                h(ui.LumiBadge, { label: t('knowledge.status.failed', 'Failed'), tone: 'danger', appearance: 'soft' }),
+                h(ui.LumiTooltip, { content: row.error, side: 'left' },
+                  h('span', { className: 'kb-docs__err-icon', tabIndex: 0, role: 'img', 'aria-label': row.error },
+                    h(ui.LumiIcon, { name: 'alert-circle', size: 15 }))))
+            }
+            return undefined
+          },
+          renderRowActions: row => [
+            h(ui.LumiButton, {
+              key: 'chunks',
+              icon: 'view',
+              label: t('knowledge.viewChunks', 'Chunks'),
+              appearance: 'ghost',
+              size: 'sm',
+              shape: 'square',
+              onClick: () => setChunksDoc(row),
+            }),
+            allow.upload
+              ? h(ui.LumiButton, {
+                  key: 'rechunk',
+                  icon: 'refresh',
+                  label: row.status === 'failed' ? t('knowledge.retry', 'Retry') : t('knowledge.rechunk', 'Re-chunk'),
+                  appearance: 'ghost',
+                  size: 'sm',
+                  shape: 'square',
+                  loading: busyDocId === row.id,
+                  disabled: Boolean(busyDocId),
+                  onClick: () => void rechunkDoc(row),
+                })
+              : null,
+            allow.delete
+              ? h(ui.LumiButton, {
+                  key: 'del',
+                  icon: 'delete-02',
+                  label: t('knowledge.delete', 'Delete'),
+                  appearance: 'ghost',
+                  size: 'sm',
+                  shape: 'square',
+                  onClick: () => setRemovingDoc(row),
+                })
+              : null,
+          ],
+        },
+      }),
       importing && enabledBases.length > 0
         ? h(ImportDrawer, {
             bases: enabledBases,

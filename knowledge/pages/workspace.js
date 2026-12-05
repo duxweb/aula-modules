@@ -306,8 +306,15 @@ export function createWorkspace(runtime) {
 
     const docOptions = useMemo(() => docs.map(d => ({ value: String(d.id), label: d.title || d.filename })), [docs])
 
+    const sourceFilterOptions = useMemo(() => [
+      { value: 'file', label: t('knowledge.sourceFile', 'File') },
+      { value: 'text', label: t('knowledge.sourceText', 'Text') },
+      { value: 'url', label: t('knowledge.sourceUrl', 'Web') },
+      { value: 'qa', label: t('knowledge.sourceQa', 'Q&A') },
+    ], [t])
+
     const documentsTab = h('div', { className: 'flex flex-col gap-4 pt-4' },
-      h('div', { className: 'flex items-center justify-between gap-3 flex-wrap' },
+      h('div', { className: 'lumi-list-page__views' },
         h(admin.LumiSegmented, {
           value: docStatus,
           onChange: next => { setDocStatus(next ?? ''); setDocPage(1) },
@@ -318,19 +325,7 @@ export function createWorkspace(runtime) {
             { value: 'failed', label: t('knowledge.status.failed', 'Failed') },
           ],
         }),
-        h('div', { className: 'flex items-center gap-2 flex-wrap' },
-          h(ui.LumiSelect, {
-            value: docSource || null,
-            clearable: true,
-            placeholder: t('knowledge.sourceAll', 'All sources'),
-            options: [
-              { value: 'file', label: t('knowledge.sourceFile', 'File') },
-              { value: 'text', label: t('knowledge.sourceText', 'Text') },
-              { value: 'url', label: t('knowledge.sourceUrl', 'Web') },
-              { value: 'qa', label: t('knowledge.sourceQa', 'Q&A') },
-            ],
-            onChange: next => { setDocSource(next || ''); setDocPage(1) },
-          }),
+        h('div', { className: 'lumi-list-page__views-end' },
           h('div', { className: 'lumi-list-page__search kb-ws__search' },
             h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
             h(ui.LumiInput, {
@@ -339,7 +334,19 @@ export function createWorkspace(runtime) {
               placeholder: t('knowledge.docSearchPlaceholder', 'Search documents'),
               ariaLabel: t('knowledge.docSearchPlaceholder', 'Search documents'),
               onChange: val => { setDocKeyword(val); setDocPage(1) },
-            })))),
+            })),
+          h(admin.LumiFilterBar, {
+            inline: true,
+            className: 'lumi-list-page__inline-filters',
+            applyMode: 'immediate',
+            value: docSource ? { source_type: docSource } : {},
+            onChange: next => { setDocSource(next?.source_type ? String(next.source_type) : ''); setDocPage(1) },
+            schema: {
+              fields: [
+                { field: 'source_type', label: t('knowledge.source', 'Source'), widget: 'select', options: sourceFilterOptions },
+              ],
+            },
+          }))),
       !docsLoading && displayDocs.length === 0
         ? h(admin.LumiEmptyState, {
             kind: 'empty',
@@ -505,11 +512,10 @@ export function createWorkspace(runtime) {
               }),
               h(ui.LumiFormField, { label: t('knowledge.description', 'Description'), disabled: !allow.edit, value: form.description, onChange: v => setForm(c => ({ ...c, description: v })) }))
           : h(ui.LumiFormField, { label: t('knowledge.description', 'Description'), disabled: !allow.edit, value: form.description, onChange: v => setForm(c => ({ ...c, description: v })) }),
-        h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
-          h(ui.LumiFormField, { label: t('knowledge.icon', 'Icon') },
-            h(ui.LumiIconPicker, { value: form.icon, color: form.color, disabled: !allow.edit, onChange: v => setForm(c => ({ ...c, icon: v || 'book-open-01' })) })),
-          h(ui.LumiFormField, { label: t('knowledge.color', 'Color') },
-            h(ui.LumiColorSwatches, { value: form.color, swatches: SWATCHES, allowCustom: true, disabled: !allow.edit, onChange: v => setForm(c => ({ ...c, color: v })) }))),
+        h(ui.LumiFormField, { label: t('knowledge.icon', 'Icon') },
+          h(ui.LumiIconPicker, { value: form.icon, color: form.color, disabled: !allow.edit, onChange: v => setForm(c => ({ ...c, icon: v || 'book-open-01' })) })),
+        h(ui.LumiFormField, { label: t('knowledge.color', 'Color') },
+          h(ui.LumiColorSwatches, { value: form.color, swatches: SWATCHES, allowCustom: true, disabled: !allow.edit, onChange: v => setForm(c => ({ ...c, color: v })) })),
         h(ui.LumiFormField, { label: t('knowledge.chunkStrategy', 'Chunk strategy') },
           h(admin.LumiSegmented, {
             fullWidth: true,
