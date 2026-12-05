@@ -2,8 +2,10 @@
 // search chunks, add/edit/toggle/delete individual chunks with instant Bleve sync.
 const CHUNKS_STYLE = `
 .kb-chunk__clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
-.kb-expand-btn{display:inline-flex;align-items:center;align-self:flex-start;padding:0;border:0;background:transparent;font-size:var(--lumi-fs-caption);font-weight:var(--lumi-font-weight-medium);color:var(--muted-foreground);cursor:pointer;transition:color 150ms}
-.kb-expand-btn:hover{color:var(--foreground)}
+.kb-expand-btn{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--card);font-size:var(--lumi-fs-caption);color:var(--muted-foreground);cursor:pointer;transition:border-color 150ms,color 150ms,background-color 150ms}
+.kb-expand-btn:hover{border-color:color-mix(in oklab,var(--foreground) 22%,var(--border));color:var(--foreground)}
+.kb-expand-btn__chevron{width:12px;height:12px;flex:none;transition:transform 150ms}
+.kb-expand-btn__chevron[data-open="true"]{transform:rotate(180deg)}
 `
 
 function isCollapsible(text) {
@@ -223,7 +225,19 @@ export function createChunksDrawer(runtime) {
                         type: 'button',
                         className: 'kb-expand-btn',
                         onClick: () => setExpandedIds(cur => ({ ...cur, [ch.id]: !cur[ch.id] })),
-                      }, expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'))
+                      },
+                      h('svg', {
+                        className: 'kb-expand-btn__chevron',
+                        'data-open': expanded ? 'true' : undefined,
+                        viewBox: '0 0 12 12',
+                        fill: 'none',
+                        stroke: 'currentColor',
+                        strokeWidth: '1.5',
+                        strokeLinecap: 'round',
+                        strokeLinejoin: 'round',
+                        'aria-hidden': true,
+                      }, h('path', { d: 'M3 4.5L6 7.5L9 4.5' })),
+                      expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'))
                     : null,
                   ch.answer
                     ? h('div', { className: 'rounded-control bg-card px-3 py-2 text-sm text-foreground whitespace-pre-wrap break-words select-text' }, ch.answer)
