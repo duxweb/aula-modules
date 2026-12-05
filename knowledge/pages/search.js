@@ -4,11 +4,20 @@
 import { DEFAULT_SCOPES, renderHighlight, resolveScope } from './shared.js'
 
 const SEARCH_STYLE = `
-.kb-search__grid{display:grid;grid-template-columns:18rem minmax(0,1fr);gap:var(--lumi-space-4);align-items:start}
-.kb-search__grow{flex:1 1 auto;min-width:0}
+.kb-search__bar{position:relative;display:flex;align-items:center;flex:1 1 auto;min-width:0}
+.kb-search__bar > [data-slot="icon"],.kb-search__bar > svg{position:absolute;inset-inline-start:0.75rem;z-index:1;pointer-events:none;color:var(--muted-foreground)}
+.kb-search__bar input{padding-inline-start:2.25rem}
+.kb-search__filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:0.75rem 1rem;align-items:end}
+.kb-search__clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.kb-search__hit-active{background:color-mix(in oklab,var(--brand) 10%,var(--lumi-surface-subtle));box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--brand) 38%,transparent)}
 .kb-ws__mark{padding:0 2px;border-radius:var(--lumi-radius-sm);background:color-mix(in oklab,var(--lumi-ui-tone-warning) 26%,transparent);color:var(--foreground)}
-@media (max-width:900px){.kb-search__grid{grid-template-columns:minmax(0,1fr)}}
 `
+
+function isCollapsible(text) {
+  if (!text) return false
+  const plain = text.replace(/<\/?mark>/g, '')
+  return plain.split('\n').length > 4 || plain.length > 220
+}
 
 export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
@@ -35,6 +44,7 @@ export default function (runtime) {
 
     const [searching, setSearching] = useState(false)
     const [result, setResult] = useState(null)
+    const [expandedHits, setExpandedHits] = useState({})
     const [contextModal, setContextModal] = useState(null)
 
     const [logsOpen, setLogsOpen] = useState(false)
@@ -92,6 +102,21 @@ export default function (runtime) {
       return m
     }, [scopes])
 
+    const hasCustomFilters = Boolean(
+      baseId || scopeFilter || docId || tagsInput.trim()
+      || Number(topK) !== 8 || Number(minScore) !== 0 || !titleBoost,
+    )
+
+    function resetFilters() {
+      setBaseId('')
+      setScopeFilter('')
+      setDocId('')
+      setTagsInput('')
+      setTopK(8)
+      setMinScore(0)
+      setTitleBoost(true)
+    }
+
     const loadLogs = useCallback(async () => {
       setLogsLoading(true)
       try {
@@ -140,6 +165,7 @@ export default function (runtime) {
           payload.tags = parsedTags
         }
         const res = await lumi.getDataProvider().custom({ url: 'knowledge/search', method: 'POST', payload })
+        setExpandedHits({})
         setResult(res?.data || { items: [], total: 0, duration_ms: 0 })
       }
       catch (err) {
@@ -175,119 +201,175 @@ export default function (runtime) {
           onClick: () => setLogsOpen(true),
         }),
       }),
-      h('div', { className: 'kb-search__grid' },
-        h('div', { className: 'lumi-box flex flex-col gap-4' },
-          h(ui.LumiFormField, { label: t('knowledge.targetBase', 'Target knowledge base') },
-            h(ui.LumiSelect, {
-              value: baseId || null,
+      h('div', { className: 'flex flex-col gap-3' },
+        h('form', { className: 'flex items-center gap-2', onSubmit: runSearch },
+          h('div', { className: 'kb-search__bar' },
+            h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
+            h(ui.LumiInput, {
+              value: query,
+              size: 'lg',
               clearable: true,
-              placeholder: t('knowledge.allEnabledBases', 'All enabled knowledge bases'),
-              options: enabledBases.map(b => ({ value: String(b.id), label: b.name })),
-              onChange: next => {
-                setBaseId(next || '')
-                if (next) setScopeFilter('')
-              },
+              placeholder: t('knowledge.searchQueryPlaceholder', 'Enter keywords or a question to search'),
+              ariaLabel: t('knowledge.searchQueryPlaceholder', 'Enter keywords or a question to search'),
+              onChange: setQuery,
             })),
-          !baseId && scopes.length > 1
-            ? h(ui.LumiFormField, { label: t('knowledge.scope', 'Scope') },
-                h(ui.LumiSelect, {
-                  value: scopeFilter || null,
-                  clearable: true,
-                  placeholder: t('knowledge.scopeAll', 'All scopes'),
-                  options: scopes.map(s => ({
-                    value: s.key,
-                    label: resolveScope(t, scopeMap, s.key).label,
-                  })),
-                  onChange: next => setScopeFilter(next || ''),
-                }))
-            : null,
-          baseId
-            ? h(ui.LumiFormField, { label: t('knowledge.hitDocFilter', 'Filter document') },
-                h(ui.LumiSelect, {
-                  value: docId || null,
-                  clearable: true,
-                  placeholder: t('knowledge.hitAllDocs', 'All documents'),
-                  options: docs.map(d => ({ value: String(d.id), label: d.title || d.filename || ('#' + d.id) })),
-                  onChange: next => setDocId(next || ''),
-                }))
-            : null,
-          h(ui.LumiFormField, {
-            label: t('knowledge.tags', 'Tags'),
-            placeholder: t('knowledge.tagsFilterPlaceholder', 'Filter by tags separated by commas'),
-            value: tagsInput,
-            onChange: setTagsInput,
-          }),
-          h(ui.LumiFormField, { label: t('knowledge.hitTopK', 'Top K'), widget: 'NumberInput', fieldType: 'number', min: 1, max: 20, value: topK, onChange: v => setTopK(v ?? 8) }),
-          h(ui.LumiFormField, { label: t('knowledge.hitMinScore', 'Min score'), widget: 'NumberInput', fieldType: 'number', min: 0, max: 100, step: 0.1, value: minScore, onChange: v => setMinScore(v ?? 0) }),
-          h(ui.LumiSwitch, {
-            variant: 'card',
-            label: t('knowledge.hitTitleBoost', 'Boost titles & headings'),
-            value: Boolean(titleBoost),
-            onChange: v => setTitleBoost(Boolean(v)),
+          h(ui.LumiButton, {
+            type: 'submit',
+            icon: 'search-01',
+            appearance: 'solid',
+            size: 'lg',
+            loading: searching,
+            disabled: !query.trim(),
+            label: t('knowledge.searchSubmit', 'Search'),
           })),
-        h('div', { className: 'flex flex-col gap-4 min-w-0' },
-          h('form', { className: 'flex items-center gap-2', onSubmit: runSearch },
-            h('div', { className: 'lumi-list-page__search kb-search__grow' },
-              h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
-              h(ui.LumiInput, {
-                value: query,
+        h('div', { className: 'rounded-panel bg-subtle px-4 py-3 flex flex-col gap-3' },
+          h('div', { className: 'kb-search__filters' },
+            h('div', { className: 'flex flex-col gap-1.5 min-w-0' },
+              h('span', { className: 'text-caption text-muted-foreground' }, t('knowledge.targetBase', 'Target knowledge base')),
+              h(ui.LumiSelect, {
+                value: baseId || null,
                 clearable: true,
-                placeholder: t('knowledge.searchQueryPlaceholder', 'Enter keywords or a question to search'),
-                ariaLabel: t('knowledge.searchQueryPlaceholder', 'Enter keywords or a question to search'),
-                onChange: setQuery,
+                placeholder: t('knowledge.allEnabledBases', 'All enabled knowledge bases'),
+                options: enabledBases.map(b => ({ value: String(b.id), label: b.name })),
+                onChange: next => {
+                  setBaseId(next || '')
+                  if (next) setScopeFilter('')
+                },
               })),
-            h(ui.LumiButton, {
-              type: 'submit',
-              icon: 'search-01',
-              appearance: 'solid',
-              loading: searching,
-              disabled: !query.trim(),
-              label: t('knowledge.searchSubmit', 'Search'),
-            })),
-          !result
-            ? h(admin.LumiEmptyState, {
-                kind: 'empty',
-                surface: 'dashed',
-                title: t('knowledge.searchMenu', 'Search'),
-                reason: t('knowledge.hitHint', 'Enter keywords or a question to test full-text ranking and highlights'),
-              })
-            : result.items.length === 0
-              ? h(admin.LumiEmptyState, {
-                  kind: 'empty',
-                  surface: 'dashed',
-                  title: t('knowledge.hitEmpty', 'No matching chunks'),
+            !baseId && scopes.length > 1
+              ? h('div', { className: 'flex flex-col gap-1.5 min-w-0' },
+                  h('span', { className: 'text-caption text-muted-foreground' }, t('knowledge.scope', 'Scope')),
+                  h(ui.LumiSelect, {
+                    value: scopeFilter || null,
+                    clearable: true,
+                    placeholder: t('knowledge.scopeAll', 'All scopes'),
+                    options: scopes.map(s => ({
+                      value: s.key,
+                      label: resolveScope(t, scopeMap, s.key).label,
+                    })),
+                    onChange: next => setScopeFilter(next || ''),
+                  }))
+              : null,
+            baseId
+              ? h('div', { className: 'flex flex-col gap-1.5 min-w-0' },
+                  h('span', { className: 'text-caption text-muted-foreground' }, t('knowledge.hitDocFilter', 'Filter document')),
+                  h(ui.LumiSelect, {
+                    value: docId || null,
+                    clearable: true,
+                    placeholder: t('knowledge.hitAllDocs', 'All documents'),
+                    options: docs.map(d => ({ value: String(d.id), label: d.title || d.filename || ('#' + d.id) })),
+                    onChange: next => setDocId(next || ''),
+                  }))
+              : null,
+            h('div', { className: 'flex flex-col gap-1.5 min-w-0' },
+              h('span', { className: 'text-caption text-muted-foreground' }, t('knowledge.tags', 'Tags')),
+              h(ui.LumiInput, {
+                value: tagsInput,
+                clearable: true,
+                placeholder: t('knowledge.tagsFilterPlaceholder', 'Filter by tags separated by commas'),
+                ariaLabel: t('knowledge.tags', 'Tags'),
+                onChange: setTagsInput,
+              }))),
+          h('div', { className: 'flex items-center justify-between gap-4 flex-wrap pt-2 border-t border-border/50' },
+            h('div', { className: 'flex items-center gap-4 flex-wrap' },
+              h('div', { className: 'flex items-center gap-2' },
+                h('span', { className: 'text-caption text-muted-foreground whitespace-nowrap' }, t('knowledge.hitTopK', 'Top K')),
+                h(ui.LumiNumberInput, {
+                  className: 'w-24',
+                  size: 'sm',
+                  min: 1,
+                  max: 20,
+                  value: topK,
+                  ariaLabel: t('knowledge.hitTopK', 'Top K'),
+                  onChange: v => setTopK(v ?? 8),
+                })),
+              h('div', { className: 'flex items-center gap-2' },
+                h('span', { className: 'text-caption text-muted-foreground whitespace-nowrap' }, t('knowledge.hitMinScore', 'Min score')),
+                h(ui.LumiNumberInput, {
+                  className: 'w-24',
+                  size: 'sm',
+                  min: 0,
+                  max: 100,
+                  step: 0.1,
+                  value: minScore,
+                  ariaLabel: t('knowledge.hitMinScore', 'Min score'),
+                  onChange: v => setMinScore(v ?? 0),
+                })),
+              h(ui.LumiSwitch, {
+                label: t('knowledge.hitTitleBoost', 'Boost titles & headings'),
+                value: Boolean(titleBoost),
+                onChange: v => setTitleBoost(Boolean(v)),
+              })),
+            hasCustomFilters
+              ? h(ui.LumiButton, {
+                  appearance: 'ghost',
+                  size: 'sm',
+                  label: t('knowledge.resetFilters', 'Reset filters'),
+                  onClick: resetFilters,
                 })
-              : h('div', { className: 'flex flex-col gap-3' },
-                  h('div', { className: 'flex items-center gap-4 flex-wrap text-caption text-muted-foreground tabular-nums' },
-                    h('span', null, t('knowledge.hitCount', '{count} hits', { count: result.total })),
-                    h('span', null, `${result.duration_ms ?? 0} ms`),
-                    h('span', null, 'Bleve BM25')),
-                  result.items.map(hit => {
-                    const kb = baseMap[hit.knowledge_base_id]
-                    return h('article', { key: hit.chunk_id, className: 'lumi-box flex flex-col gap-2' },
-                      h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
-                        h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
-                          kb ? h(ui.LumiBadge, { label: kb.name, tone: 'brand', appearance: 'soft' }) : null,
-                          h(ui.LumiBadge, { label: `#${hit.seq}`, tone: 'neutral', appearance: 'soft' }),
-                          h('span', { className: 'text-sm text-foreground truncate' }, hit.document_title),
-                          hit.heading_path ? h('span', { className: 'text-caption text-muted-foreground truncate' }, hit.heading_path) : null,
-                          Array.isArray(hit.tags) && hit.tags.length > 0
-                            ? hit.tags.map(tag => h(ui.LumiBadge, { key: tag, label: tag, tone: 'neutral', appearance: 'outline' }))
-                            : null),
-                        h('div', { className: 'flex items-center gap-2 shrink-0' },
-                          h(ui.LumiBadge, { label: `${Number(hit.score || 0).toFixed(2)}`, tone: 'info', appearance: 'soft' }),
-                          h(ui.LumiButton, {
-                            label: t('knowledge.viewContext', 'View context'),
-                            appearance: 'ghost',
-                            size: 'xs',
-                            onClick: () => void openContext(hit),
-                          }))),
-                      h('p', { className: 'm-0 text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words' },
-                        hit.highlight ? renderHighlight(h, hit.highlight) : hit.content),
-                      hit.answer
-                        ? h('div', { className: 'lumi-box-subtle whitespace-pre-wrap break-words text-sm text-foreground' }, hit.answer)
-                        : null)
-                  })))),
+              : null))),
+      !result
+        ? h('div', { className: 'rounded-panel bg-subtle py-10' },
+            h(admin.LumiEmptyState, {
+              kind: 'empty',
+              surface: 'plain',
+              title: t('knowledge.searchMenu', 'Search'),
+              reason: t('knowledge.hitHint', 'Enter keywords or a question to test full-text ranking and highlights'),
+            }))
+        : result.items.length === 0
+          ? h('div', { className: 'rounded-panel bg-subtle py-10' },
+              h(admin.LumiEmptyState, {
+                kind: 'empty',
+                surface: 'plain',
+                title: t('knowledge.hitEmpty', 'No matching chunks'),
+              }))
+          : h('div', { className: 'flex flex-col gap-3' },
+              h('div', { className: 'flex items-center gap-3 flex-wrap text-caption text-muted-foreground tabular-nums' },
+                h('span', null, t('knowledge.hitCount', '{count} hits', { count: result.total })),
+                h('span', null, `${result.duration_ms ?? 0} ms`),
+                h('span', null, 'Bleve BM25')),
+              result.items.map(hit => {
+                const kb = baseMap[hit.knowledge_base_id]
+                const rawText = hit.highlight || hit.content || ''
+                const collapsible = isCollapsible(rawText)
+                const expanded = Boolean(expandedHits[hit.chunk_id])
+                return h('article', { key: hit.chunk_id, className: 'rounded-panel bg-subtle px-4 py-3.5 flex flex-col gap-2' },
+                  h('div', { className: 'flex items-start justify-between gap-3 flex-wrap' },
+                    h('div', { className: 'flex flex-col gap-1 min-w-0 flex-1' },
+                      h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
+                        kb ? h(ui.LumiBadge, { label: kb.name, tone: 'brand', appearance: 'soft' }) : null,
+                        h(ui.LumiBadge, { label: `#${hit.seq}`, tone: 'neutral', appearance: 'soft' }),
+                        h('span', { className: 'text-sm font-medium text-foreground truncate' }, hit.document_title),
+                        Array.isArray(hit.tags) && hit.tags.length > 0
+                          ? hit.tags.map(tag => h(ui.LumiBadge, { key: tag, label: tag, tone: 'neutral', appearance: 'outline' }))
+                          : null),
+                      hit.heading_path
+                        ? h('span', { className: 'text-caption text-muted-foreground truncate' }, hit.heading_path)
+                        : null),
+                    h('div', { className: 'flex items-center gap-2 shrink-0' },
+                      h(ui.LumiBadge, { label: `${Number(hit.score || 0).toFixed(2)}`, tone: 'info', appearance: 'soft' }),
+                      h(ui.LumiButton, {
+                        label: t('knowledge.viewContext', 'View context'),
+                        appearance: 'ghost',
+                        size: 'sm',
+                        onClick: () => void openContext(hit),
+                      }))),
+                  h('p', {
+                    className: 'm-0 text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text' + (collapsible && !expanded ? ' kb-search__clamp' : ''),
+                  }, hit.highlight ? renderHighlight(h, hit.highlight) : hit.content),
+                  collapsible
+                    ? h(ui.LumiButton, {
+                        appearance: 'ghost',
+                        size: 'sm',
+                        className: 'self-start -ml-2',
+                        label: expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'),
+                        onClick: () => setExpandedHits(cur => ({ ...cur, [hit.chunk_id]: !cur[hit.chunk_id] })),
+                      })
+                    : null,
+                  hit.answer
+                    ? h('div', { className: 'rounded-control bg-card px-3 py-2 whitespace-pre-wrap break-words text-sm text-foreground select-text' }, hit.answer)
+                    : null)
+              })),
       h(ui.LumiDialog, {
         open: Boolean(contextModal),
         size: 'lg',
@@ -296,18 +378,18 @@ export default function (runtime) {
         onOpenChange: next => { if (!next) setContextModal(null) },
       },
       contextModal?.data?.chunks
-        ? h('div', { className: 'flex flex-col gap-3 max-h-72 overflow-y-auto' },
+        ? h('div', { className: 'flex flex-col gap-3 max-h-[60vh] overflow-y-auto' },
             contextModal.data.chunks.map(ch => h('div', {
               key: ch.id,
               className: ch.seq === contextModal.hit.seq
-                ? 'flex flex-col gap-1 p-3 border border-brand rounded-control bg-subtle'
-                : 'flex flex-col gap-1 p-3 border border-border rounded-control bg-card',
+                ? 'rounded-panel kb-search__hit-active px-4 py-3 flex flex-col gap-1.5'
+                : 'rounded-panel bg-subtle px-4 py-3 flex flex-col gap-1.5',
             },
             h('div', { className: 'flex items-center gap-2 text-caption text-muted-foreground' },
               h(ui.LumiBadge, { label: `#${ch.seq}`, tone: ch.seq === contextModal.hit.seq ? 'brand' : 'neutral', appearance: 'soft' }),
               ch.heading_path ? h('span', { className: 'truncate' }, ch.heading_path) : null),
-            h('p', { className: 'm-0 text-sm text-foreground whitespace-pre-wrap break-words' }, ch.content),
-            ch.answer ? h('div', { className: 'lumi-box-subtle whitespace-pre-wrap break-words text-sm text-foreground' }, ch.answer) : null)))
+            h('p', { className: 'm-0 text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text' }, ch.content),
+            ch.answer ? h('div', { className: 'rounded-control bg-card px-3 py-2 whitespace-pre-wrap break-words text-sm text-foreground select-text' }, ch.answer) : null)))
         : null),
       h(ui.LumiDrawer, {
         id: 'knowledge-search-logs-drawer',
@@ -322,27 +404,36 @@ export default function (runtime) {
         ],
       },
       h('div', { className: 'flex flex-col gap-4' },
-        h(ui.LumiSwitch, {
-          variant: 'card',
-          label: t('knowledge.searchLogsZeroHit', 'Zero-hit queries only'),
-          value: Boolean(zeroHitOnly),
-          onChange: v => setZeroHitOnly(Boolean(v)),
-        }),
+        h('div', { className: 'flex items-center justify-between gap-2' },
+          h(ui.LumiSwitch, {
+            label: t('knowledge.searchLogsZeroHit', 'Zero-hit queries only'),
+            value: Boolean(zeroHitOnly),
+            onChange: v => setZeroHitOnly(Boolean(v)),
+          })),
         logsLoading
           ? h(ui.LumiSkeleton, { variant: 'list-row', lines: 5 })
           : logs.length === 0
             ? h(ui.LumiEmpty, { size: 'sm', surface: 'plain', title: t('knowledge.searchLogsEmpty', 'No search logs yet') })
-            : h('div', { className: 'flex flex-col gap-2' },
-                logs.map(item => h('div', { key: item.id, className: 'flex flex-col gap-1 p-3 border border-border rounded-panel bg-card' },
+            : h('div', { className: 'flex flex-col gap-2.5' },
+                logs.map(item => h('div', { key: item.id, className: 'rounded-panel bg-subtle px-4 py-3 flex flex-col gap-1.5' },
                   h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
-                    h('span', { className: 'text-sm text-foreground break-words' }, item.query),
+                    h('span', { className: 'text-sm font-medium text-foreground break-words select-text' }, item.query),
                     h('div', { className: 'flex items-center gap-2 shrink-0' },
                       h(ui.LumiBadge, {
                         label: t('knowledge.hitCount', '{count} hits', { count: item.hit_count ?? 0 }),
                         tone: Number(item.hit_count) === 0 ? 'warning' : 'success',
                         appearance: 'soft',
                       }),
-                      h(ui.LumiBadge, { label: item.source || 'api', tone: 'neutral', appearance: 'soft' }))),
+                      h(ui.LumiBadge, { label: item.source || 'api', tone: 'neutral', appearance: 'soft' }),
+                      h(ui.LumiButton, {
+                        appearance: 'ghost',
+                        size: 'sm',
+                        label: t('knowledge.reuseQuery', 'Use query'),
+                        onClick: () => {
+                          setQuery(item.query || '')
+                          setLogsOpen(false)
+                        },
+                      }))),
                   h('div', { className: 'flex items-center gap-4 flex-wrap text-caption text-muted-foreground tabular-nums' },
                     item.knowledge_base_name ? h('span', null, item.knowledge_base_name) : null,
                     h('span', null, `${t('knowledge.searchLogsScore', 'Top score')}: ${Number(item.top_score || 0).toFixed(2)}`),

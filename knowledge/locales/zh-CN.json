@@ -168,5 +168,9 @@
   "knowledge.searchLogsZeroHit": "仅看零命中查询",
   "knowledge.searchLogsEmpty": "暂无检索日志",
   "knowledge.searchLogsScore": "最高分",
-  "knowledge.searchLogsRefresh": "刷新"
+  "knowledge.searchLogsRefresh": "刷新",
+  "knowledge.expandAll": "展开全部",
+  "knowledge.collapse": "收起",
+  "knowledge.resetFilters": "重置筛选",
+  "knowledge.reuseQuery": "填入查询"
 }

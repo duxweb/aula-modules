@@ -168,5 +168,9 @@
   "knowledge.searchLogsZeroHit": "Zero-hit queries only",
   "knowledge.searchLogsEmpty": "No search logs yet",
   "knowledge.searchLogsScore": "Top score",
-  "knowledge.searchLogsRefresh": "Refresh"
+  "knowledge.searchLogsRefresh": "Refresh",
+  "knowledge.expandAll": "Expand",
+  "knowledge.collapse": "Collapse",
+  "knowledge.resetFilters": "Reset filters",
+  "knowledge.reuseQuery": "Use query"
 }

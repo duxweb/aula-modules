@@ -1,5 +1,14 @@
 // Document TOC (PageIndex) and chunk editor drawer: browse outline nodes,
 // search chunks, add/edit/toggle/delete individual chunks with instant Bleve sync.
+const CHUNKS_STYLE = `
+.kb-chunk__clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+`
+
+function isCollapsible(text) {
+  if (!text) return false
+  return text.split('\n').length > 4 || text.length > 220
+}
+
 export function createChunksDrawer(runtime) {
   const { createElement: h, useCallback, useEffect, useState } = runtime.React
   const ui = runtime.ui
@@ -16,8 +25,10 @@ export function createChunksDrawer(runtime) {
     const [editing, setEditing] = useState(null) // { id | null, heading_path, content, answer }
     const [saving, setSaving] = useState(false)
     const [toc, setToc] = useState([])
+    const [expandedIds, setExpandedIds] = useState({})
 
     useEffect(() => {
+      setExpandedIds({})
       try {
         const parsed = typeof doc.toc === 'string' ? JSON.parse(doc.toc) : doc.toc
         setToc(Array.isArray(parsed) ? parsed : [])
@@ -114,6 +125,7 @@ export function createChunksDrawer(runtime) {
     }
 
     return h(ui.LumiDrawer, {
+      id: 'knowledge-chunks-drawer',
       open: true,
       size: 'xl',
       title: doc.title || doc.filename || t('knowledge.chunksTitle', 'Chunks & TOC'),
@@ -124,13 +136,14 @@ export function createChunksDrawer(runtime) {
       ],
     },
     h('div', { className: 'flex flex-col gap-4' },
+      h('style', { href: 'knowledge-chunks', precedence: 'default' }, CHUNKS_STYLE),
       toc.length > 0
-        ? h('div', { className: 'lumi-box flex flex-col gap-2' },
+        ? h('div', { className: 'rounded-panel bg-subtle p-3 flex flex-col gap-2' },
             h('span', { className: 'text-label text-muted-foreground' }, t('knowledge.tocTitle', 'Table of contents (PageIndex)')),
             h('div', { className: 'flex flex-wrap gap-2' },
               toc.map(node => h(ui.LumiButton, {
                 key: node.id,
-                size: 'xs',
+                size: 'sm',
                 appearance: keyword === node.title ? 'solid' : 'outline',
                 label: `${node.title} (#${node.chunk_start}${node.chunk_end > node.chunk_start ? '-' + node.chunk_end : ''})`,
                 onClick: () => setKeyword(cur => cur === node.title ? '' : node.title),
@@ -155,7 +168,7 @@ export function createChunksDrawer(runtime) {
             })
           : null),
       editing
-        ? h('div', { className: 'lumi-box flex flex-col gap-3' },
+        ? h('div', { className: 'rounded-panel bg-subtle p-4 flex flex-col gap-3' },
             h(ui.LumiFormField, { label: t('knowledge.headingPath', 'Heading path'), value: editing.heading_path, onChange: v => setEditing(cur => ({ ...cur, heading_path: v })) }),
             h(ui.LumiFormField, { label: t('knowledge.chunkContent', 'Chunk content'), widget: 'Textarea', rows: 4, required: true, value: editing.content, onChange: v => setEditing(cur => ({ ...cur, content: v })) }),
             doc.source_type === 'qa' || editing.answer
@@ -170,36 +183,51 @@ export function createChunksDrawer(runtime) {
         : chunks.length === 0
           ? h(ui.LumiEmpty, { size: 'sm', surface: 'plain', title: t('knowledge.emptyChunks', 'No chunks yet') })
           : h('div', { className: 'flex flex-col gap-3' },
-              chunks.map(ch => h('div', { key: ch.id, className: 'flex flex-col gap-2 p-3 border border-border rounded-panel bg-card' },
-                h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
-                  h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
-                    h(ui.LumiBadge, { label: `#${ch.seq}`, tone: 'neutral', appearance: 'soft' }),
-                    ch.heading_path ? h('span', { className: 'text-caption text-muted-foreground truncate' }, ch.heading_path) : null,
-                    h('span', { className: 'text-caption text-muted-foreground tabular-nums' }, `${ch.char_count} ${t('knowledge.statChars', 'Chars')}`),
-                    h('span', { className: 'text-caption text-muted-foreground tabular-nums' }, t('knowledge.chunkHits', '{count} hits', { count: ch.hit_count ?? 0 }))),
-                  h('div', { className: 'flex items-center gap-1' },
-                    editable ? h(ui.LumiSwitch, { value: Boolean(ch.enabled), onChange: next => void toggleChunk(ch, next) }) : null,
-                    editable
-                      ? h(ui.LumiButton, {
-                          icon: 'edit',
-                          label: t('knowledge.edit', 'Edit'),
-                          appearance: 'ghost',
-                          size: 'sm',
-                          shape: 'square',
-                          onClick: () => setEditing({ id: ch.id, heading_path: ch.heading_path || '', content: ch.content || '', answer: ch.answer || '' }),
-                        })
-                      : null,
-                    editable
-                      ? h(ui.LumiPopconfirm, {
-                          title: t('knowledge.delete', 'Delete'),
-                          confirmText: t('knowledge.delete', 'Delete'),
-                          cancelText: t('knowledge.cancel', 'Cancel'),
-                          onConfirm: () => void removeChunk(ch),
-                        }, h(ui.LumiButton, { icon: 'delete-02', label: t('knowledge.delete', 'Delete'), appearance: 'ghost', size: 'sm', shape: 'square' }))
-                      : null)),
-                h('p', { className: 'm-0 text-sm text-foreground whitespace-pre-wrap break-words' }, ch.content),
-                ch.answer
-                  ? h('div', { className: 'lumi-box-subtle whitespace-pre-wrap break-words' }, ch.answer)
-                  : null)))))
+              chunks.map(ch => {
+                const collapsible = isCollapsible(ch.content)
+                const expanded = Boolean(expandedIds[ch.id])
+                return h('div', { key: ch.id, className: 'rounded-panel bg-subtle px-4 py-3 flex flex-col gap-2' },
+                  h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
+                    h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
+                      h(ui.LumiBadge, { label: `#${ch.seq}`, tone: 'neutral', appearance: 'soft' }),
+                      ch.heading_path ? h('span', { className: 'text-caption text-muted-foreground truncate' }, ch.heading_path) : null,
+                      h('span', { className: 'text-caption text-muted-foreground tabular-nums' }, `${ch.char_count} ${t('knowledge.statChars', 'Chars')}`),
+                      h('span', { className: 'text-caption text-muted-foreground tabular-nums' }, t('knowledge.chunkHits', '{count} hits', { count: ch.hit_count ?? 0 }))),
+                    h('div', { className: 'flex items-center gap-1' },
+                      editable ? h(ui.LumiSwitch, { value: Boolean(ch.enabled), onChange: next => void toggleChunk(ch, next) }) : null,
+                      editable
+                        ? h(ui.LumiButton, {
+                            icon: 'edit',
+                            label: t('knowledge.edit', 'Edit'),
+                            appearance: 'ghost',
+                            size: 'sm',
+                            shape: 'square',
+                            onClick: () => setEditing({ id: ch.id, heading_path: ch.heading_path || '', content: ch.content || '', answer: ch.answer || '' }),
+                          })
+                        : null,
+                      editable
+                        ? h(ui.LumiPopconfirm, {
+                            title: t('knowledge.delete', 'Delete'),
+                            confirmText: t('knowledge.delete', 'Delete'),
+                            cancelText: t('knowledge.cancel', 'Cancel'),
+                            onConfirm: () => void removeChunk(ch),
+                          }, h(ui.LumiButton, { icon: 'delete-02', label: t('knowledge.delete', 'Delete'), appearance: 'ghost', size: 'sm', shape: 'square' }))
+                        : null)),
+                  h('p', {
+                    className: 'm-0 text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text' + (collapsible && !expanded ? ' kb-chunk__clamp' : ''),
+                  }, ch.content),
+                  collapsible
+                    ? h(ui.LumiButton, {
+                        appearance: 'ghost',
+                        size: 'sm',
+                        className: 'self-start -ml-2',
+                        label: expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'),
+                        onClick: () => setExpandedIds(cur => ({ ...cur, [ch.id]: !cur[ch.id] })),
+                      })
+                    : null,
+                  ch.answer
+                    ? h('div', { className: 'rounded-control bg-card px-3 py-2 text-sm text-foreground whitespace-pre-wrap break-words select-text' }, ch.answer)
+                    : null)
+              }))))
   }
 }
