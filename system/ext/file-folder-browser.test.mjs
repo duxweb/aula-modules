@@ -14,7 +14,7 @@ const { act, createElement: h } = React
 const wait = () => new Promise(resolve => setTimeout(resolve, 25))
 let createRoot, ui
 
-async function fixture(mode, width = 900, embedded = false) {
+async function fixture(mode, width = 900, embedded = false, initialFiles = []) {
   const dom = new JSDOM(embedded ? '<div role="dialog"><div id="app"></div></div>' : '<div id="app"></div>', { url: 'http://localhost/', pretendToBeVisual: true })
   for (const key of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement', 'Element', 'Node', 'Event', 'KeyboardEvent', 'MouseEvent', 'CustomEvent', 'MutationObserver', 'SVGElement', 'DocumentFragment', 'DOMException']) globalThis[key] = dom.window[key]
   for (const key of Object.getOwnPropertyNames(dom.window).filter(key => /^(HTML|SVG).*Element$/.test(key) || key === 'NodeFilter')) globalThis[key] = dom.window[key]
@@ -35,15 +35,28 @@ async function fixture(mode, width = 900, embedded = false) {
     { id: 1, parent_id: 0, name: 'Alpha', can_create: false, can_rename: true, can_delete: true, can_move_in: true },
     { id: 2, parent_id: 0, name: 'Locked', can_create: false, can_rename: false, can_delete: false, can_move_in: false },
   ]
+  const files = initialFiles.map(file => ({ ...file }))
   const provider = {
     async getList(params) {
       calls.push(params)
-      if (params.resource === 'files') return { data: [], total: 0, raw: { extra: { can_upload: true } } }
+      if (params.resource === 'files') return { data: files.map(file => ({ ...file })), total: files.length, raw: { extra: { can_upload: true } } }
       return { data: folders.map(f => ({ ...f })), raw: { extra: { can_create: true, can_upload: true, can_move_in: true, breadcrumbs: [] } } }
+    },
+    async deleteOne(params) {
+      calls.push({ method: 'DELETE_ONE', ...params })
+      const index = files.findIndex(file => String(file.id) === String(params.id))
+      if (index >= 0) files.splice(index, 1)
+      return { data: { ok: true } }
     },
     async custom(params) {
       calls.push(params)
       if (failure) throw new Error(failure)
+      if (params.url.startsWith('files/') && params.method === 'PATCH') {
+        const fileId = decodeURIComponent(params.url.split('/')[1])
+        const row = files.find(file => String(file.id) === fileId)
+        if (row && params.payload.folder_id !== undefined) row.folder_id = params.payload.folder_id
+        return { data: row ?? {} }
+      }
       const id = Number(params.url.split('/')[1])
       if (params.method === 'POST') {
         const created = { id: nextId++, parent_id: 0, name: params.payload.name, can_create: false, can_rename: true, can_delete: true, can_move_in: true }
@@ -85,7 +98,7 @@ async function fixture(mode, width = 900, embedded = false) {
     })
   }
   const key = async (element, value, extra = {}) => { await act(async () => { element.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true, ...extra })); await wait() }) }
-  return { calls, folders, categoryRow, topDialog, click, button, input, key, get selection() { return selected }, get closed() { return closed }, fail(value) { failure = value },
+  return { calls, folders, files, categoryRow, topDialog, click, button, input, key, get selection() { return selected }, get closed() { return closed }, fail(value) { failure = value },
     async close() { await act(async () => root.unmount()); dom.window.close() },
   }
 }
@@ -173,6 +186,51 @@ test('narrow picker: drawer toggle, inline rename Escape preserves drawer and pi
     assert.equal(sidebar.hidden, false)
     assert.equal(app.closed, 0)
     assert.ok(!app.calls.some(call => call.method === 'PATCH'))
+  }
+  finally { await app.close() }
+})
+
+test('page mode multi-select: checkboxes, floating selection bar, select all, batch move and batch delete', async () => {
+  const app = await fixture('page', 900, false, [
+    { id: 'f1', name: 'one.png', type: 'image/png', size: 1024, folder_id: 0, writable: true, created_at: '2026-01-01T00:00:00Z' },
+    { id: 'f2', name: 'two.png', type: 'image/png', size: 2048, folder_id: 0, writable: true, created_at: '2026-01-01T00:00:00Z' },
+    { id: 'f3', name: 'readonly.png', type: 'image/png', size: 512, folder_id: 0, writable: false, created_at: '2026-01-01T00:00:00Z' },
+  ])
+  try {
+    // Initially no floating batch bar; writable items have checkbox, read-only does not
+    assert.equal(document.querySelector('[data-fb-batch]'), null)
+    assert.ok(document.querySelector('[data-fb-select="f1"]'))
+    assert.ok(document.querySelector('[data-fb-select="f2"]'))
+    assert.equal(document.querySelector('[data-fb-select="f3"]'), null)
+
+    // Select first file -> floating LumiSelectionBar appears with count 1
+    await app.click(document.querySelector('[data-fb-select="f1"]'))
+    const batch = document.querySelector('[data-fb-batch]')
+    assert.ok(batch)
+    assert.ok(batch.querySelector('[data-slot="selection-bar"]'))
+    assert.match(batch.querySelector('[data-slot="selection-count"]').textContent, /1/)
+
+    // Click Select all -> both writable files selected (count 2)
+    await app.click(app.button('Select all', batch))
+    assert.match(batch.querySelector('[data-slot="selection-count"]').textContent, /2/)
+
+    // Batch move to category Alpha (id=1)
+    await app.click(app.button('Move to category', batch))
+    const moveDialog = app.topDialog()
+    assert.ok(moveDialog)
+    await app.click([...moveDialog.querySelectorAll('[role=option]')].find(el => el.textContent.includes('Alpha')))
+    await app.click(app.button('Move', moveDialog))
+    assert.equal(app.files.find(f => f.id === 'f1').folder_id, 1)
+    assert.equal(app.files.find(f => f.id === 'f2').folder_id, 1)
+    assert.equal(document.querySelector('[data-fb-batch]'), null)
+
+    // Select both again and batch delete
+    await app.click(document.querySelector('[data-fb-select="f1"]'))
+    await app.click(document.querySelector('[data-fb-select="f2"]'))
+    await app.click(app.button('Delete', document.querySelector('[data-fb-batch]')))
+    await app.click(app.button('Delete', app.topDialog()))
+    assert.deepEqual(app.files.map(f => f.id), ['f3'])
+    assert.equal(document.querySelector('[data-fb-batch]'), null)
   }
   finally { await app.close() }
 })

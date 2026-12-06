@@ -84,11 +84,22 @@ const STYLE = `
 .aula-fb__thumb[data-state=loading]::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,color-mix(in oklab,var(--foreground) 6%,transparent),transparent);animation:aula-fb-shine 1.2s infinite}
 @keyframes aula-fb-shine{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 @media (prefers-reduced-motion:reduce){.aula-fb__thumb[data-state=loading]::after{animation:none}}
-.aula-fb__check{position:absolute;top:var(--lumi-space-2);inset-inline-start:var(--lumi-space-2);display:flex;align-items:center;justify-content:center;width:1.125rem;height:1.125rem;border:1.5px solid color-mix(in oklab,var(--foreground) 35%,transparent);border-radius:var(--lumi-radius-item);background:var(--card);color:var(--primary-foreground)}
+.aula-fb__check{position:absolute;top:var(--lumi-space-2);inset-inline-end:var(--lumi-space-2);display:flex;align-items:center;justify-content:center;width:1.125rem;height:1.125rem;border:1.5px solid color-mix(in oklab,var(--foreground) 35%,transparent);border-radius:var(--lumi-radius-item);background:color-mix(in oklab,var(--card) 88%,transparent);color:var(--primary-foreground)}
 .aula-fb__check svg{width:.75rem;height:.75rem}
 .aula-fb__item[data-selected] .aula-fb__check{border-color:var(--primary);background:var(--primary)}
 .aula-fb__item[data-disabled] .aula-fb__check{border-color:var(--border);background:var(--muted);color:var(--muted-foreground)}
 .aula-fb__items--list .aula-fb__check{position:static;flex:0 0 auto}
+.aula-fb__select-btn{all:unset;box-sizing:border-box;position:absolute;top:var(--lumi-space-2);inset-inline-end:var(--lumi-space-2);z-index:1;display:flex;align-items:center;justify-content:center;width:1.25rem;height:1.25rem;border:1.5px solid color-mix(in oklab,var(--foreground) 38%,transparent);border-radius:var(--lumi-radius-item);background:color-mix(in oklab,var(--card) 88%,transparent);color:var(--primary-foreground);cursor:pointer;opacity:0;transition:opacity .15s,border-color .15s,background-color .15s}
+.aula-fb__select-btn svg{width:.75rem;height:.75rem}
+.aula-fb__select-btn:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.aula-fb__select-btn[aria-checked="true"]{border-color:var(--primary);background:var(--primary)}
+.aula-fb__item:hover .aula-fb__select-btn,.aula-fb__item:focus-within .aula-fb__select-btn,.aula-fb__item[data-selected] .aula-fb__select-btn,.aula-fb--selecting .aula-fb__select-btn{opacity:1}
+.aula-fb__items--list .aula-fb__item{display:flex;align-items:center}
+.aula-fb__items--list .aula-fb__select-btn{position:static;flex:0 0 auto;margin-inline-start:var(--lumi-space-2);opacity:.45}
+.aula-fb__items--list .aula-fb__item:hover .aula-fb__select-btn,.aula-fb__items--list .aula-fb__item:focus-within .aula-fb__select-btn,.aula-fb__items--list .aula-fb__item[data-selected] .aula-fb__select-btn,.aula-fb--selecting .aula-fb__items--list .aula-fb__select-btn{opacity:1}
+.aula-fb__batch-bar{position:absolute;inset-inline:var(--lumi-space-4);bottom:var(--lumi-space-4);z-index:3;display:flex;justify-content:center;pointer-events:none}
+.aula-fb__batch-card{pointer-events:auto;width:min(100%,44rem);padding:var(--lumi-space-2) var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--popover,var(--card));box-shadow:var(--shadow-overlay)}
+.aula-fb--selecting .aula-fb__items{padding-bottom:4.5rem}
 .aula-fb__name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal)}
 .aula-fb__meta{display:flex;align-items:center;gap:var(--lumi-space-2);margin-top:2px;overflow:hidden;color:var(--muted-foreground);font-size:var(--lumi-fs-caption);white-space:nowrap}
 .aula-fb__meta>span{overflow:hidden;text-overflow:ellipsis}
@@ -155,6 +166,7 @@ const STYLE = `
 .aula-fb--page .aula-fb__items--grid .aula-fb__thumb svg{width:2rem;height:2rem}
 .aula-fb--page .aula-fb__items--grid .aula-fb__text{padding:var(--lumi-space-2) 2px var(--lumi-space-1);padding-inline-end:2rem}
 .aula-fb--page .aula-fb__items .aula-fb__item[data-active]{border-color:transparent;background:var(--lumi-selected-bg)}
+.aula-fb--page .aula-fb__items--grid .aula-fb__item[data-selected]{border-color:color-mix(in oklab,var(--primary) 45%,transparent);background:var(--lumi-selected-bg)}
 .aula-fb--page .aula-fb__name{font-weight:normal;color:color-mix(in oklab,var(--foreground) 85%,var(--muted-foreground))}
 .aula-fb--page .aula-fb__item[data-active] .aula-fb__name{color:var(--foreground)}
 .aula-fb--page .aula-fb__items--list .aula-fb__item{border-radius:var(--lumi-radius-control)}
@@ -188,7 +200,7 @@ const STYLE = `
 .aula-fb__page-tools-start>.lumi-filter-bar{flex:1 1 auto;max-width:none}
 .aula-fb--page .aula-fb__items--grid{grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:var(--lumi-space-3) var(--lumi-space-2)}
 }
-@media (hover:none){.aula-fb__more,.aula-fb__cat-actions{opacity:1}}
+@media (hover:none){.aula-fb__more,.aula-fb__cat-actions,.aula-fb__select-btn{opacity:1}}
 `
 
 const KINDS = ['image', 'document', 'video', 'audio', 'other']
@@ -497,6 +509,9 @@ export function fileBrowser(runtime) {
     const [opened, setOpened] = useState(null)
     const [active, setActive] = useState(null)
     activeRef.current = active
+    const [pageSelected, setPageSelected] = useState([])
+    const pageSelectedRef = useRef(pageSelected)
+    pageSelectedRef.current = pageSelected
 
     const attachedKey = idsOf(attachedIds).join('\u0000')
     const attached = useMemo(() => new Set(attachedKey ? attachedKey.split('\u0000') : []), [attachedKey])
@@ -662,6 +677,25 @@ export function fileBrowser(runtime) {
     }
 
     const isWritable = file => file.writable === true
+    const canBatch = !picker && (canEdit || canDelete)
+    const togglePageSelect = useCallback((file) => {
+      if (!file || !isWritable(file)) return
+      const id = String(file.id)
+      remember(file)
+      setPageSelected(previous => previous.includes(id) ? previous.filter(item => item !== id) : [...previous, id])
+    }, [])
+    const clearPageSelection = useCallback(() => setPageSelected([]), [])
+
+    useEffect(() => {
+      if (picker || !pageSelected.length) return undefined
+      const onKey = (event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || dialog || menu || preview || folderEdit) return
+        event.preventDefault()
+        clearPageSelection()
+      }
+      window.addEventListener('keydown', onKey)
+      return () => window.removeEventListener('keydown', onKey)
+    }, [picker, pageSelected.length, dialog, menu, preview, folderEdit, clearPageSelection])
     function actionsFor(file) {
       const list = []
       if (!picker) list.push({ key: 'details', label: t('system.fileBrowser.details', 'Details'), icon: 'information-circle' })
@@ -890,6 +924,7 @@ export function fileBrowser(runtime) {
         known.current.delete(id)
         store.release(id)
         if (selectedRef.current.includes(id)) changeSelection(selectedRef.current.filter(item => item !== id))
+        if (pageSelectedRef.current.includes(id)) setPageSelected(previous => previous.filter(item => item !== id))
         setActive(previous => previous && String(previous.id) === id ? null : previous)
         setOpened(previous => previous && String(previous.id) === id ? null : previous)
         setPreview(previous => previous && String(previous.id) === id ? null : previous)
@@ -899,6 +934,51 @@ export function fileBrowser(runtime) {
       }
       catch (failure) {
         toast.open({ tone: 'danger', message: failure?.message || t('system.file.deleteFailed', 'Could not remove the file') })
+      }
+      finally {
+        setBusy('')
+      }
+    }
+
+    async function confirmBatchDelete() {
+      if (busy || dialog?.kind !== 'batch-delete') return
+      const files = dialog.files ?? []
+      if (!files.length) { setDialog(null); return }
+      setBusy('batch-delete')
+      const deletedIds = []
+      const failedIds = []
+      try {
+        for (const file of files) {
+          const id = String(file.id)
+          try {
+            await lumi.getDataProvider().deleteOne({ resource: 'files', id: file.id })
+            deletedIds.push(id)
+            known.current.delete(id)
+            store.release(id)
+          }
+          catch {
+            failedIds.push(id)
+          }
+        }
+        const deletedSet = new Set(deletedIds)
+        setDialog(null)
+        setPageSelected(previous => previous.filter(id => !deletedSet.has(id)))
+        setActive(previous => previous && deletedSet.has(String(previous.id)) ? null : previous)
+        setOpened(previous => previous && deletedSet.has(String(previous.id)) ? null : previous)
+        setPreview(previous => previous && deletedSet.has(String(previous.id)) ? null : previous)
+        if (deletedIds.length && !failedIds.length) {
+          toast.open({ tone: 'success', message: t('system.fileBrowser.batchDeleted', '{count} files removed', { count: deletedIds.length }) })
+        }
+        else if (deletedIds.length && failedIds.length) {
+          toast.open({ tone: 'warning', message: t('system.fileBrowser.batchDeletePartial', '{deleted} files removed, {failed} could not be removed', { deleted: deletedIds.length, failed: failedIds.length }) })
+        }
+        else {
+          toast.open({ tone: 'danger', message: t('system.file.deleteFailed', 'Could not remove the file') })
+        }
+        if (deletedIds.length) {
+          if (deletedIds.length >= rows.length && page > 1) setPage(value => value - 1)
+          else refresh()
+        }
       }
       finally {
         setBusy('')
@@ -1037,6 +1117,8 @@ export function fileBrowser(runtime) {
       const id = String(file.id)
       const isAttached = picker && attached.has(id)
       const isSelected = picker && selected.includes(id)
+      const isPageSelected = !picker && pageSelected.includes(id)
+      const showSelectBox = canBatch && isWritable(file)
       const currentFile = active ?? opened
       const isActive = !picker && Boolean(currentFile) && String(currentFile.id) === id
       const showMore = actionsFor(file).length > 0
@@ -1045,10 +1127,24 @@ export function fileBrowser(runtime) {
       const extension = /\.([a-z0-9]{1,8})$/i.exec(file.name)?.[1]
       const format = picker ? file.type : (extension || file.type?.split('/')[1] || '').toUpperCase()
       const attachedText = t('system.fileBrowser.attached', 'Attached')
+      const selectBox = showSelectBox
+        ? h('button', {
+            type: 'button',
+            role: 'checkbox',
+            'aria-checked': isPageSelected,
+            'aria-label': t('system.fileBrowser.selectFile', 'Select {name}', { name: file.name }),
+            className: 'aula-fb__select-btn',
+            'data-fb-select': id,
+            onClick: (event) => {
+              event.stopPropagation()
+              togglePageSelect(file)
+            },
+          }, isPageSelected ? h(ui.LumiIcon, { name: 'check' }) : null)
+        : null
       return h('li', {
         key: id,
         className: 'aula-fb__item',
-        'data-selected': isSelected || undefined,
+        'data-selected': (picker ? isSelected : isPageSelected) || undefined,
         'data-active': isActive || undefined,
         'data-disabled': isAttached || undefined,
         onContextMenu: (event) => {
@@ -1058,6 +1154,7 @@ export function fileBrowser(runtime) {
           }
         },
       },
+      view === 'list' ? selectBox : null,
       h('button', {
         type: 'button',
         className: 'aula-fb__main-btn',
@@ -1083,6 +1180,7 @@ export function fileBrowser(runtime) {
           view === 'grid' && size ? h('span', null, size) : null)),
       view === 'list' ? h('span', { className: 'aula-fb__col aula-fb__col--size' }, size) : null,
       view === 'list' ? h('span', { className: 'aula-fb__col aula-fb__col--date' }, formatDate(file.created_at)) : null),
+      view === 'grid' ? selectBox : null,
       showMore
         ? h('span', { className: 'aula-fb__more', 'data-fb-more': index },
             h(ui.LumiButton, {
@@ -1118,6 +1216,7 @@ export function fileBrowser(runtime) {
       setOpened(null)
       setPreview(null)
       setMenu(null)
+      setPageSelected([])
       setPage(1)
       setCursor(0)
       if (narrow) closeSidebar(false)
@@ -1661,6 +1760,7 @@ export function fileBrowser(runtime) {
             if (dialog.kind === 'move') {
               setOpened(null)
               setActive(null)
+              if (dialog.files) clearPageSelection()
               setDialog(null)
               refresh()
             }
@@ -1670,6 +1770,20 @@ export function fileBrowser(runtime) {
               restoreFolderFocus()
             }
           },
+        })
+      }
+      if (dialog.kind === 'batch-delete') {
+        return h(ui.LumiDialog, {
+          open: true,
+          size: 'sm',
+          tone: 'danger',
+          title: t('system.fileBrowser.batchDeleteTitle', 'Remove selected files?'),
+          description: t('system.fileBrowser.batchDeleteNotice', 'Remove {count} selected files? Files still used elsewhere cannot be removed.', { count: dialog.files.length }),
+          confirmText: t('system.action.delete', 'Delete'),
+          cancelText: t('system.action.cancel', 'Cancel'),
+          loading: busy === 'batch-delete',
+          onConfirm: confirmBatchDelete,
+          onCancel: () => setDialog(null),
         })
       }
       if (dialog.kind === 'delete-folder') {
@@ -1780,9 +1894,43 @@ export function fileBrowser(runtime) {
       onKeyDown: bodyKeyDown,
     }, content())
 
+    function batchBar() {
+      if (picker || !pageSelected.length) return null
+      const selectedFiles = pageSelected.map(id => rows.find(row => String(row.id) === id) ?? known.current.get(id)).filter(Boolean)
+      const writableSelected = selectedFiles.filter(isWritable)
+      const selectablePageIds = rows.filter(isWritable).map(row => String(row.id))
+      const allPageSelected = selectablePageIds.length > 0 && selectablePageIds.every(id => pageSelected.includes(id))
+      const actions = []
+      if (selectablePageIds.length > 0 && !allPageSelected) {
+        actions.push({ value: 'select-all', label: t('system.fileBrowser.selectAllPage', 'Select all'), icon: 'check' })
+      }
+      if (canEdit && writableSelected.length > 0) {
+        actions.push({ value: 'move', label: t('system.fileBrowser.batchMove', 'Move to category'), icon: 'folder-01' })
+      }
+      if (canDelete && writableSelected.length > 0) {
+        actions.push({ value: 'delete', label: t('system.fileBrowser.batchDelete', 'Delete'), icon: 'delete-02', tone: 'danger' })
+      }
+      return h('div', { className: 'aula-fb__batch-bar', 'data-fb-batch': '' },
+        h('div', { className: 'aula-fb__batch-card' },
+          h(ui.LumiSelectionBar, {
+            count: pageSelected.length,
+            actions,
+            disabled: Boolean(busy),
+            onClear: clearPageSelection,
+            onAction: (action) => {
+              if (action === 'select-all') {
+                rows.filter(isWritable).forEach(remember)
+                setPageSelected(idsOf([...pageSelectedRef.current, ...selectablePageIds]))
+              }
+              else if (action === 'move') setDialog({ kind: 'move', files: writableSelected })
+              else if (action === 'delete') setDialog({ kind: 'batch-delete', files: writableSelected })
+            },
+          })))
+    }
+
     const browser = h('section', {
       ref: rootRef,
-      className: ['aula-fb', 'aula-fb--' + (picker ? 'picker' : 'page'), !picker && active ? 'aula-fb--detail' : ''].filter(Boolean).join(' '),
+      className: ['aula-fb', 'aula-fb--' + (picker ? 'picker' : 'page'), !picker && active ? 'aula-fb--detail' : '', !picker && pageSelected.length ? 'aula-fb--selecting' : ''].filter(Boolean).join(' '),
       'data-fb-narrow': narrow ? '' : undefined,
       'aria-label': picker ? t('system.fileBrowser.pickerLabel', 'Choose files') : t('system.files', 'Files'),
     },
@@ -1795,6 +1943,7 @@ export function fileBrowser(runtime) {
         subbar,
         alertBar,
         body,
+        batchBar(),
         pageFooter,
         detailPanel())),
     pickerFooter,

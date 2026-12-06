@@ -19,11 +19,12 @@ export function fileFolderDialog(runtime) {
   const ui = runtime.ui
   const core = runtime.lumi
 
-  function FolderDialogContent({ action, sourceId, onClose, onComplete }) {
+  function FolderDialogContent({ action, files, sourceId, onClose, onComplete }) {
     const lumi = core.useLumi()
     const toast = core.useToast()
     const { t } = ui.useUiText()
     const moving = action.kind === 'move'
+    const batch = moving && files.length > 1
     const text = useRef(t)
     text.current = t
     const callbacks = useRef({ onClose, onComplete })
@@ -96,7 +97,7 @@ export function fileFolderDialog(runtime) {
       })),
     ] : []
     const target = options.find(item => item.id === selected)
-    const sameCategory = selected === sourceId
+    const sameCategory = sourceId !== null && selected === sourceId
     const canMove = loaded && Boolean(target) && !sameCategory && target.canMoveIn
 
     function close() {
@@ -129,18 +130,38 @@ export function fileFolderDialog(runtime) {
       setError('')
       setNameError('')
       let result
+      let moved = 0
+      let failed = 0
+      let lastError = null
       try {
-        result = await lumi.getDataProvider().custom(moving ? {
-          url: 'files/' + encodeURIComponent(action.file.id),
-          method: 'PATCH',
-          payload: { folder_id: selected },
-          signal: controller.signal,
-        } : {
-          url: 'file-folders',
-          method: 'POST',
-          payload: { name: trimmed, parent_id: 0 },
-          signal: controller.signal,
-        })
+        if (moving) {
+          const targets = batch ? files.filter(file => folderID(file.folder_id) !== selected) : files
+          for (const file of targets) {
+            try {
+              result = await lumi.getDataProvider().custom({
+                url: 'files/' + encodeURIComponent(file.id),
+                method: 'PATCH',
+                payload: { folder_id: selected },
+                signal: controller.signal,
+              })
+              moved++
+            }
+            catch (failure) {
+              if (closed.current || controller.signal.aborted || mutation.current !== controller) return
+              failed++
+              lastError = failure
+            }
+          }
+          if (moved === 0 && failed > 0) throw lastError
+        }
+        else {
+          result = await lumi.getDataProvider().custom({
+            url: 'file-folders',
+            method: 'POST',
+            payload: { name: trimmed, parent_id: 0 },
+            signal: controller.signal,
+          })
+        }
       }
       catch (failure) {
         if (closed.current || controller.signal.aborted || mutation.current !== controller) return
@@ -160,10 +181,20 @@ export function fileFolderDialog(runtime) {
       if (closed.current || controller.signal.aborted) return
       completed.current = true
       setDone(true)
-      toast.open({ tone: 'success', message: moving
-        ? t('system.folderDialog.moved', 'File moved')
-        : t('system.folderDialog.created', 'Category created') })
-      callbacks.current.onComplete?.(result.data)
+      if (moving && batch) {
+        toast.open({
+          tone: failed > 0 ? 'warning' : 'success',
+          message: failed > 0
+            ? t('system.folderDialog.movePartial', '{moved} files moved, {failed} could not be moved', { moved, failed })
+            : t('system.folderDialog.movedMany', '{count} files moved', { count: moved }),
+        })
+      }
+      else {
+        toast.open({ tone: 'success', message: moving
+          ? t('system.folderDialog.moved', 'File moved')
+          : t('system.folderDialog.created', 'Category created') })
+      }
+      callbacks.current.onComplete?.(result?.data)
     }
 
     const footer = h(Fragment, null,
@@ -194,8 +225,8 @@ export function fileFolderDialog(runtime) {
           : !loaded ? h('p', { className: 'm-0 p-3 text-muted-foreground text-sm', role: 'status', 'aria-live': 'polite' }, t('system.folderDialog.loading', 'Loading categories'))
           : h('ul', { className: 'aula-folder-dialog__list', role: 'listbox', 'aria-label': t('system.folderDialog.location', 'Target category') },
             options.map(option => {
-              const isSelected = option.id === selected
-              const isCurrent = option.id === sourceId
+              const isSelected = selected !== null && option.id === selected
+              const isCurrent = sourceId !== null && option.id === sourceId
               const disabled = saving || done || !option.canMoveIn
               return h('li', { key: option.id },
                 h('button', {
@@ -228,10 +259,17 @@ export function fileFolderDialog(runtime) {
 
   return function FolderDialog({ action, folderId = 0, onClose, onComplete }) {
     if (!action || !['create-folder', 'move'].includes(action.kind)) return null
-    const source = folderID(action.file?.folder_id ?? folderId)
+    const files = action.kind === 'move'
+      ? (Array.isArray(action.files) ? action.files : action.file ? [action.file] : [])
+      : []
+    let source = null
+    if (action.kind === 'move' && files.length > 0) {
+      const first = folderID(files[0]?.folder_id ?? folderId)
+      source = files.every(file => folderID(file?.folder_id ?? folderId) === first) ? first : null
+    }
     return h(FolderDialogContent, {
-      key: JSON.stringify([action.kind, action.file?.id, source]),
-      action, sourceId: source, onClose, onComplete,
+      key: JSON.stringify([action.kind, files.map(file => file.id), source]),
+      action, files, sourceId: source, onClose, onComplete,
     })
   }
 }
