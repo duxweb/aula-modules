@@ -46,10 +46,11 @@ const STYLE = `
 .aula-fb__sidebar-toggle{display:flex;flex:none}
 .aula-fb__sidebar-toggle[data-open] button{background:var(--lumi-selected-bg)}
 .aula-fb__pane{position:relative;display:flex;flex:1;flex-direction:column;min-width:0;min-height:0}
-.aula-fb__body{position:relative;flex:1;min-width:0;min-height:15rem;overflow:auto;outline:none}
+.aula-fb__body{position:relative;display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:auto;outline:none}
+.aula-fb--picker .aula-fb__body{min-height:15rem}
 .aula-fb__body[aria-busy=true]>.aula-fb__items{opacity:.6;transition:opacity .15s}
-.aula-fb__state{display:flex;align-items:center;justify-content:center;min-height:15rem;padding:var(--lumi-space-4)}
-.aula-fb__items{margin:0;padding:var(--lumi-space-3);list-style:none}
+.aula-fb__state{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:var(--lumi-space-4)}
+.aula-fb__items{flex:none;margin:0;padding:var(--lumi-space-3);list-style:none}
 .aula-fb__items--grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.25rem,1fr));gap:var(--lumi-space-3)}
 .aula-fb--picker .aula-fb__items--grid{grid-template-columns:repeat(auto-fill,minmax(7.5rem,1fr));gap:var(--lumi-space-2)}
 .aula-fb__items--list{padding:var(--lumi-space-1) var(--lumi-space-2)}
@@ -140,9 +141,10 @@ const STYLE = `
 .lumi-admin-page>.aula-files-page .aula-fb__page-views .lumi-segmented{height:var(--aula-fb-control);min-height:var(--aula-fb-control)}
 .lumi-admin-page>.aula-files-page .aula-fb__page-views .lumi-segmented__option{height:calc(var(--aula-fb-control) - 8px);min-height:calc(var(--aula-fb-control) - 8px);font-size:var(--aula-fb-font);line-height:var(--lumi-leading-tight)}
 .aula-fb--page .aula-fb__page-tools,.aula-fb--page .aula-fb__foot{flex:none}
-.aula-fb--page .aula-fb__body{min-height:0;overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
-.aula-fb--page .aula-fb__state{min-height:min(100%,20rem);padding:var(--lumi-space-6) 0}
-.aula-fb--page .aula-fb__state:has(>[data-slot="empty"]){align-items:stretch;min-height:0;padding:0}
+.aula-fb--page .aula-fb__body{min-height:0;overflow:auto;overscroll-behavior:contain}
+.aula-fb--page .aula-fb__state{flex:1;min-height:0;padding:var(--lumi-space-6) 0}
+.aula-fb--page .aula-fb__state:has(>[data-slot="empty"]){align-items:stretch;min-height:100%;padding:0}
+.aula-fb--page .aula-fb__state>[data-slot="empty"]{flex:1;width:100%;min-height:100%}
 .aula-fb--page .aula-fb__items{padding:0}
 .aula-fb--page .aula-fb__items--grid{grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:var(--lumi-space-4) var(--lumi-space-3);margin:0}
 .aula-fb--page .aula-fb__item{box-sizing:border-box;border:1px solid transparent}
