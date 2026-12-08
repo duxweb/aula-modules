@@ -57,10 +57,10 @@ func registerExternal(kit *aula.Kit, state *service.Service) error {
 		}
 		ctx.Request().Body = http.MaxBytesReader(ctx.Response(), ctx.Request().Body, 4<<20)
 		var req struct {
-			Model     string `json:"model"`
-			Stream    bool   `json:"stream"`
-			User      string `json:"user"`
-			SessionID string `json:"session_id"`
+			Model     string         `json:"model"`
+			Stream    bool           `json:"stream"`
+			User      string         `json:"user"`
+			SessionID string         `json:"session_id"`
 			Metadata  map[string]any `json:"metadata"`
 			Messages  []struct {
 				Role    string          `json:"role"`

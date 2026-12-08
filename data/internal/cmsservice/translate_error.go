@@ -9,22 +9,22 @@ import (
 )
 
 var validationMessageKeys = map[string]string{
-	"Value already exists":                                 "cms.validation.unique",
-	"Slug is already in use":                               "cms.validation.slugInUse",
-	"This field is required":                               "cms.validation.required",
-	"Enter a valid email address":                          "cms.validation.email",
-	"Enter a valid phone number":                           "cms.validation.phone",
-	"Enter an HTTP or HTTPS URL":                           "cms.validation.url",
-	"Value does not match the required pattern":            "cms.validation.pattern",
-	"Enter a valid number":                                 "cms.validation.number",
-	"Enter a boolean value":                                "cms.validation.boolean",
-	"Enter a valid ISO date or date-time":                  "cms.validation.date",
-	"Select an available option":                           "cms.validation.option",
-	"Select an available related record":                   "cms.validation.relation",
-	"Select a valid file":                                  "cms.validation.file",
-	"Invalid number of files":                              "cms.validation.fileCount",
+	"Value already exists":                                   "cms.validation.unique",
+	"Slug is already in use":                                 "cms.validation.slugInUse",
+	"This field is required":                                 "cms.validation.required",
+	"Enter a valid email address":                            "cms.validation.email",
+	"Enter a valid phone number":                             "cms.validation.phone",
+	"Enter an HTTP or HTTPS URL":                             "cms.validation.url",
+	"Value does not match the required pattern":              "cms.validation.pattern",
+	"Enter a valid number":                                   "cms.validation.number",
+	"Enter a boolean value":                                  "cms.validation.boolean",
+	"Enter a valid ISO date or date-time":                    "cms.validation.date",
+	"Select an available option":                             "cms.validation.option",
+	"Select an available related record":                     "cms.validation.relation",
+	"Select a valid file":                                    "cms.validation.file",
+	"Invalid number of files":                                "cms.validation.fileCount",
 	"Invalid indexed value or length exceeds 255 characters": "cms.validation.indexedLength",
-	"Singleton already contains an entry":                  "cms.validation.singletonExists",
+	"Singleton already contains an entry":                    "cms.validation.singletonExists",
 }
 
 // TranslateError localizes user-facing CMS field validation errors using the request's translator.

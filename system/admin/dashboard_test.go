@@ -43,7 +43,7 @@ func TestDashboardReturnsOperationalMetricsTrendsAndWidgets(t *testing.T) {
 				Total int `json:"total"`
 			} `json:"trendSummary"`
 			Activity []struct {
-				TitleKey string                  `json:"titleKey"`
+				TitleKey string                    `json:"titleKey"`
 				Status   struct{ LabelKey string } `json:"status"`
 			} `json:"activity"`
 			Shortcuts []struct {

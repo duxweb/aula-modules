@@ -4,8 +4,8 @@ import (
 	"net/http"
 
 	"github.com/duxweb/aula"
-	"github.com/duxweb/aula-modules/data/internal/model"
 	"github.com/duxweb/aula-modules/data/internal/cmsservice"
+	"github.com/duxweb/aula-modules/data/internal/model"
 	"github.com/duxweb/runa/route"
 )
 

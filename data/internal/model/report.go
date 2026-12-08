@@ -66,26 +66,26 @@ type Views []ViewTabConfig
 type IDs []uint64
 
 type Definition struct {
-	Name           string        `json:"name"`
-	Slug           string        `json:"slug"`
-	Category       string        `json:"category,omitempty"`
-	DatasetKey     string        `json:"dataset_key"`
-	Joins          Names         `json:"joins,omitempty"`
-	Mode           string        `json:"mode,omitempty"`
-	Description    string        `json:"description,omitempty"`
-	Icon           string        `json:"icon,omitempty"`
-	Columns        Columns       `json:"columns,omitempty"`
-	Filters        Filters       `json:"filters,omitempty"`
-	FilterMode     string        `json:"filter_mode,omitempty"`
-	RuntimeFilters Names         `json:"runtime_filters,omitempty"`
-	Views          Views         `json:"views,omitempty"`
-	Summary        SummaryConfig `json:"summary,omitempty"`
-	Chart          ChartConfig   `json:"chart,omitempty"`
-	Refresh        RefreshConfig `json:"refresh,omitempty"`
-	Visibility     string        `json:"visibility,omitempty"`
-	RoleIDs        IDs           `json:"role_ids,omitempty"`
+	Name           string              `json:"name"`
+	Slug           string              `json:"slug"`
+	Category       string              `json:"category,omitempty"`
+	DatasetKey     string              `json:"dataset_key"`
+	Joins          Names               `json:"joins,omitempty"`
+	Mode           string              `json:"mode,omitempty"`
+	Description    string              `json:"description,omitempty"`
+	Icon           string              `json:"icon,omitempty"`
+	Columns        Columns             `json:"columns,omitempty"`
+	Filters        Filters             `json:"filters,omitempty"`
+	FilterMode     string              `json:"filter_mode,omitempty"`
+	RuntimeFilters Names               `json:"runtime_filters,omitempty"`
+	Views          Views               `json:"views,omitempty"`
+	Summary        SummaryConfig       `json:"summary,omitempty"`
+	Chart          ChartConfig         `json:"chart,omitempty"`
+	Refresh        RefreshConfig       `json:"refresh,omitempty"`
+	Visibility     string              `json:"visibility,omitempty"`
+	RoleIDs        IDs                 `json:"role_ids,omitempty"`
 	Publish        ReportPublishConfig `json:"publish,omitempty"`
-	Enabled        *bool         `json:"enabled,omitempty"`
+	Enabled        *bool               `json:"enabled,omitempty"`
 }
 
 func (Definition) OroEmbeddedFields() {}
@@ -121,16 +121,16 @@ func (Report) Define(s *oro.SchemaBuilder) {
 type ReportSnapshot struct {
 	ActorID uint64 `json:"-"`
 	oro.Model
-	ReportID    uint64    `json:"report_id"`
-	ScopeKey    string    `json:"-"`
-	Revision    string    `json:"-"`
-	Trigger     string    `json:"trigger"`
-	Status      string    `json:"status"`
+	ReportID    uint64          `json:"report_id"`
+	ScopeKey    string          `json:"-"`
+	Revision    string          `json:"-"`
+	Trigger     string          `json:"trigger"`
+	Status      string          `json:"status"`
 	RowCount    int64           `json:"row_count"`
 	Payload     json.RawMessage `json:"-"`
 	Error       string          `json:"error,omitempty"`
-	DurationMs  int64     `json:"duration_ms"`
-	GeneratedAt time.Time `json:"generated_at"`
+	DurationMs  int64           `json:"duration_ms"`
+	GeneratedAt time.Time       `json:"generated_at"`
 }
 
 func (ReportSnapshot) Define(s *oro.SchemaBuilder) {

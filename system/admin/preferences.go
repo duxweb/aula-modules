@@ -75,14 +75,14 @@ func registerPreferences(kit *aula.Kit) error {
 		}
 		return nil
 	})
-type preferenceGroupInput struct {
-	Group string `param:"group" desc:"Settings group name"`
-}
+	type preferenceGroupInput struct {
+		Group string `param:"group" desc:"Settings group name"`
+	}
 
-type preferenceUpdateInput struct {
-	Group  string         `param:"group" desc:"Settings group name"`
-	Values map[string]any `body:"json" desc:"Key-value map of preference fields to save"`
-}
+	type preferenceUpdateInput struct {
+		Group  string         `param:"group" desc:"Settings group name"`
+		Values map[string]any `body:"json" desc:"Key-value map of preference fields to save"`
+	}
 
 	admin := kit.Admin()
 	admin.Get("/system/preferences/home-options", func(ctx *route.Context) error {

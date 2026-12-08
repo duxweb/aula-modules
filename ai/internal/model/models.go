@@ -72,11 +72,11 @@ func (ModelCatalog) Define(schema *oro.SchemaBuilder) {
 
 type Assistant struct {
 	oro.Model
-	Name            string `json:"name"`
-	Icon            string `json:"icon"`
-	Color           string `json:"color"`
-	Type            string `json:"type"`
-	Description     string `json:"description"`
+	Name             string `json:"name"`
+	Icon             string `json:"icon"`
+	Color            string `json:"color"`
+	Type             string `json:"type"`
+	Description      string `json:"description"`
 	Instruction      string `json:"instruction"`
 	ModelStrategy    string `json:"model_strategy"`
 	ModelID          uint64 `json:"model_id"`

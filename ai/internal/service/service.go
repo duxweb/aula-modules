@@ -35,10 +35,10 @@ type Service struct {
 	// used for remote provider discovery and model catalog refresh (intended for tests).
 	HTTPTransport http.RoundTripper
 	catalog       catalogCache
-	router          *modelRouterState
-	rpm             *rpmLimiter
-	metaCacheOnce   sync.Once
-	metaCache       atomic.Pointer[assistantMetaCache]
+	router        *modelRouterState
+	rpm           *rpmLimiter
+	metaCacheOnce sync.Once
+	metaCache     atomic.Pointer[assistantMetaCache]
 }
 
 func New(kit *aula.Kit) (*Service, error) {

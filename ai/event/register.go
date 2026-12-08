@@ -8,7 +8,6 @@ import (
 	aiContract "github.com/duxweb/aula-modules/ai/contract"
 	"github.com/duxweb/aula-modules/ai/internal/service"
 	runaai "github.com/duxweb/runa/ai"
-	aisearch "github.com/duxweb/runa/ai/search"
 	"github.com/duxweb/runa/ai/model/ark"
 	"github.com/duxweb/runa/ai/model/claude"
 	"github.com/duxweb/runa/ai/model/deepseek"
@@ -16,6 +15,7 @@ import (
 	"github.com/duxweb/runa/ai/model/ollama"
 	"github.com/duxweb/runa/ai/model/openai"
 	"github.com/duxweb/runa/ai/model/qwen"
+	aisearch "github.com/duxweb/runa/ai/search"
 	"github.com/duxweb/runa/event"
 )
 

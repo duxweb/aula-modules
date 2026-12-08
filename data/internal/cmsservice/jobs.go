@@ -31,7 +31,9 @@ func (s *Service) RegisterJobs() error {
 	k := s.Kit
 	k.Tasks().Register[uploadRef]("data.upload.cleanup", func(ctx context.Context, t *task.TaskOf[uploadRef]) error { return s.expireUpload(ctx, t.Payload) }, task.Meta("aula.internal", true))
 	k.Tasks().Register[uint64]("data.reindex", func(ctx context.Context, t *task.TaskOf[uint64]) error { return s.Reindex(ctx, t.Payload) }, task.Meta("aula.internal", true))
-	k.Tasks().Register[hookJob]("data.entry.notify", func(ctx context.Context, t *task.TaskOf[hookJob]) error { return s.deliverNotifications(ctx, t.Payload) }, task.Meta("aula.internal", true))
+	k.Tasks().Register[hookJob]("data.entry.notify", func(ctx context.Context, t *task.TaskOf[hookJob]) error {
+		return s.deliverNotifications(ctx, t.Payload)
+	}, task.Meta("aula.internal", true))
 	k.Tasks().Register[hookJob]("data.entry.webhook", func(ctx context.Context, t *task.TaskOf[hookJob]) error { return s.deliverWebhook(ctx, t.Payload) }, task.Meta("aula.internal", true))
 	return nil
 }

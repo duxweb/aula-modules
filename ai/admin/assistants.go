@@ -74,19 +74,19 @@ type assistantModelView struct {
 }
 
 type assistantView struct {
-	ID            uint64               `json:"id"`
-	Name          string               `json:"name"`
-	Icon          string               `json:"icon"`
-	Color         string               `json:"color"`
-	Type          string               `json:"type"`
-	Description   string               `json:"description"`
-	Instruction   string               `json:"instruction"`
-	ModelStrategy string               `json:"model_strategy"`
-	ModelID       uint64               `json:"model_id"`
-	ModelName     string               `json:"model_name,omitempty"`
-	ModelCount    int                  `json:"model_count"`
-	Models        []assistantModelView `json:"models"`
-	Tools         []string             `json:"tools"`
+	ID               uint64               `json:"id"`
+	Name             string               `json:"name"`
+	Icon             string               `json:"icon"`
+	Color            string               `json:"color"`
+	Type             string               `json:"type"`
+	Description      string               `json:"description"`
+	Instruction      string               `json:"instruction"`
+	ModelStrategy    string               `json:"model_strategy"`
+	ModelID          uint64               `json:"model_id"`
+	ModelName        string               `json:"model_name,omitempty"`
+	ModelCount       int                  `json:"model_count"`
+	Models           []assistantModelView `json:"models"`
+	Tools            []string             `json:"tools"`
 	SkillIDs         []uint64             `json:"skill_ids"`
 	MCPTools         []string             `json:"mcp_tools"`
 	KnowledgeBaseIDs []uint64             `json:"knowledge_base_ids"`
@@ -603,14 +603,14 @@ func (state *controller) saveAssistant(ctx *route.Context, id uint64, input assi
 	err := state.Kit.DB().Transaction(callCtx, func(tx *oro.DB) error {
 		if existing == nil {
 			record := &model.Assistant{
-				Name:          name,
-				Icon:          icon,
-				Color:         color,
-				Type:          kind,
-				Description:   strings.TrimSpace(input.Description),
-				Instruction:   instruction,
-				ModelStrategy: strategy,
-				ModelID:       primaryModelID,
+				Name:             name,
+				Icon:             icon,
+				Color:            color,
+				Type:             kind,
+				Description:      strings.TrimSpace(input.Description),
+				Instruction:      instruction,
+				ModelStrategy:    strategy,
+				ModelID:          primaryModelID,
 				Tools:            toolsJSON,
 				SkillIDs:         string(skillsJSON),
 				MCPTools:         string(mcpJSON),
@@ -627,14 +627,14 @@ func (state *controller) saveAssistant(ctx *route.Context, id uint64, input assi
 			saved = created
 		} else {
 			if _, err := tx.Use[model.Assistant]().Where("ID", existing.ID).Update(callCtx, oro.Map{
-				"Name":          name,
-				"Icon":          icon,
-				"Color":         color,
-				"Type":          kind,
-				"Description":   strings.TrimSpace(input.Description),
-				"Instruction":   instruction,
-				"ModelStrategy": strategy,
-				"ModelID":       primaryModelID,
+				"Name":             name,
+				"Icon":             icon,
+				"Color":            color,
+				"Type":             kind,
+				"Description":      strings.TrimSpace(input.Description),
+				"Instruction":      instruction,
+				"ModelStrategy":    strategy,
+				"ModelID":          primaryModelID,
 				"Tools":            toolsJSON,
 				"SkillIDs":         string(skillsJSON),
 				"MCPTools":         string(mcpJSON),

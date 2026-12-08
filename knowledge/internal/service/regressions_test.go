@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dslipak/pdf"
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/knowledge/internal/model"
 	"github.com/duxweb/aula/setup"
-	"github.com/dslipak/pdf"
 )
 
 func TestParseQAFileZipEntryLimit(t *testing.T) {
