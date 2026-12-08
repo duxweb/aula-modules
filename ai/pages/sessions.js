@@ -60,6 +60,11 @@ export default function (runtime) {
       }
     }, [request, keyword])
     useEffect(() => { load(1, false) }, [load])
+    useEffect(() => {
+      const onMutated = () => { void load(1, false) }
+      window.addEventListener('lumi:data-mutated', onMutated)
+      return () => window.removeEventListener('lumi:data-mutated', onMutated)
+    }, [load])
 
     useEffect(() => {
       if (!selected)

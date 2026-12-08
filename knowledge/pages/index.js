@@ -225,6 +225,11 @@ export default function (runtime) {
     }, [lumi, toast])
 
     useEffect(() => { void load() }, [load])
+    useEffect(() => {
+      const onMutated = () => { void load() }
+      window.addEventListener('lumi:data-mutated', onMutated)
+      return () => window.removeEventListener('lumi:data-mutated', onMutated)
+    }, [load])
 
     async function toggleEnabled(base, enabled) {
       try {

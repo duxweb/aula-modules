@@ -72,7 +72,7 @@ function formatBytes(bytes) {
 }
 
 export default function (runtime) {
-  const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
+  const { createElement: h, useCallback, useEffect, useMemo, useRef, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
 
@@ -112,6 +112,26 @@ export default function (runtime) {
     useEffect(() => {
       void load(days, Boolean(data))
     }, [days, load])
+
+    useEffect(() => {
+      const onMutated = () => { void load(days, true) }
+      window.addEventListener('lumi:data-mutated', onMutated)
+      return () => window.removeEventListener('lumi:data-mutated', onMutated)
+    }, [days, load])
+
+    const agentStateRef = useRef(null)
+    agentStateRef.current = { days: Number(days) || 14, data }
+    useEffect(() => lumi.agentBridge?.registerState('dashboard', () => {
+      const cur = agentStateRef.current
+      if (!cur?.data) return undefined
+      return {
+        days: cur.days,
+        metrics: (cur.data.metrics || []).map(m => ({ key: m.key, value: m.value, bytes: m.bytes, count: m.count, change: m.change })),
+        alerts: (cur.data.alerts || []).map(a => ({ key: a.key, tone: a.tone, params: a.params })),
+        ops: cur.data.ops,
+        system: cur.data.system,
+      }
+    }), [lumi.agentBridge])
 
     const go = useCallback((href) => {
       if (!href)

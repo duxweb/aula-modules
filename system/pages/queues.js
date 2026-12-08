@@ -139,6 +139,11 @@ export default function (runtime) {
     }, [lumi, toast, page, pageSize, queueFilter, statusFilter, keyword])
 
     useEffect(() => { void load() }, [load])
+    useEffect(() => {
+      const onMutated = () => { void load() }
+      window.addEventListener('lumi:data-mutated', onMutated)
+      return () => window.removeEventListener('lumi:data-mutated', onMutated)
+    }, [load])
 
     async function retryJob(row) {
       if (retryingId) return

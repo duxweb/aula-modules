@@ -152,6 +152,14 @@ export default function (runtime) {
 
     useEffect(() => { void loadBases() }, [loadBases])
     useEffect(() => { void loadDocs() }, [loadDocs])
+    useEffect(() => {
+      const onMutated = () => {
+        void loadBases()
+        void loadDocs({ silent: true })
+      }
+      window.addEventListener('lumi:data-mutated', onMutated)
+      return () => window.removeEventListener('lumi:data-mutated', onMutated)
+    }, [loadBases, loadDocs])
 
     const hasProcessing = useMemo(() => docs.some(d => d.status === 'processing'), [docs])
     useEffect(() => {

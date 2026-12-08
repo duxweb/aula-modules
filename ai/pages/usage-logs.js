@@ -77,6 +77,11 @@ export default function (runtime) {
     }, [lumi, page, pageSize, filters])
 
     useEffect(() => { void load() }, [load])
+    useEffect(() => {
+      const onMutated = () => { void load() }
+      window.addEventListener('lumi:data-mutated', onMutated)
+      return () => window.removeEventListener('lumi:data-mutated', onMutated)
+    }, [load])
 
     const sourceOptions = useMemo(() => [
       { value: 'admin_chat', label: t('ai.usage.sourceAdmin', 'Admin chat') },

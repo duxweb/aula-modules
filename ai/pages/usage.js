@@ -85,7 +85,7 @@ function formatThroughput(tps) {
 }
 
 export default function (runtime) {
-  const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
+  const { createElement: h, useCallback, useEffect, useMemo, useRef, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
 
@@ -154,6 +154,29 @@ export default function (runtime) {
     useEffect(() => {
       void loadStats()
     }, [loadStats])
+
+    useEffect(() => {
+      const onMutated = () => { void loadStats() }
+      window.addEventListener('lumi:data-mutated', onMutated)
+      return () => window.removeEventListener('lumi:data-mutated', onMutated)
+    }, [loadStats])
+
+    const agentUsageRef = useRef(null)
+    agentUsageRef.current = { preset, range, granularity, groupBy, assistantId, modelId, source, summary: stats?.summary }
+    useEffect(() => lumi.agentBridge?.registerState('usage', () => {
+      const cur = agentUsageRef.current
+      if (!cur) return undefined
+      return {
+        preset: cur.preset,
+        range: cur.range,
+        granularity: cur.granularity,
+        groupBy: cur.groupBy,
+        ...(cur.assistantId ? { assistantId: cur.assistantId } : {}),
+        ...(cur.modelId ? { modelId: cur.modelId } : {}),
+        ...(cur.source ? { source: cur.source } : {}),
+        ...(cur.summary ? { summary: cur.summary } : {}),
+      }
+    }), [lumi.agentBridge])
 
     const pickPreset = (next) => {
       setPreset(next)

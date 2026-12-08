@@ -218,6 +218,11 @@ export default function (runtime) {
     }, [request, selected, readable, filters, paging])
 
     useEffect(() => { loadRows() }, [loadRows])
+    useEffect(() => {
+      const onMutated = () => { void loadRows() }
+      window.addEventListener('lumi:data-mutated', onMutated)
+      return () => window.removeEventListener('lumi:data-mutated', onMutated)
+    }, [loadRows])
 
     // Typing searches after a pause rather than on every key.
     useEffect(() => {

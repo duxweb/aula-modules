@@ -113,6 +113,12 @@ export default function (runtime) {
       return () => { active = false }
     }, [load])
 
+    useEffect(() => {
+      const onMutated = () => { void load().catch(() => {}) }
+      window.addEventListener('lumi:data-mutated', onMutated)
+      return () => window.removeEventListener('lumi:data-mutated', onMutated)
+    }, [load])
+
     const all = useMemo(() => flatten(tree), [tree])
     const current = draft?.id ? all.find(entry => entry.node.id === draft.id)?.node : undefined
     const kind = draft?.kind

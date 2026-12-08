@@ -123,6 +123,15 @@ export default function (runtime) {
       loadItems(selected)
     }, [selected, loadItems])
 
+    useEffect(() => {
+      const onMutated = () => {
+        void loadList().catch(() => {})
+        if (selected) void loadItems(selected)
+      }
+      window.addEventListener('lumi:data-mutated', onMutated)
+      return () => window.removeEventListener('lumi:data-mutated', onMutated)
+    }, [loadList, loadItems, selected])
+
     const current = dicts.find(item => item.code === selected)
     const info = detail?.code === selected ? detail : current
     const editable = can('system.dictionary.edit')
