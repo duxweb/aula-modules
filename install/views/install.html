@@ -366,16 +366,6 @@ details .field{margin-top:14px}
           </div>
         </div>
 
-        <label class="field">
-          <span data-t="install.credential.label"></span>
-          <span class="input-wrap has-icon pw">
-            <span class="input-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M6.8 9V6.5a3.2 3.2 0 0 1 6.4 0V9"/></svg></span>
-            <input type="password" data-credential autocomplete="off" spellcheck="false" required>
-            <button type="button" data-reveal data-t="install.common.show"></button>
-          </span>
-          <small data-t="install.credential.hint"></small>
-        </label>
-
         <label class="field" data-show="sqlite">
           <span data-t="install.database.file"></span>
           <input class="mono" name="file" value="storage/aula.sqlite" autocomplete="off" spellcheck="false">
@@ -413,15 +403,6 @@ details .field{margin-top:14px}
       <h2 id="admin-title" data-t="install.admin.title"></h2>
       <p class="sub" data-t="install.admin.description"></p>
       <form id="form-admin" method="post" novalidate>
-        <label class="field">
-          <span data-t="install.credential.label"></span>
-          <span class="input-wrap has-icon pw">
-            <span class="input-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M6.8 9V6.5a3.2 3.2 0 0 1 6.4 0V9"/></svg></span>
-            <input type="password" data-credential autocomplete="off" spellcheck="false" required>
-            <button type="button" data-reveal data-t="install.common.show"></button>
-          </span>
-          <small data-t="install.credential.hint"></small>
-        </label>
         <div class="row2">
           <label class="field"><span data-t="install.admin.username"></span><input name="username" autocomplete="username" spellcheck="false" required></label>
           <label class="field"><span data-t="install.admin.name"></span><input name="name" autocomplete="name"></label>
@@ -635,14 +616,8 @@ details .field{margin-top:14px}
       button.querySelector('.spin')?.remove()
     }
   }
-  window.addEventListener('pagehide', () => $$('[data-credential]').forEach(input => { input.value = '' }))
   async function post(form, url, body) {
-    const input = $('[data-credential]', form)
-    const token = input.value
-    input.value = ''
-    if (!token) throw new Error(t('install.credential.required'))
-    const response = await fetch(url, { method: 'POST', mode: 'same-origin', redirect: 'error', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
-    if (response.status === 403) throw new Error(t('install.credential.denied'))
+    const response = await fetch(url, { method: 'POST', mode: 'same-origin', redirect: 'error', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
     const result = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(result.message ?? result.error?.message ?? t('install.common.failed'))
     return result

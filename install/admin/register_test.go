@@ -22,11 +22,9 @@ func TestInstallCreatesFirstAdministratorAndStartsSession(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	manager := setup.New(root)
-	const installToken = "test-only-install-credential"
 	const databasePath, completePath = "/api/admin/install/database", "/api/admin/install/complete"
 	const databaseBody = `{"driver":"sqlite","dsn":"storage/aula.sqlite"}`
 	const otherAdmin = `{"username":"other","password":"other-password"}`
-	t.Setenv("AULA_INSTALL_TOKEN", installToken)
 	newApp := func() *aula.App {
 		return aula.New().
 			Setup(aula.SetupConfig{Root: root}).
@@ -43,9 +41,6 @@ func TestInstallCreatesFirstAdministratorAndStartsSession(t *testing.T) {
 		}
 		response := httptest.NewRecorder()
 		app.Kit().RouteRegistry().Handler().ServeHTTP(response, request)
-		if bytes.Contains(response.Body.Bytes(), []byte(installToken)) {
-			t.Fatalf("%s %s exposed the installation credential", method, path)
-		}
 		return response
 	}
 	assertMissing := func(paths ...string) {
@@ -53,17 +48,6 @@ func TestInstallCreatesFirstAdministratorAndStartsSession(t *testing.T) {
 		for _, path := range paths {
 			if _, err := os.Stat(filepath.Join(root, path)); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("%s should not exist: stat error = %v", path, err)
-			}
-		}
-	}
-	assertDenied := func(app *aula.App, path, body string) {
-		t.Helper()
-		for _, tc := range []struct{ env, credential string }{
-			{"", ""}, {"", installToken}, {installToken, ""}, {installToken, "wrong"},
-		} {
-			t.Setenv("AULA_INSTALL_TOKEN", tc.env)
-			if denied := serve(app, http.MethodPost, path, body, tc.credential); denied.Code != http.StatusForbidden {
-				t.Fatalf("%s: configured=%t, credential present=%t: got %d, want 403", path, tc.env != "", tc.credential != "", denied.Code)
 			}
 		}
 	}
@@ -110,12 +94,11 @@ func TestInstallCreatesFirstAdministratorAndStartsSession(t *testing.T) {
 			t.Fatalf("public %s status = %d", path, public.Code)
 		}
 	}
-	assertDenied(setupApp, databasePath, databaseBody)
 	assertMissing("config/database.toml", "storage/aula.sqlite", "storage/install.lock")
-	if bad := serve(setupApp, http.MethodPost, databasePath, `{"driver":"sqlite","dsn":"storage/aula.sqlite","table_prefix":"bad;prefix"}`, installToken); bad.Code != http.StatusBadRequest {
+	if bad := serve(setupApp, http.MethodPost, databasePath, `{"driver":"sqlite","dsn":"storage/aula.sqlite","table_prefix":"bad;prefix"}`, ""); bad.Code != http.StatusBadRequest {
 		t.Fatalf("invalid table_prefix status = %d, want 400", bad.Code)
 	}
-	assertRestart(serve(setupApp, http.MethodPost, databasePath, databaseBody, installToken))
+	assertRestart(serve(setupApp, http.MethodPost, databasePath, databaseBody, ""))
 	if state, err := manager.State(); err != nil || state != setup.Installing {
 		t.Fatalf("database setup state = %q, %v", state, err)
 	}
@@ -134,7 +117,7 @@ func TestInstallCreatesFirstAdministratorAndStartsSession(t *testing.T) {
 			t.Fatalf("%s did not resume at the administrator step", path)
 		}
 	}
-	if repeated := serve(app, http.MethodPost, databasePath, `{"driver":"sqlite","dsn":"storage/replay.sqlite"}`, installToken); repeated.Code != http.StatusBadRequest {
+	if repeated := serve(app, http.MethodPost, databasePath, `{"driver":"sqlite","dsn":"storage/replay.sqlite"}`, ""); repeated.Code != http.StatusBadRequest {
 		t.Fatalf("repeated configuration status = %d, want 400", repeated.Code)
 	}
 	assertMissing("storage/replay.sqlite")
@@ -177,16 +160,15 @@ func TestInstallCreatesFirstAdministratorAndStartsSession(t *testing.T) {
 	if seeded < 10 {
 		t.Fatalf("preset menus were not seeded: %d", seeded)
 	}
-	assertDenied(app, completePath, otherAdmin)
 	assertMissing("storage/install.guard", "storage/install.pending", "storage/install.created", "storage/install.lock")
-	assertRestart(serve(app, http.MethodPost, completePath, `{"username":"admin","name":"Administrator","password":"long-and-secure-password"}`, installToken))
+	assertRestart(serve(app, http.MethodPost, completePath, `{"username":"admin","name":"Administrator","password":"long-and-secure-password"}`, ""))
 	if state, err := manager.State(); err != nil || state != setup.Ready {
 		t.Fatalf("installation state = %q, %v", state, err)
 	}
 	checkReplay := func(app *aula.App) {
 		t.Helper()
 		for path, body := range map[string]string{databasePath: `{"driver":"sqlite","dsn":"storage/replay.sqlite"}`, completePath: otherAdmin} {
-			if replay := serve(app, http.MethodPost, path, body, installToken); replay.Code != http.StatusNotFound {
+			if replay := serve(app, http.MethodPost, path, body, ""); replay.Code != http.StatusNotFound {
 				t.Fatalf("replayed %s: got %d, want 404", path, replay.Code)
 			}
 		}
@@ -340,10 +322,10 @@ func TestStandaloneInstallPage(t *testing.T) {
 	if page.Code != http.StatusOK || !bytes.Contains(page.Body.Bytes(), []byte(`id="form-database"`)) {
 		t.Fatalf("install page = %d %s", page.Code, body)
 	}
-	if bytes.Count(page.Body.Bytes(), []byte(`type="password" data-credential autocomplete="off"`)) != 2 {
-		t.Fatal("each installer form must prompt for its own non-persisted credential")
+	if bytes.Contains(page.Body.Bytes(), []byte(`data-credential`)) {
+		t.Fatal("install page must not prompt for an install token")
 	}
-	for _, want := range []string{`"state":"unconfigured"`, `"zh-CN"`, `Authorization: 'Bearer ' + token`, `lumi`} {
+	for _, want := range []string{`"state":"unconfigured"`, `"zh-CN"`, `lumi`} {
 		if want == "lumi" {
 			if bytes.Contains(page.Body.Bytes(), []byte("lumi-admin")) {
 				t.Fatal("install page must not load the admin UI")
