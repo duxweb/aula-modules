@@ -1,4 +1,6 @@
 const STYLE = `
+.aula-dashboard .lumi-dashboard-body{display:flex;flex-direction:column;gap:var(--lumi-space-4)}
+.aula-dashboard .lumi-metric-cards + .lumi-dashboard-content,.aula-dashboard .lumi-metric-cards + .aula-dashboard__primary{margin-top:0}
 .aula-dashboard__header-actions{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
 .aula-dashboard__alerts{display:flex;flex-direction:column;gap:var(--lumi-space-2)}
 .aula-dashboard__metric-link{cursor:pointer;border-radius:var(--lumi-radius-card);transition:border-color 140ms ease,background-color 140ms ease}
@@ -33,6 +35,11 @@ const STYLE = `
 .aula-dashboard__ops-cell:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:var(--lumi-radius-control)}
 .aula-dashboard__ops-head{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);font-size:var(--lumi-fs-caption);color:var(--muted-foreground);transition:color 140ms ease}
 .aula-dashboard__ops-sub{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aula-dashboard__runtime-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding-bottom:var(--lumi-space-4);border-bottom:1px solid var(--border)}
+.aula-dashboard__runtime-cell{display:flex;flex-direction:column;gap:4px;padding-inline:var(--lumi-space-3);border-inline-start:1px solid var(--border);min-width:0}
+.aula-dashboard__runtime-cell:first-child{padding-inline-start:0;border-inline-start:0}
+@media (width < 640px){.aula-dashboard__runtime-strip{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:var(--lumi-space-3)}.aula-dashboard__runtime-cell:nth-child(odd){padding-inline-start:0;border-inline-start:0}}
+.aula-dashboard__runtime-val{font-size:1.0625rem;line-height:1.25;font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .aula-dashboard__shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--lumi-space-2)}
 @media (width < 640px){.aula-dashboard__shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .aula-dashboard__shortcut{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);width:100%;padding:var(--lumi-space-2) var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:transparent;color:var(--foreground);font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal);text-align:start;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease}
@@ -296,6 +303,35 @@ export default function (runtime) {
       minutes: sys.uptimeMinutes ?? 0,
     }, `${sys.uptimeDays ?? 0}d ${sys.uptimeHours ?? 0}h ${sys.uptimeMinutes ?? 0}m`)
 
+    const memAlloc = formatBytes(sys.memAllocBytes)
+    const memSys = formatBytes(sys.memSysBytes)
+    const runtimeMetrics = [
+      {
+        key: 'memory',
+        label: t('system.dashboard.rt.memory', 'Memory'),
+        value: `${memAlloc.value} ${memAlloc.unit}`,
+        sub: translate('system.dashboard.rt.memSys', { size: `${memSys.value} ${memSys.unit}` }, `Sys ${memSys.value} ${memSys.unit}`),
+      },
+      {
+        key: 'goroutines',
+        label: t('system.dashboard.rt.goroutines', 'Goroutines'),
+        value: String(sys.goroutines ?? 0),
+        sub: translate('system.dashboard.rt.gcCycles', { count: sys.gcCycles ?? 0 }, `${sys.gcCycles ?? 0} GC runs`),
+      },
+      {
+        key: 'cpu',
+        label: t('system.dashboard.rt.cpu', 'CPU cores'),
+        value: translate('system.dashboard.rt.cpuCores', { count: sys.cpuCores ?? 0 }, String(sys.cpuCores ?? 0)),
+        sub: t('system.dashboard.rt.cpuHint', 'Logical cores'),
+      },
+      {
+        key: 'db',
+        label: t('system.dashboard.rt.dbConns', 'DB conns'),
+        value: String(sys.dbOpenConns ?? 0),
+        sub: translate('system.dashboard.rt.dbPool', { inUse: sys.dbInUseConns ?? 0, idle: sys.dbIdleConns ?? 0 }, `${sys.dbInUseConns ?? 0} active ${sys.dbIdleConns ?? 0} idle`),
+      },
+    ]
+
     const envRows = [
       sys.runtime ? { key: 'runtime', label: t('system.dashboard.runtime', 'Go runtime'), value: sys.runtime } : null,
       sys.platform ? { key: 'platform', label: t('system.dashboard.platform', 'Platform'), value: sys.platform } : null,
@@ -551,6 +587,13 @@ export default function (runtime) {
                         : null,
                     )
                   : null,
+
+                h('div', { className: 'aula-dashboard__runtime-strip' },
+                  runtimeMetrics.map(item => h('div', { key: item.key, className: 'aula-dashboard__runtime-cell' },
+                    h('span', { className: 'aula-dashboard__stat-label' }, item.label),
+                    h('span', { className: 'aula-dashboard__runtime-val' }, item.value),
+                    h('span', { className: 'aula-dashboard__ops-sub' }, item.sub),
+                  ))),
 
                 envRows.length > 0
                   ? h('div', { className: 'aula-dashboard__env-grid' },

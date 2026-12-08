@@ -57,6 +57,8 @@ func TestDashboardReturnsOperationalMetricsTrendsAndWidgets(t *testing.T) {
 			System struct {
 				UptimeMinutes int    `json:"uptimeMinutes"`
 				ServerTime    string `json:"serverTime"`
+				Goroutines    int    `json:"goroutines"`
+				CPUCores      int    `json:"cpuCores"`
 			} `json:"system"`
 		} `json:"data"`
 	}
@@ -80,7 +82,7 @@ func TestDashboardReturnsOperationalMetricsTrendsAndWidgets(t *testing.T) {
 	if len(response.Data.Widgets) != 1 || response.Data.Widgets[0].ID != "mock.summary" {
 		t.Fatalf("widgets = %#v, want mock.summary", response.Data.Widgets)
 	}
-	if response.Data.System.ServerTime == "" {
-		t.Fatal("server timestamp missing")
+	if response.Data.System.ServerTime == "" || response.Data.System.Goroutines <= 0 || response.Data.System.CPUCores <= 0 {
+		t.Fatalf("system telemetry missing: %+v", response.Data.System)
 	}
 }

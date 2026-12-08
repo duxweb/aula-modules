@@ -327,12 +327,19 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 		widgets = []aula.DashboardWidget{}
 	}
 
-	// 10. System runtime info.
+	// 10. System runtime & DB pool telemetry.
 	driver := ""
 	if manager := kit.Setup(); manager != nil {
 		if config, err := manager.Database(); err == nil && config.Driver != "" {
 			driver = config.Driver
 		}
+	}
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	dbOpen, dbInUse, dbIdle := 0, 0, 0
+	if sqlDB, err := db.SQLDB(); err == nil && sqlDB != nil {
+		st := sqlDB.Stats()
+		dbOpen, dbInUse, dbIdle = st.OpenConnections, st.InUse, st.Idle
 	}
 	elapsed := now.Sub(started)
 	system := core.Map{
@@ -343,6 +350,14 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 		"uptimeHours":   int(elapsed.Hours()) % 24,
 		"uptimeMinutes": int(elapsed.Minutes()) % 60,
 		"serverTime":    now.UTC().Format(time.RFC3339),
+		"memAllocBytes": mem.Alloc,
+		"memSysBytes":   mem.Sys,
+		"gcCycles":      mem.NumGC,
+		"goroutines":    runtime.NumGoroutine(),
+		"cpuCores":      runtime.NumCPU(),
+		"dbOpenConns":   dbOpen,
+		"dbInUseConns":  dbInUse,
+		"dbIdleConns":   dbIdle,
 	}
 
 	// 11. Four operational KPI metrics.
