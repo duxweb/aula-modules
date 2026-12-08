@@ -23,7 +23,7 @@
   "knowledge.scope": "Scope",
   "knowledge.scopeId": "Scope ID",
   "knowledge.scopeIdHelp": "Optional identifier for extensions to isolate bases by site, project, or tenant",
-  "knowledge.scopeAll": "All scopes",
+  "knowledge.scopeAll": "All",
   "knowledge.scopeGeneral": "General",
   "knowledge.engineTag": "Bleve FTS",
   "knowledge.enabled": "Enabled",

@@ -49,6 +49,7 @@ Every list, log, or search/retrieval page MUST use `LumiListPage` (`admin.LumiLi
 - **Never use `.text-body`:** It compiles to `color: var(--background)` (invisible in dark mode). Always use `text-sm` for body text and `text-caption` for muted metadata.
 - **Never use middle-dot (`·` / `•`) separators:** Separate metadata with `gap-*` spacing, badges, or icon + text pairs.
 - **Never put counts in tabs:** Keep `LumiTabs`, `LumiPresetTabs`, `LumiListPage.views`, and `LumiSegmented` labels plain text only.
+- **Equal-length concise tab labels:** In Chinese UI, keep labels within any `LumiSegmented`, `LumiTabs`, `LumiPresetTabs`, or `LumiListPage.views` group concise and uniform in character count (e.g., use `全部` instead of `全部类型`, and `全部 / 业务 / 单页 / 表单` instead of `全部类型 / 业务模型 / 单页配置 / 表单`).
 - **Valid `LumiButton` sizes only:** `'sm' | 'md' | 'lg'` (never `'xs'`).
 - **Empty states:** Always use `admin.LumiEmptyState` (standalone page/surface) or `ui.LumiEmpty` (inside cards/drawers/popovers) — never bare `<p>`/`<div>` text.
 - **Public Tailwind safelist only:** In JS/JSON pages, only integer utilities compiled in `public-utilities.css` exist (`{0,1,2,3,4,5,6,8,10,12}` spacing, `border`, `border-{t,b,l,r}`, `rounded-*`, `bg-subtle`, `bg-card`, `gap-*`). Never use fractional utilities (`px-3.5`, `py-2.5`, `gap-1.5`), `divide-*`, opacity modifiers like `border-border/60`, or arbitrary brackets (`max-h-[60vh]`) — use scoped CSS with `--lumi-*` variables instead.
