@@ -49,11 +49,12 @@ func registerUsage(kit *aula.Kit) error {
 		return err
 	}
 	if err := kit.Pages().Add(aula.PageRoute{
-		Name:     "ai.usage.logs",
-		Path:     "/ai/usage-logs",
-		Module:   "pages/usage-logs.js",
-		Title:    "Call logs",
-		TitleKey: "ai.usageLogs",
+		Name:       "ai.usage.logs",
+		Permission: "ai.usage.list",
+		Path:       "/ai/usage-logs",
+		Module:     "pages/usage-logs.js",
+		Title:      "Call logs",
+		TitleKey:   "ai.usageLogs",
 	}); err != nil {
 		return err
 	}

@@ -332,3 +332,57 @@ func TestDynamicScopeRegistration(t *testing.T) {
 		t.Fatalf("expected fallback cms scope with allow_manual_create=false, got %+v", listRes.Scopes[2])
 	}
 }
+
+func TestPreviewChunksRequiresDocumentPermission(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	db, err := aula.OpenDatabase(ctx, root, setup.DatabaseConfig{
+		Driver: "sqlite",
+		DSN:    filepath.Join(root, "preview_rbac.db"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close(ctx)
+
+	app := aula.New().Database(db).Use(knowledge.Module{IndexPath: ":memory:"})
+	app.Kit().Auth().Auth("default", auth.AuthFunc(func(v any) (*auth.Info, error) {
+		perms := map[string][]string{
+			"Bearer guest":    {},
+			"Bearer viewer":   {"knowledge.document.list"},
+			"Bearer uploader": {"knowledge.document.upload"},
+			"Bearer editor":   {"knowledge.document.edit"},
+		}
+		tok := v.(auth.Context).Request().Header.Get("Authorization")
+		p, ok := perms[tok]
+		if !ok {
+			return nil, auth.ErrNoCredentials{}
+		}
+		return &auth.Info{Data: map[string]any{"id": 1, "permissions": p}}, nil
+	}))
+	if err := app.Freeze(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer app.Runa().Shutdown(ctx)
+
+	send := func(token string) int {
+		r := httptest.NewRequest(http.MethodPost, "/api/admin/knowledge/preview-chunks", strings.NewReader(`{"text":"hello world","chunk_size":100}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		app.Kit().RouteRegistry().Handler().ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := send("guest"); code != http.StatusForbidden {
+		t.Fatalf("guest preview-chunks = %d, want 403", code)
+	}
+	if code := send("viewer"); code != http.StatusForbidden {
+		t.Fatalf("viewer preview-chunks = %d, want 403", code)
+	}
+	if code := send("uploader"); code != http.StatusOK {
+		t.Fatalf("uploader preview-chunks = %d, want 200", code)
+	}
+	if code := send("editor"); code != http.StatusOK {
+		t.Fatalf("editor preview-chunks = %d, want 200", code)
+	}
+}

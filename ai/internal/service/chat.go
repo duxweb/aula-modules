@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/duxweb/aula"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -353,19 +354,33 @@ func (state *Service) chatTurn(ctx context.Context, owner string, input ChatInpu
 		return err
 	}
 	if input.Trigger == "regenerate-message" {
-		for _, a := range approvals {
-			update := oro.Map{"Finished": true}
-			if a.Status == "pending" {
-				update["Status"] = "cancelled"
+		if len(approvals) > 0 || len(pending) > 0 {
+			if err := state.Kit.DB().Transaction(ctx, func(tx *oro.DB) error {
+				for _, a := range approvals {
+					update := oro.Map{"Finished": true}
+					if a.Status == "pending" {
+						update["Status"] = "cancelled"
+					}
+					if _, err := tx.Use[model.Approval]().Where("ID", a.ID).Where("OwnerID", owner).Where("Finished", false).Update(ctx, update); err != nil {
+						return err
+					}
+				}
+				if len(pending) > 0 {
+					if _, err := tx.Use[model.PendingTool]().Where("OwnerID", owner).Where("SessionID", input.SessionID).Where("Status", "!=", "completed").Where("Status", "!=", "cancelled").Update(ctx, oro.Map{"Status": "cancelled"}); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				slog.Warn("ai: failed to cancel approvals/pending tools before regenerate", "session_id", input.SessionID, "owner_id", owner, "error", err)
+				return err
 			}
-			_, _ = state.Kit.DB().Use[model.Approval]().Where("ID", a.ID).Where("OwnerID", owner).Where("Finished", false).Update(ctx, update)
-		}
-		if len(pending) > 0 {
-			_, _ = state.Kit.DB().Use[model.PendingTool]().Where("OwnerID", owner).Where("SessionID", input.SessionID).Where("Status", "!=", "completed").Where("Status", "!=", "cancelled").Update(ctx, oro.Map{"Status": "cancelled"})
-		}
-		if len(approvals)+len(pending) > 0 {
-			_ = state.Checkpoints.Delete(ctx, input.SessionID)
-			_ = state.Kit.ResolveNotice(ctx, approvalNoticeKey(input.SessionID), owner)
+			if err := state.Checkpoints.Delete(ctx, input.SessionID); err != nil {
+				slog.Warn("ai: failed to delete checkpoint before regenerate", "session_id", input.SessionID, "error", err)
+			}
+			if err := state.Kit.ResolveNotice(ctx, approvalNoticeKey(input.SessionID), owner); err != nil {
+				slog.Warn("ai: failed to resolve approval notice before regenerate", "session_id", input.SessionID, "owner_id", owner, "error", err)
+			}
 		}
 		approvals = nil
 		pending = nil
@@ -661,14 +676,31 @@ func (state *Service) chatTurn(ctx context.Context, owner string, input ChatInpu
 		responseID = messageID
 		events, err = agent.ResumeWithParams(ctx, conversation.ID, &adk.ResumeParams{Targets: targets}, adk.WithCheckPointID(conversation.ID))
 		if err != nil {
-			// Best-effort cleanup so a corrupted/missing checkpoint never wedges the conversation.
-			_, _ = state.Kit.DB().Use[model.Approval]().Where("OwnerID", owner).Where("SessionID", conversation.ID).Where("Finished", false).Update(ctx, oro.Map{"Finished": true, "Status": "failed"})
-			_, _ = state.Kit.DB().Use[model.PendingTool]().Where("OwnerID", owner).Where("SessionID", conversation.ID).Where("Status", "!=", "completed").Where("Status", "!=", "cancelled").Update(ctx, oro.Map{"Status": "cancelled"})
-			if messageID != "" {
-				_ = state.persistApprovalParts(ctx, owner, conversation.ID, messageID)
+			// Best-effort transactional cleanup so a corrupted/missing checkpoint never wedges the conversation.
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if txErr := state.Kit.DB().Transaction(cleanupCtx, func(tx *oro.DB) error {
+				if _, uErr := tx.Use[model.Approval]().Where("OwnerID", owner).Where("SessionID", conversation.ID).Where("Finished", false).Update(cleanupCtx, oro.Map{"Finished": true, "Status": "failed"}); uErr != nil {
+					return uErr
+				}
+				if _, uErr := tx.Use[model.PendingTool]().Where("OwnerID", owner).Where("SessionID", conversation.ID).Where("Status", "!=", "completed").Where("Status", "!=", "cancelled").Update(cleanupCtx, oro.Map{"Status": "cancelled"}); uErr != nil {
+					return uErr
+				}
+				return nil
+			}); txErr != nil {
+				slog.Warn("ai: failed to clean up approvals/pending tools after resume error", "session_id", conversation.ID, "owner_id", owner, "error", txErr)
 			}
-			_ = state.syncApprovalNotice(ctx, owner, conversation)
-			_ = state.Checkpoints.Delete(ctx, conversation.ID)
+			if messageID != "" {
+				if pErr := state.persistApprovalParts(cleanupCtx, owner, conversation.ID, messageID); pErr != nil {
+					slog.Warn("ai: failed to persist approval parts after resume error", "session_id", conversation.ID, "message_id", messageID, "error", pErr)
+				}
+			}
+			if nErr := state.syncApprovalNotice(cleanupCtx, owner, conversation); nErr != nil {
+				slog.Warn("ai: failed to sync approval notice after resume error", "session_id", conversation.ID, "owner_id", owner, "error", nErr)
+			}
+			if cErr := state.Checkpoints.Delete(cleanupCtx, conversation.ID); cErr != nil {
+				slog.Warn("ai: failed to delete checkpoint after resume error", "session_id", conversation.ID, "error", cErr)
+			}
 			return err
 		}
 	} else {

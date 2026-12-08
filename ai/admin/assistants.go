@@ -125,6 +125,11 @@ func registerAssistants(kit *aula.Kit) error {
 	}).Name("ai.tool.list").Summary("List registered AI tools").SkipPermission().Schema(route.TypedSchema[toolListQuery, map[string]any]())
 
 	admin.Get("/ai/assistants/meta", func(ctx *route.Context) error {
+		if !aula.Allowed(kit, ctx, "ai.assistant.list") &&
+			!aula.Allowed(kit, ctx, "ai.assistant.create") &&
+			!aula.Allowed(kit, ctx, "ai.assistant.edit") {
+			return ctx.Error(http.StatusForbidden, "Permission denied")
+		}
 		return ctx.JSON(map[string]any{"data": state.assistantEditorMeta(ctx.Context())})
 	}).Name("ai.assistant.meta").Summary("Load assistant editor options").SkipPermission().Schema(route.TypedSchema[struct{}, map[string]any]())
 

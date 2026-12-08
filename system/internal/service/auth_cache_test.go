@@ -294,3 +294,62 @@ func BenchmarkResolveDataScope(b *testing.B) {
 		}
 	})
 }
+
+func TestAuthCacheSessionCapacityAndInvalidDataScopes(t *testing.T) {
+	ctx := context.Background()
+	db := setupAuthCacheDB(t)
+	svc := &Service{DB: db}
+	c := svc.getCache()
+	c.mu.Lock()
+	c.maxSessions = 4
+	c.mu.Unlock()
+
+	role, err := db.Use[model.Role]().Create(ctx, &model.Role{
+		Name:        "CorruptScope",
+		Permissions: `["cms.entry.list"]`,
+		DataScopes:  oro.JSONRaw(`{not-an-array`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := db.Use[model.Administrator]().Create(ctx, &model.Administrator{
+		Username: "bob",
+		Name:     "Bob",
+		Enabled:  true,
+		RoleID:   role.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var authCtx context.Context
+	for i := range 10 {
+		tok := fmt.Sprintf("cap-token-%d", i)
+		if _, err := db.Use[model.Session]().Create(ctx, &model.Session{
+			TokenHash: TokenHash(tok),
+			AdminID:   admin.ID,
+			Expires:   time.Now().Add(time.Hour).Unix(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodGet, "/api/admin/me", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		info, err := svc.Authenticate(fakeAuthRequest{req: req})
+		if err != nil {
+			t.Fatalf("Authenticate(%d) failed: %v", i, err)
+		}
+		authCtx = auth.WithInfo(ctx, info)
+	}
+
+	c.mu.RLock()
+	sessionCount := len(c.sessions)
+	c.mu.RUnlock()
+	if sessionCount > 4 {
+		t.Fatalf("authCache sessions map exceeded cap: got %d, want <= 4", sessionCount)
+	}
+
+	// Corrupt role DataScopes must surface an error instead of being silently swallowed.
+	if _, err := svc.ResolveDataScope(authCtx, "cms.entry"); err == nil {
+		t.Fatal("expected ResolveDataScope to return error for invalid role data scopes")
+	}
+}

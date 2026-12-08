@@ -1,9 +1,11 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -12,7 +14,10 @@ import (
 	"github.com/duxweb/oro"
 )
 
-const defaultAuthCacheTTL = 30 * time.Second
+const (
+	defaultAuthCacheTTL         = 30 * time.Second
+	defaultAuthCacheMaxSessions = 10_000
+)
 
 type cachedSession struct {
 	session  model.Session
@@ -28,6 +33,7 @@ type cachedRole struct {
 	permissions []string
 	permErr     error
 	scopes      map[string]RoleDataScope
+	scopeErr    error
 	cachedAt    time.Time
 }
 
@@ -41,6 +47,7 @@ type cachedDeptTree struct {
 type authCache struct {
 	mu          sync.RWMutex
 	ttl         time.Duration
+	maxSessions int
 	sessions    map[string]cachedSession
 	admins      map[uint64]cachedAdmin
 	roles       map[uint64]cachedRole
@@ -52,10 +59,48 @@ func newAuthCache(ttl time.Duration) *authCache {
 		ttl = defaultAuthCacheTTL
 	}
 	return &authCache{
-		ttl:      ttl,
-		sessions: make(map[string]cachedSession),
-		admins:   make(map[uint64]cachedAdmin),
-		roles:    make(map[uint64]cachedRole),
+		ttl:         ttl,
+		maxSessions: defaultAuthCacheMaxSessions,
+		sessions:    make(map[string]cachedSession),
+		admins:      make(map[uint64]cachedAdmin),
+		roles:       make(map[uint64]cachedRole),
+	}
+}
+
+func (c *authCache) evictSessionsLocked(now time.Time) {
+	limit := c.maxSessions
+	if limit <= 0 {
+		limit = defaultAuthCacheMaxSessions
+	}
+	if len(c.sessions) < limit {
+		return
+	}
+	nowUnix := now.Unix()
+	for k, entry := range c.sessions {
+		if now.Sub(entry.cachedAt) >= c.ttl || entry.session.Expires <= nowUnix {
+			delete(c.sessions, k)
+		}
+	}
+	if len(c.sessions) < limit {
+		return
+	}
+	type candidate struct {
+		key      string
+		cachedAt time.Time
+	}
+	all := make([]candidate, 0, len(c.sessions))
+	for k, entry := range c.sessions {
+		all = append(all, candidate{key: k, cachedAt: entry.cachedAt})
+	}
+	slices.SortFunc(all, func(a, b candidate) int {
+		return a.cachedAt.Compare(b.cachedAt)
+	})
+	drop := max(1, len(c.sessions)-limit+1, limit/10)
+	if drop > len(all) {
+		drop = len(all)
+	}
+	for i := 0; i < drop; i++ {
+		delete(c.sessions, all[i].key)
 	}
 }
 
@@ -216,6 +261,9 @@ func (svc *Service) loadSession(ctx context.Context, tokenHash string) (*model.S
 	if session.Expires > now.Unix() {
 		if c := svc.getCache(); c != nil {
 			c.mu.Lock()
+			if _, exists := c.sessions[tokenHash]; !exists {
+				c.evictSessionsLocked(now)
+			}
 			c.sessions[tokenHash] = cachedSession{session: *session, cachedAt: now}
 			c.mu.Unlock()
 		}
@@ -280,8 +328,13 @@ func (svc *Service) loadRole(ctx context.Context, roleID uint64) (*cachedRole, e
 		}
 	}
 	var scopes map[string]RoleDataScope
-	if len(role.DataScopes) > 0 {
-		if rules, err := DecodeRoleDataScopes(role.DataScopes); err == nil && len(rules) > 0 {
+	var scopeErr error
+	if rawScopes := bytes.TrimSpace(role.DataScopes); len(rawScopes) > 0 && !bytes.Equal(rawScopes, []byte("null")) {
+		rules, err := DecodeRoleDataScopes(rawScopes)
+		if err != nil {
+			scopeErr = fmt.Errorf("role %d has invalid data scopes: %w", role.ID, err)
+			slog.Warn("system: failed to decode role data scopes", "role_id", role.ID, "error", err)
+		} else if len(rules) > 0 {
 			scopes = make(map[string]RoleDataScope, len(rules))
 			for _, rule := range rules {
 				scopes[rule.Resource] = rule
@@ -292,6 +345,7 @@ func (svc *Service) loadRole(ctx context.Context, roleID uint64) (*cachedRole, e
 		permissions: permissions,
 		permErr:     permErr,
 		scopes:      scopes,
+		scopeErr:    scopeErr,
 		cachedAt:    now,
 	}
 	if c := svc.getCache(); c != nil {

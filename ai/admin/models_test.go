@@ -61,6 +61,7 @@ func newModelsFixture(t *testing.T) *modelsFixture {
 	t.Cleanup(func() { _ = app.Runa().Shutdown(ctx) })
 	state := app.Kit().RouteRegistry().Services()["aula.ai"].(*service.Service)
 	state.DisableAutoCatalogRefresh = true
+	state.HTTPTransport = http.DefaultTransport
 	return &modelsFixture{t: t, app: app, db: db, state: state}
 }
 
@@ -922,5 +923,77 @@ func TestModelCatalogAutoRefreshOnOverview(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if hits.Load() != 1 {
 		t.Fatalf("fresh catalog should not auto-refresh again, hits=%d", hits.Load())
+	}
+}
+
+func TestAssistantMetaAndUsageLogsPermissionGating(t *testing.T) {
+	fixture := newModelsFixture(t)
+
+	// Unprivileged callers must not access assistant editor metadata.
+	if resp := fixture.request("GET", "/ai/assistants/meta", "", "guest"); resp.Code != http.StatusForbidden {
+		t.Fatalf("guest /ai/assistants/meta = %d %s, want 403", resp.Code, resp.Body)
+	}
+	if resp := fixture.request("GET", "/ai/assistants/meta", "", "viewer"); resp.Code != http.StatusForbidden {
+		t.Fatalf("viewer /ai/assistants/meta = %d %s, want 403", resp.Code, resp.Body)
+	}
+	if resp := fixture.request("GET", "/ai/assistants/meta", "", "admin"); resp.Code != http.StatusOK {
+		t.Fatalf("admin /ai/assistants/meta = %d %s, want 200", resp.Code, resp.Body)
+	}
+
+	// ai.usage.logs must be hidden from manifest routes when caller lacks ai.usage.list.
+	hasRoute := func(manifest map[string]any, name string) bool {
+		routes, _ := manifest["routes"].([]map[string]any)
+		for _, r := range routes {
+			if r["name"] == name {
+				return true
+			}
+		}
+		return false
+	}
+	deniedManifest, err := fixture.app.Kit().Manifest(aula.FrontendConfig{ID: "test", Title: "Test"}, nil, func(string) bool { return false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasRoute(deniedManifest, "ai.usage.logs") {
+		t.Fatalf("expected ai.usage.logs to be hidden when ai.usage.list is denied")
+	}
+	allowedManifest, err := fixture.app.Kit().Manifest(aula.FrontendConfig{ID: "test", Title: "Test"}, nil, func(perm string) bool { return perm == "ai.usage.list" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasRoute(allowedManifest, "ai.usage.logs") {
+		t.Fatalf("expected ai.usage.logs to be visible when ai.usage.list is granted")
+	}
+}
+
+func TestDiscoveryAndCatalogSSRFBlockedByDefault(t *testing.T) {
+	fixture := newModelsFixture(t)
+	// Restore production SSRF-hardened default transport.
+	fixture.state.HTTPTransport = nil
+
+	var hit atomic.Int32
+	localSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hit.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer localSrv.Close()
+
+	for _, rawURL := range []string{localSrv.URL, "http://169.254.169.254/latest/meta-data/", "http://localhost:11434"} {
+		proto := "openai"
+		u := rawURL
+		if _, err := fixture.state.DiscoverDraftModels(context.Background(), service.DiscoveryDraft{
+			Protocol: &proto,
+			BaseURL:  &u,
+		}); err == nil {
+			t.Fatalf("DiscoverDraftModels unexpectedly allowed private/local URL %q", rawURL)
+		}
+	}
+
+	fixture.state.CatalogURL = localSrv.URL
+	if _, err := fixture.state.RefreshCatalog(context.Background()); err == nil {
+		t.Fatalf("RefreshCatalog unexpectedly allowed loopback URL %q", localSrv.URL)
+	}
+	if hit.Load() != 0 {
+		t.Fatalf("SSRF guard failed: local server received %d requests", hit.Load())
 	}
 }

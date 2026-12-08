@@ -697,6 +697,11 @@ type previewChunksInput struct {
 }
 
 func (state *controller) previewChunks(ctx *route.Context) error {
+	if !aula.Allowed(state.Kit, ctx, "knowledge.document.create") &&
+		!aula.Allowed(state.Kit, ctx, "knowledge.document.upload") &&
+		!aula.Allowed(state.Kit, ctx, "knowledge.document.edit") {
+		return ctx.Error(http.StatusForbidden, "Permission denied")
+	}
 	input, err := ctx.Input[previewChunksInput]()
 	if err != nil {
 		return err

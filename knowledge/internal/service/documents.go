@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -855,7 +856,10 @@ func (state *Service) commitDocumentChunks(ctx context.Context, base *model.Know
 
 	if state.Index != nil {
 		if replaceExisting {
-			_ = state.Index.DeleteByField("doc_id", strconv.FormatUint(record.ID, 10))
+			if err := state.Index.DeleteByField("doc_id", strconv.FormatUint(record.ID, 10)); err != nil {
+				slog.Error("knowledge: failed to clear Bleve chunks before reindex", "doc_id", record.ID, "error", err)
+				return nil, state.failDocument(ctx, record, fmt.Errorf("clear search index: %w", err))
+			}
 		}
 		if base.Enabled && record.Enabled {
 			title := record.Title
@@ -863,6 +867,7 @@ func (state *Service) commitDocumentChunks(ctx context.Context, base *model.Know
 				title = record.Filename
 			}
 			if err := state.Index.IndexChunks(createdChunks, base.Scope, base.ScopeID, title, record.SourceType, ParseDocumentTags(record.Tags)...); err != nil {
+				slog.Error("knowledge: failed to index chunks into Bleve", "doc_id", record.ID, "error", err)
 				return nil, state.failDocument(ctx, record, err)
 			}
 		}
@@ -952,17 +957,29 @@ func (state *Service) UpdateDocumentFields(ctx context.Context, id uint64, input
 	}
 	if reindexNeeded && state.Index != nil {
 		if !doc.Enabled || doc.Status != "ready" {
-			_ = state.Index.DeleteByField("doc_id", strconv.FormatUint(doc.ID, 10))
+			if err := state.Index.DeleteByField("doc_id", strconv.FormatUint(doc.ID, 10)); err != nil {
+				slog.Error("knowledge: failed to delete document chunks from Bleve", "doc_id", doc.ID, "error", err)
+				return nil, fmt.Errorf("sync search index: %w", err)
+			}
 		} else {
-			base, _ := state.KnowledgeBaseAny(ctx, doc.KnowledgeBaseID)
+			base, err := state.KnowledgeBaseAny(ctx, doc.KnowledgeBaseID)
+			if err != nil {
+				slog.Error("knowledge: failed to load knowledge base for Bleve sync", "doc_id", doc.ID, "base_id", doc.KnowledgeBaseID, "error", err)
+				return nil, fmt.Errorf("sync search index: %w", err)
+			}
 			if base != nil && base.Enabled {
 				chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).Where("Enabled", true).OrderBy("Seq").Get(ctx)
-				if err == nil {
-					t := doc.Title
-					if t == "" {
-						t = doc.Filename
-					}
-					_ = state.Index.IndexChunks(chunks, base.Scope, base.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...)
+				if err != nil {
+					slog.Error("knowledge: failed to load chunks for Bleve sync", "doc_id", doc.ID, "error", err)
+					return nil, fmt.Errorf("sync search index: %w", err)
+				}
+				t := doc.Title
+				if t == "" {
+					t = doc.Filename
+				}
+				if err := state.Index.IndexChunks(chunks, base.Scope, base.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...); err != nil {
+					slog.Error("knowledge: failed to reindex document chunks in Bleve", "doc_id", doc.ID, "error", err)
+					return nil, fmt.Errorf("sync search index: %w", err)
 				}
 			}
 		}

@@ -31,3 +31,28 @@ func TestPersistentProjectKeyIsCreatedAndReused(t *testing.T) {
 		t.Fatalf("key permissions: %v,%v", info, err)
 	}
 }
+
+func TestPackageEncryptDecryptUsesLoadedProjectKey(t *testing.T) {
+	t.Setenv("AULA_AI_ENCRYPTION_KEY", "")
+	root := t.TempDir()
+	codec, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := Encrypt("package-level-secret")
+	if err != nil {
+		t.Fatalf("package Encrypt failed after Load(root): %v", err)
+	}
+	openedByCodec, err := codec.Decrypt(sealed)
+	if err != nil || openedByCodec != "package-level-secret" {
+		t.Fatalf("codec.Decrypt(Encrypt(...)) = %q, %v", openedByCodec, err)
+	}
+	sealedByCodec, err := codec.Encrypt("codec-level-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	openedByPkg, err := Decrypt(sealedByCodec)
+	if err != nil || openedByPkg != "codec-level-secret" {
+		t.Fatalf("package Decrypt(codec.Encrypt(...)) = %q, %v", openedByPkg, err)
+	}
+}

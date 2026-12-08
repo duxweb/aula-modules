@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/ai/internal/model"
 )
 
@@ -290,6 +291,11 @@ func (state *Service) RefreshCatalog(ctx context.Context) (CatalogInfo, error) {
 	if endpoint == "" {
 		endpoint = DefaultCatalogURL
 	}
+	if state.HTTPTransport == nil {
+		if _, err := aula.ValidatePublicURL(endpoint); err != nil {
+			return CatalogInfo{}, &Failure{Status: http.StatusBadGateway, Code: "catalog_refresh_failed", Message: "model catalog URL must be a public http or https address"}
+		}
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, defaultCatalogTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
@@ -297,7 +303,13 @@ func (state *Service) RefreshCatalog(ctx context.Context) (CatalogInfo, error) {
 		return CatalogInfo{}, &Failure{Status: http.StatusBadGateway, Code: "catalog_refresh_failed", Message: "failed to request model catalog"}
 	}
 	request.Header.Set("Accept", "application/json")
-	response, err := (&http.Client{}).Do(request)
+	var client *http.Client
+	if state.HTTPTransport != nil {
+		client = &http.Client{Transport: state.HTTPTransport}
+	} else {
+		client = aula.NewSafeHTTPClient(defaultCatalogTimeout, 5)
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		return CatalogInfo{}, &Failure{Status: http.StatusBadGateway, Code: "catalog_refresh_failed", Message: "model catalog could not be reached"}
 	}

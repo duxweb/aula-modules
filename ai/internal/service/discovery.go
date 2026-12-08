@@ -286,6 +286,11 @@ func (state *Service) discoverRemote(ctx context.Context, protocol, rawBaseURL, 
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" || base.User != nil {
 		return nil, &Failure{Status: http.StatusUnprocessableEntity, Code: "discovery_invalid_url", Message: "the provider base URL must be an http or https address"}
 	}
+	if state.HTTPTransport == nil {
+		if _, err := aula.ValidatePublicURL(address); err != nil {
+			return nil, &Failure{Status: http.StatusUnprocessableEntity, Code: "discovery_invalid_url", Message: "the provider base URL must be a public http or https address"}
+		}
+	}
 	base.RawQuery, base.Fragment = "", ""
 	request, err := listing.request(base, apiKey)
 	if err != nil {
@@ -328,7 +333,14 @@ func (state *Service) fetchModelList(ctx context.Context, request *http.Request)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	// A redirect would carry the credential headers to another address.
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	transport := state.HTTPTransport
+	if transport == nil {
+		transport = aula.SafeHTTPTransport()
+	}
+	client := &http.Client{
+		Transport:     transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	response, err := client.Do(request.WithContext(ctx))
 	if err != nil {
 		return nil, discoveryTransportFailure(ctx, err)

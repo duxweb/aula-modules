@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/duxweb/aula"
@@ -28,7 +29,10 @@ type Service struct {
 	DisableAutoCatalogRefresh bool
 	// AllowPrivateMCP allows connecting to private/loopback MCP endpoints (for local tests).
 	AllowPrivateMCP bool
-	catalog         catalogCache
+	// HTTPTransport optionally overrides the SSRF-hardened aula.SafeHTTPTransport()
+	// used for remote provider discovery and model catalog refresh (intended for tests).
+	HTTPTransport http.RoundTripper
+	catalog       catalogCache
 	router          *modelRouterState
 	rpm             *rpmLimiter
 	metaCache       *assistantMetaCache

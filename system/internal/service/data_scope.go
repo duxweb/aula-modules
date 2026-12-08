@@ -55,8 +55,14 @@ func (svc *Service) ResolveDataScope(ctx context.Context, resource string) (aula
 			return grant, nil
 		}
 		role, err := svc.loadRole(ctx, admin.RoleID)
-		if err != nil || role == nil || len(role.scopes) == 0 {
+		if err != nil || role == nil {
 			return grant, err
+		}
+		if role.scopeErr != nil {
+			return grant, role.scopeErr
+		}
+		if len(role.scopes) == 0 {
+			return grant, nil
 		}
 		rule, ok := role.scopes[resource]
 		if !ok {

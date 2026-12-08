@@ -134,3 +134,56 @@ func TestSafeHTTPClientSingleton(t *testing.T) {
 		t.Fatal("expected safeHTTPClient to return singleton client")
 	}
 }
+
+func TestUpdateDocumentFieldsPropagatesBleveError(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	db, err := aula.OpenDatabase(ctx, root, setup.DatabaseConfig{
+		Driver: "sqlite",
+		DSN:    filepath.Join(root, "bleve_err.sqlite"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close(ctx) })
+	if err := db.Register(&model.KnowledgeBase{}, &model.Document{}, &model.Chunk{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	app := aula.New().Database(db)
+	if err := app.Freeze(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Runa().Shutdown(ctx) })
+
+	idx, err := OpenBleveEngine(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{Kit: app.Kit(), Index: idx}
+
+	base, err := db.Use[model.KnowledgeBase]().Create(ctx, &model.KnowledgeBase{Name: "KB", Scope: "general", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := db.Use[model.Document]().Create(ctx, &model.Document{
+		KnowledgeBaseID: base.ID,
+		Title:           "Doc",
+		Filename:        "doc.md",
+		SourceType:      "text",
+		Status:          "ready",
+		Enabled:         true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Close the underlying Bleve index so DeleteByField returns an error.
+	_ = idx.index.Close()
+
+	disabled := false
+	if _, err := svc.UpdateDocumentFields(ctx, doc.ID, UpdateDocumentInput{Enabled: &disabled}); err == nil {
+		t.Fatal("expected UpdateDocumentFields to return Bleve error instead of silently succeeding")
+	}
+}

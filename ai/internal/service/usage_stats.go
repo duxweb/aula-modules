@@ -219,6 +219,27 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 		return nil, err
 	}
 
+	calQuery := state.Kit.DB().Use[model.Usage]().
+		Select("CreatedAt").
+		Where(oro.Field("CreatedAt").Gte(calendarStart)).
+		Where(oro.Field("CreatedAt").Lte(now))
+	if filter.ProviderID != 0 {
+		calQuery = calQuery.Where("ProviderID", filter.ProviderID)
+	}
+	if filter.ModelID != 0 {
+		calQuery = calQuery.Where("ModelID", filter.ModelID)
+	}
+	if filter.AssistantID != 0 {
+		calQuery = calQuery.Where("AssistantID", filter.AssistantID)
+	}
+	if filter.Source != "" {
+		calQuery = calQuery.Where("Source", filter.Source)
+	}
+	calRows, err := calQuery.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	providerNames := map[uint64]string{}
 	if providers, err := state.Kit.DB().Use[model.Provider]().Select("ID", "Name").Get(ctx); err == nil {
 		for _, p := range providers {
@@ -284,6 +305,12 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 	byAssistant := map[string]*agg{}
 	bySource := map[string]*agg{}
 	calDayCounts := map[string]int64{}
+	for _, row := range calRows {
+		created := row.CreatedAt.UTC()
+		if !created.Before(calendarStart) && !created.After(now) {
+			calDayCounts[created.Format("2006-01-02")]++
+		}
+	}
 	var hourly [7][24]int64
 
 	for _, row := range rows {
@@ -293,12 +320,6 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 			total = row.PromptTokens + row.CompletionTokens
 		}
 		isErr := row.Status == "error" || row.Error != ""
-
-		// Calendar heatmap (last 52 weeks up to now)
-		if !created.Before(calendarStart) && !created.After(now) {
-			dayKey := created.Format("2006-01-02")
-			calDayCounts[dayKey]++
-		}
 
 		// Previous period for delta %
 		if !created.Before(prevStart) && created.Before(filter.Start) {

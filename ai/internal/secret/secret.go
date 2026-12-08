@@ -10,15 +10,44 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
-var ErrKeyRequired = errors.New("set AULA_AI_ENCRYPTION_KEY to store provider credentials")
+var (
+	ErrKeyRequired = errors.New("set AULA_AI_ENCRYPTION_KEY to store provider credentials")
+
+	defaultKeyMu sync.RWMutex
+	defaultKey   []byte
+)
 
 type Codec struct{ Key []byte }
+
+func setDefaultKey(key []byte) {
+	defaultKeyMu.Lock()
+	defer defaultKeyMu.Unlock()
+	if len(key) == 0 {
+		defaultKey = nil
+		return
+	}
+	defaultKey = append([]byte(nil), key...)
+}
+
+func defaultCodec() *Codec {
+	if key := encryptionKey(); len(key) > 0 {
+		return &Codec{Key: key}
+	}
+	defaultKeyMu.RLock()
+	defer defaultKeyMu.RUnlock()
+	if len(defaultKey) > 0 {
+		return &Codec{Key: append([]byte(nil), defaultKey...)}
+	}
+	return &Codec{}
+}
 
 // Load uses an explicit environment key or creates a persistent project key.
 func Load(root string) (*Codec, error) {
 	if key := encryptionKey(); len(key) > 0 {
+		setDefaultKey(key)
 		return &Codec{Key: key}, nil
 	}
 	if root == "" {
@@ -59,10 +88,11 @@ func Load(root string) (*Codec, error) {
 	if len(data) != 32 {
 		return nil, errors.New("ai: project encryption key must contain 32 bytes")
 	}
+	setDefaultKey(data)
 	return &Codec{Key: data}, nil
 }
 
-func Encrypt(value string) (string, error) { return (&Codec{Key: encryptionKey()}).Encrypt(value) }
+func Encrypt(value string) (string, error) { return defaultCodec().Encrypt(value) }
 func (codec *Codec) Encrypt(value string) (string, error) {
 	if value == "" {
 		return "", nil
@@ -86,7 +116,7 @@ func (codec *Codec) Encrypt(value string) (string, error) {
 	sealed := gcm.Seal(nonce, nonce, []byte(value), nil)
 	return base64.RawStdEncoding.EncodeToString(sealed), nil
 }
-func Decrypt(value string) (string, error) { return (&Codec{Key: encryptionKey()}).Decrypt(value) }
+func Decrypt(value string) (string, error) { return defaultCodec().Decrypt(value) }
 func (codec *Codec) Decrypt(value string) (string, error) {
 	if value == "" {
 		return "", nil
