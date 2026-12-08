@@ -14,7 +14,7 @@ Apple M4 Pro，Go 1.27.4，单个 Go 逻辑处理器（`-cpu=1`），`-benchtime
 | `BenchmarkListChunksPage`（2,000 分片取第 2 页 30 条） | 3,684.61 µs | 582.18 µs | 6.33× | 1,080,306 → 46,621 B/op |
 | `BenchmarkUsageStats`（3,000 条 360 天记录查近 7 天） | 5,724.11 µs | 675.73 µs | 8.47× | 1,798,543 → 131,479 B/op |
 
-在 `/Volumes/Web/aula-starter` 工作区执行以下基准命令复现上述数据：
+在 `aula-starter` 工作区执行以下基准命令复现上述数据：
 
 ```sh
 go test -run '^$' -bench 'Benchmark(FinalizePreview_2000Chunks|BleveIndexChunks_2000|GseTokenize)$' -benchmem -benchtime=250ms -count=5 -cpu=1 github.com/duxweb/aula-modules/knowledge/internal/service
@@ -41,7 +41,7 @@ go test -run '^$' -bench 'BenchmarkUsageStats$' -benchmem -benchtime=250ms -coun
 
 ## 验证范围
 
-在 `/Volumes/Web/aula-starter` 工作区完整通过 `go test -race -count=1 github.com/duxweb/aula-modules/...` 与 `go vet github.com/duxweb/aula-modules/...`，所有新增回归测试均通过。实测覆盖本地 SQLite 与内存队列，未在本次覆盖多节点 MySQL/PostgreSQL 主从延迟及真实外部模型网络抖动场景。
+在 `aula-starter` 工作区完整通过 `go test -race -count=1 github.com/duxweb/aula-modules/...` 与 `go vet github.com/duxweb/aula-modules/...`，所有新增回归测试均通过。实测覆盖本地 SQLite 与内存队列，未在本次覆盖多节点 MySQL/PostgreSQL 主从延迟及真实外部模型网络抖动场景。
 
 ## 架构深度重构
 

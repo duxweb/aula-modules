@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" role="img" aria-labelledby="am-hero-zh-title am-hero-zh-desc">
+  <title id="am-hero-zh-title">Aula 官方业务模块集 — 可插拔 Go 业务模块目录</title>
+  <desc id="am-hero-zh-desc">展示六个独立版本的 Aula 官方 Go 业务模块：system、install、ai、knowledge、data 与 extensions。</desc>
+  <defs>
+    <linearGradient id="am-zh-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#111827" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+    <linearGradient id="am-zh-accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#14B8A6" />
+      <stop offset="100%" stop-color="#A855F7" />
+    </linearGradient>
+    <pattern id="am-zh-dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#334155" opacity="0.65" />
+    </pattern>
+  </defs>
+
+  <rect x="0" y="0" width="1200" height="420" rx="16" fill="url(#am-zh-bg)" />
+  <rect x="1" y="1" width="1198" height="418" rx="15" fill="url(#am-zh-dots)" stroke="#1F2937" stroke-width="1.5" />
+
+  <rect x="52" y="46" width="140" height="4" rx="2" fill="url(#am-zh-accent)" />
+
+  <text x="52" y="102" fill="#F9FAFB" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" letter-spacing="-0.8">Aula Modules</text>
+  <rect x="52" y="122" width="256" height="34" rx="8" fill="#1F2937" stroke="#14B8A6" stroke-width="1.4" />
+  <text x="180" y="145" text-anchor="middle" fill="#5EEAD4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="600">6 个独立 Go 模块 · 契约解耦</text>
+
+  <text x="52" y="198" fill="#E5E7EB" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="24" font-weight="600">可组合的 Aula 官方业务模块集</text>
+  <text x="52" y="232" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="20">数据模型隔离在各模块 internal/，跨模块通过</text>
+  <text x="52" y="262" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="20">公开 contract 协作，自带 Lumi 管理端页面。</text>
+
+  <rect x="52" y="294" width="218" height="38" rx="8" fill="#1F2937" stroke="#374151" stroke-width="1.2" />
+  <text x="161" y="319" text-anchor="middle" fill="#F3F4F6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">TestModulePages</text>
+
+  <rect x="284" y="294" width="184" height="38" rx="8" fill="#1F2937" stroke="#A855F7" stroke-width="1.2" />
+  <text x="376" y="319" text-anchor="middle" fill="#D8B4FE" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">aula.Cache</text>
+
+  <rect x="52" y="344" width="218" height="38" rx="8" fill="#1F2937" stroke="#14B8A6" stroke-width="1.2" />
+  <text x="161" y="369" text-anchor="middle" fill="#5EEAD4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">Bleve + GSE 检索</text>
+
+  <rect x="284" y="344" width="184" height="38" rx="8" fill="#1F2937" stroke="#374151" stroke-width="1.2" />
+  <text x="376" y="369" text-anchor="middle" fill="#F3F4F6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">SQL 聚合统计</text>
+
+  <!-- Right column: 2x3 Pluggable Module-Tile Grid -->
+  <rect x="530" y="48" width="296" height="98" rx="12" fill="#1F2937" stroke="#14B8A6" stroke-width="1.6" />
+  <rect x="546" y="64" width="10" height="66" rx="5" fill="#14B8A6" />
+  <text x="572" y="92" fill="#F9FAFB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">system</text>
+  <text x="572" y="124" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">RBAC · 文件库 · 运维 · 多语言</text>
+
+  <rect x="848" y="48" width="296" height="98" rx="12" fill="#1F2937" stroke="#374151" stroke-width="1.5" />
+  <rect x="864" y="64" width="10" height="66" rx="5" fill="#14B8A6" opacity="0.7" />
+  <text x="890" y="92" fill="#F9FAFB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">install</text>
+  <text x="890" y="124" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">令牌保护的初始化安装向导</text>
+
+  <rect x="530" y="162" width="296" height="98" rx="12" fill="#1F2937" stroke="#A855F7" stroke-width="1.6" />
+  <rect x="546" y="178" width="10" height="66" rx="5" fill="#A855F7" />
+  <text x="572" y="206" fill="#F9FAFB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">ai</text>
+  <text x="572" y="238" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">模型路由 · MCP · 技能 · 用量</text>
+
+  <rect x="848" y="162" width="296" height="98" rx="12" fill="#1F2937" stroke="#A855F7" stroke-width="1.6" />
+  <rect x="864" y="178" width="10" height="66" rx="5" fill="#A855F7" />
+  <text x="890" y="206" fill="#F9FAFB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">knowledge</text>
+  <text x="890" y="238" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">Bleve + GSE · 异步索引队列</text>
+
+  <rect x="530" y="276" width="296" height="98" rx="12" fill="#1F2937" stroke="#14B8A6" stroke-width="1.5" />
+  <rect x="546" y="292" width="10" height="66" rx="5" fill="#14B8A6" />
+  <text x="572" y="320" fill="#F9FAFB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">data</text>
+  <text x="572" y="352" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">自定义内容模型 · 报表导出</text>
+
+  <rect x="848" y="276" width="296" height="98" rx="12" fill="#1F2937" stroke="#374151" stroke-width="1.5" />
+  <rect x="864" y="292" width="10" height="66" rx="5" fill="#A855F7" opacity="0.7" />
+  <text x="890" y="320" fill="#F9FAFB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">extensions</text>
+  <text x="890" y="352" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">插件市场 · 源配置管理</text>
+</svg>

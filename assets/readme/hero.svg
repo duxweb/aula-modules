@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" role="img" aria-labelledby="am-hero-title am-hero-desc">
+  <title id="am-hero-title">Aula Official Modules — Composable Go Business Modules</title>
+  <desc id="am-hero-desc">Composable module-tile grid banner showcasing the six independently versioned Aula Go modules: system, install, ai, knowledge, data, and extensions.</desc>
+  <defs>
+    <linearGradient id="am-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#111827" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+    <linearGradient id="am-accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#14B8A6" />
+      <stop offset="100%" stop-color="#A855F7" />
+    </linearGradient>
+    <pattern id="am-dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#334155" opacity="0.65" />
+    </pattern>
+  </defs>
+
+  <!-- Outer rounded container -->
+  <rect x="0" y="0" width="1200" height="420" rx="16" fill="url(#am-bg)" />
+  <rect x="1" y="1" width="1198" height="418" rx="15" fill="url(#am-dots)" stroke="#1F2937" stroke-width="1.5" />
+
+  <!-- Top accent bar -->
+  <rect x="52" y="46" width="140" height="4" rx="2" fill="url(#am-accent)" />
+
+  <!-- Left column: Title & positioning -->
+  <text x="52" y="102" fill="#F9FAFB" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" letter-spacing="-0.8">Aula Modules</text>
+  <rect x="52" y="122" width="248" height="34" rx="8" fill="#1F2937" stroke="#14B8A6" stroke-width="1.4" />
+  <text x="176" y="145" text-anchor="middle" fill="#5EEAD4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="600">6 Go Modules · Contracted</text>
+
+  <text x="52" y="198" fill="#E5E7EB" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="24" font-weight="600">Composable official business modules</text>
+  <text x="52" y="230" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="20">Independently versioned Go modules with private</text>
+  <text x="52" y="260" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="20">internal/ models, public contracts, and Lumi UI.</text>
+
+  <!-- Proof pills -->
+  <rect x="52" y="294" width="218" height="38" rx="8" fill="#1F2937" stroke="#374151" stroke-width="1.2" />
+  <text x="161" y="319" text-anchor="middle" fill="#F3F4F6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">TestModulePages</text>
+
+  <rect x="284" y="294" width="184" height="38" rx="8" fill="#1F2937" stroke="#A855F7" stroke-width="1.2" />
+  <text x="376" y="319" text-anchor="middle" fill="#D8B4FE" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">aula.Cache</text>
+
+  <rect x="52" y="344" width="218" height="38" rx="8" fill="#1F2937" stroke="#14B8A6" stroke-width="1.2" />
+  <text x="161" y="369" text-anchor="middle" fill="#5EEAD4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">Bleve + GSE RAG</text>
+
+  <rect x="284" y="344" width="184" height="38" rx="8" fill="#1F2937" stroke="#374151" stroke-width="1.2" />
+  <text x="376" y="369" text-anchor="middle" fill="#F3F4F6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">SQL-First Ops</text>
+
+  <!-- Right column: 2x3 Pluggable Module-Tile Grid -->
+  <!-- Tile 1: system -->
+  <rect x="530" y="48" width="296" height="98" rx="12" fill="#1F2937" stroke="#14B8A6" stroke-width="1.6" />
+  <rect x="546" y="64" width="10" height="66" rx="5" fill="#14B8A6" />
+  <text x="572" y="92" fill="#F9FAFB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">system</text>
+  <text x="572" y="124" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">RBAC · Files · Ops · i18n</text>
+
+  <!-- Tile 2: install -->
+  <rect x="848" y="48" width="296" height="98" rx="12" fill="#1F2937" stroke="#374151" stroke-width="1.5" />
+  <rect x="864" y="64" width="10" height="66" rx="5" fill="#14B8A6" opacity="0.7" />
+  <text x="890" y="92" fill="#F9FAFB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">install</text>
+  <text x="890" y="124" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">Token-Gated Setup Wizard</text>
+
+  <!-- Tile 3: ai -->
+  <rect x="530" y="162" width="296" height="98" rx="12" fill="#1F2937" stroke="#A855F7" stroke-width="1.6" />
+  <rect x="546" y="178" width="10" height="66" rx="5" fill="#A855F7" />
+  <text x="572" y="206" fill="#F9FAFB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">ai</text>
+  <text x="572" y="238" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">Models · MCP · Skills · Usage</text>
+
+  <!-- Tile 4: knowledge -->
+  <rect x="848" y="162" width="296" height="98" rx="12" fill="#1F2937" stroke="#A855F7" stroke-width="1.6" />
+  <rect x="864" y="178" width="10" height="66" rx="5" fill="#A855F7" />
+  <text x="890" y="206" fill="#F9FAFB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">knowledge</text>
+  <text x="890" y="238" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">Bleve + GSE · Async Queue</text>
+
+  <!-- Tile 5: data -->
+  <rect x="530" y="276" width="296" height="98" rx="12" fill="#1F2937" stroke="#14B8A6" stroke-width="1.5" />
+  <rect x="546" y="292" width="10" height="66" rx="5" fill="#14B8A6" />
+  <text x="572" y="320" fill="#F9FAFB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">data</text>
+  <text x="572" y="352" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">Content Models · Reports</text>
+
+  <!-- Tile 6: extensions -->
+  <rect x="848" y="276" width="296" height="98" rx="12" fill="#1F2937" stroke="#374151" stroke-width="1.5" />
+  <rect x="864" y="292" width="10" height="66" rx="5" fill="#A855F7" opacity="0.7" />
+  <text x="890" y="320" fill="#F9FAFB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">extensions</text>
+  <text x="890" y="352" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18">Marketplace · Sources</text>
+</svg>
