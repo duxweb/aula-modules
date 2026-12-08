@@ -12,12 +12,12 @@ import {
 } from './shared.js'
 
 const STYLE = `
-.ai-usage__toolbar{display:flex;flex-direction:column;gap:var(--lumi-space-2)}
-.ai-usage__toolbar-row{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap}
-.ai-usage__toolbar-filters{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
-.ai-usage__range{min-width:15rem;flex:0 1 auto}
-.ai-usage__select{min-width:7.5rem;flex:0 1 auto}
-.ai-usage__filter{min-width:10.5rem;flex:1 1 10.5rem;max-width:16rem}
+.ai-usage__toolbar{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);flex-wrap:wrap}
+.ai-usage__toolbar-group{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
+.ai-usage__range{width:13.75rem;flex:none}
+.ai-usage__select{width:5.5rem;flex:none}
+.ai-usage__filter{width:8.5rem;flex:none}
+.ai-usage__filter--source{width:7.5rem;flex:none}
 .ai-usage__body{display:flex;flex-direction:column;gap:var(--lumi-space-4);transition:opacity 0.18s ease}
 .ai-usage__body--loading{opacity:0.55;pointer-events:none}
 .ai-usage__trend-group{display:flex;align-items:center;justify-content:flex-start;margin-bottom:var(--lumi-space-3)}
@@ -216,9 +216,10 @@ export default function (runtime) {
         ? h(admin.LumiLoadingState, null)
         : h('div', { className: 'flex flex-col gap-4' },
             h('div', { className: 'ai-usage__toolbar' },
-              h('div', { className: 'ai-usage__toolbar-row' },
+              h('div', { className: 'ai-usage__toolbar-group' },
                 h(admin.LumiSegmented, {
                   value: preset,
+                  size: 'sm',
                   options: [
                     { value: 'today', label: t('ai.usage.today', 'Today') },
                     { value: '7d', label: t('ai.usage.last7d', '7d') },
@@ -227,28 +228,21 @@ export default function (runtime) {
                   ],
                   onChange: pickPreset,
                 }),
-                h('div', { className: 'flex items-center gap-2 flex-wrap' },
-                  h('div', { className: 'ai-usage__range' },
-                    h(ui.LumiDateRangePicker, {
-                      value: range.start && range.end ? [range.start, range.end] : null,
-                      onChange: (next) => {
-                        if (Array.isArray(next) && next[0] && next[1]) {
-                          setPreset('')
-                          setRange({ start: next[0], end: next[1] })
-                        }
-                      },
-                    })),
-                  h(ui.LumiButton, {
-                    icon: 'refresh',
-                    label: t('ai.action.refresh', 'Refresh'),
-                    appearance: 'outline',
+                h('div', { className: 'ai-usage__range' },
+                  h(ui.LumiDateRangePicker, {
                     size: 'sm',
-                    loading: loadingStats,
-                    onClick: () => void loadStats(),
+                    value: range.start && range.end ? [range.start, range.end] : null,
+                    onChange: (next) => {
+                      if (Array.isArray(next) && next[0] && next[1]) {
+                        setPreset('')
+                        setRange({ start: next[0], end: next[1] })
+                      }
+                    },
                   }))),
-              h('div', { className: 'ai-usage__toolbar-filters' },
+              h('div', { className: 'ai-usage__toolbar-group' },
                 h('div', { className: 'ai-usage__select' },
                   h(ui.LumiSelect, {
+                    size: 'sm',
                     value: granularity,
                     options: [
                       { value: 'hour', label: t('ai.usage.byHour', 'Hourly') },
@@ -260,6 +254,7 @@ export default function (runtime) {
                   })),
                 h('div', { className: 'ai-usage__filter' },
                   h(ui.LumiSelect, {
+                    size: 'sm',
                     value: assistantId || null,
                     clearable: true,
                     placeholder: t('ai.usage.allAgents', 'All agents'),
@@ -268,14 +263,16 @@ export default function (runtime) {
                   })),
                 h('div', { className: 'ai-usage__filter' },
                   h(ui.LumiSelect, {
+                    size: 'sm',
                     value: modelId || null,
                     clearable: true,
                     placeholder: t('ai.usage.allModels', 'All models'),
                     options: filterMeta.models || [],
                     onChange: val => setModelId(val || ''),
                   })),
-                h('div', { className: 'ai-usage__filter' },
+                h('div', { className: 'ai-usage__filter ai-usage__filter--source' },
                   h(ui.LumiSelect, {
+                    size: 'sm',
                     value: source || null,
                     clearable: true,
                     placeholder: t('ai.usage.allSources', 'All sources'),

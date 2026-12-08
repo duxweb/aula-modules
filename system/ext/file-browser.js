@@ -146,7 +146,7 @@ const STYLE = `
 .aula-fb--page .aula-fb__sidebar{flex:0 0 13.75rem;width:13.75rem;border:0;border-inline-end:1px solid var(--border);border-radius:0;background:var(--lumi-surface-subtle);overflow:hidden}
 .aula-fb--page .aula-fb__sidebar-head{height:3rem;min-height:3rem;padding:0 var(--lumi-space-2) 0 var(--lumi-space-4);border-bottom:1px solid var(--border)}
 .aula-fb--page .aula-fb__sidebar-body{padding:var(--lumi-space-2) var(--lumi-space-2) var(--lumi-space-3)}
-.aula-fb--page .aula-fb__cat[data-active]{background:var(--lumi-selected-bg);box-shadow:inset 2px 0 0 var(--foreground)}
+.aula-fb--page .aula-fb__cat[data-active]{background:var(--lumi-selected-bg)}
 .aula-fb--page .aula-fb__pane{gap:0;background:var(--card)}
 .aula-fb__page-tools{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap;min-height:3rem;padding:var(--lumi-space-2) var(--lumi-space-4);border-bottom:1px solid var(--border);background:var(--card);min-width:0}
 .aula-fb__page-tools-start{display:flex;align-items:center;gap:var(--lumi-space-2);flex:1 1 auto;min-width:0}
