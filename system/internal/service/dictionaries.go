@@ -6,7 +6,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -183,19 +182,7 @@ type dictCacheKey struct {
 	code string
 }
 
-type dictCacheEntry struct {
-	entries   []aula.DictionaryEntry
-	expiresAt time.Time
-}
-
-type dictEntryCache struct {
-	mu    sync.RWMutex
-	items map[dictCacheKey]dictCacheEntry
-}
-
-var sharedDictCache = &dictEntryCache{
-	items: make(map[dictCacheKey]dictCacheEntry),
-}
+var sharedDictCache = aula.NewCache[dictCacheKey, []aula.DictionaryEntry](dictCacheMaxEntries, dictCacheTTL)
 
 func cloneDictEntries(src []aula.DictionaryEntry) []aula.DictionaryEntry {
 	if len(src) == 0 {
@@ -215,85 +202,36 @@ func cloneDictEntries(src []aula.DictionaryEntry) []aula.DictionaryEntry {
 	return out
 }
 
-func (c *dictEntryCache) get(db *oro.DB, code string) ([]aula.DictionaryEntry, bool) {
-	if db == nil || code == "" {
-		return nil, false
-	}
-	now := time.Now()
-	c.mu.RLock()
-	item, ok := c.items[dictCacheKey{db: db, code: code}]
-	c.mu.RUnlock()
-	if !ok || now.After(item.expiresAt) {
-		return nil, false
-	}
-	return cloneDictEntries(item.entries), true
-}
-
-func (c *dictEntryCache) set(db *oro.DB, code string, entries []aula.DictionaryEntry) {
-	if db == nil || code == "" {
-		return
-	}
-	now := time.Now()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.items) >= dictCacheMaxEntries {
-		for k, v := range c.items {
-			if now.After(v.expiresAt) {
-				delete(c.items, k)
-			}
-		}
-		if len(c.items) >= dictCacheMaxEntries {
-			// Evict earliest-expiring entry to stay strictly bounded.
-			var oldestKey dictCacheKey
-			var oldestTime time.Time
-			first := true
-			for k, v := range c.items {
-				if first || v.expiresAt.Before(oldestTime) {
-					oldestKey = k
-					oldestTime = v.expiresAt
-					first = false
-				}
-			}
-			if !first {
-				delete(c.items, oldestKey)
-			}
-		}
-	}
-	c.items[dictCacheKey{db: db, code: code}] = dictCacheEntry{
-		entries:   cloneDictEntries(entries),
-		expiresAt: now.Add(dictCacheTTL),
-	}
-}
-
-func (c *dictEntryCache) invalidate(db *oro.DB, code string) {
-	if db == nil || code == "" {
-		return
-	}
-	c.mu.Lock()
-	delete(c.items, dictCacheKey{db: db, code: code})
-	c.mu.Unlock()
-}
-
 func (dicts *Dictionaries) invalidate(code string) {
-	if dicts == nil || dicts.kit == nil {
+	if dicts == nil || dicts.kit == nil || code == "" {
 		return
 	}
-	sharedDictCache.invalidate(dicts.kit.DB(), code)
+	if db := dicts.kit.DB(); db != nil {
+		sharedDictCache.Delete(dictCacheKey{db: db, code: code})
+	}
 }
 
 // Stored answers aula.DictionariesGet with a bounded TTL in-memory cache.
 func (dicts *Dictionaries) Stored(ctx context.Context, code string) ([]aula.DictionaryEntry, error) {
 	db := dicts.kit.DB()
-	if cached, ok := sharedDictCache.get(db, code); ok {
-		return cached, nil
+	if db == nil || code == "" {
+		rows, err := dicts.Items(ctx, code)
+		if err != nil {
+			return nil, err
+		}
+		return Entries(rows), nil
 	}
-	rows, err := dicts.Items(ctx, code)
+	entries, err := sharedDictCache.GetOrLoad(ctx, dictCacheKey{db: db, code: code}, func(ctx context.Context) ([]aula.DictionaryEntry, error) {
+		rows, err := dicts.Items(ctx, code)
+		if err != nil {
+			return nil, err
+		}
+		return cloneDictEntries(Entries(rows)), nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	entries := Entries(rows)
-	sharedDictCache.set(db, code, entries)
-	return entries, nil
+	return cloneDictEntries(entries), nil
 }
 
 func (dicts *Dictionaries) check(input DictionaryInput) (DictionaryInput, error) {

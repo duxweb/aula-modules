@@ -1,5 +1,7 @@
 // Queue monitor: multi-worker & queue real-time statistics plus persisted job
 // execution history with payload inspection, retry, and cleanup.
+import { formatDateTime, formatDuration as formatDurationMs, getUseAccess } from './shared.js'
+
 const STYLE = `
 .sys-q__overview{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.45fr);gap:var(--lumi-space-4);align-items:stretch}
 .sys-q__perf-card,.sys-q__perf-card>[data-slot="card"],.sys-q__perf-card [data-slot="card-content"]{display:flex;flex-direction:column;flex:1}
@@ -46,20 +48,7 @@ function formatSpeed(perMin) {
   return `${trimDecimal(v.toFixed(1))} /min`
 }
 
-function formatDuration(ms) {
-  const n = Number(ms) || 0
-  if (n <= 0) return '-'
-  if (n < 1000) return `${n} ms`
-  if (n < 60000) return `${(n / 1000).toFixed(n < 10000 ? 2 : 1)} s`
-  return `${(n / 60000).toFixed(1)} m`
-}
-
-function formatDateTime(value) {
-  if (!value) return '-'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return String(value)
-  return date.toLocaleString()
-}
+const formatDuration = ms => formatDurationMs(ms, '-')
 
 function prettyJSON(raw) {
   if (!raw) return '{}'
@@ -87,7 +76,7 @@ export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
-  const useAccess = runtime.lumi.useAccess ?? (() => () => true)
+  const useAccess = getUseAccess(runtime)
 
   return function QueuesPage() {
     const lumi = runtime.lumi.useLumi()

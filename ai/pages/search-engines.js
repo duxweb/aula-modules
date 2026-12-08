@@ -1,12 +1,12 @@
 // Search engines management: configure multiple free or API-key web search
 // providers with priority failover, live testing, and agent web.search tool access.
+import { failureText, getUseAccess, parseOptions, serializeOptions } from './shared.js'
 
 export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
-  const useAccess = runtime.lumi.useAccess ?? (() => () => true)
-  const failureText = (t, failure) => t('ai.error.' + (failure?.raw?.error ?? failure?.code ?? 'unknown'), failure?.message || 'Request failed')
+  const useAccess = getUseAccess(runtime)
 
   const DRIVER_OPTION_HINTS = {
     duckduckgo: { key: 'region', val: 'wt-wt', keys: 'region (wt-wt / cn-zh)' },
@@ -18,33 +18,6 @@ export default function (runtime) {
     bing: { key: 'mkt', val: 'zh-CN', keys: 'mkt (zh-CN / en-US)' },
     brave: { key: 'country', val: 'CN', keys: 'country, search_lang' },
     serper: { key: 'gl', val: 'cn', keys: 'gl, hl' },
-  }
-
-  function parseOptions(raw) {
-    if (!raw || typeof raw !== 'string') return []
-    try {
-      const parsed = JSON.parse(raw)
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return []
-      return Object.entries(parsed).map(([name, value], idx) => ({
-        _id: 'opt-' + idx,
-        name,
-        value: value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value),
-      }))
-    }
-    catch {
-      return []
-    }
-  }
-
-  function serializeOptions(rows) {
-    if (!Array.isArray(rows) || rows.length === 0) return ''
-    const obj = {}
-    for (const row of rows) {
-      const key = String(row?.name ?? '').trim()
-      if (!key) continue
-      obj[key] = String(row?.value ?? '').trim()
-    }
-    return Object.keys(obj).length ? JSON.stringify(obj) : ''
   }
 
   function SearchEngineDrawer({ initial, drivers, editable, onClose, onSaved }) {

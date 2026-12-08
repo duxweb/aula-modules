@@ -14,13 +14,11 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula/market"
 	"go.yaml.in/yaml/v4"
-	"golang.org/x/sync/singleflight"
 )
 
 const defaultMarketCacheTTL = 60 * time.Second
@@ -40,24 +38,11 @@ func shouldRefreshMarket(ctx context.Context) bool {
 	return v
 }
 
-type cachedBytesEntry struct {
-	data      []byte
-	expiresAt time.Time
-}
-
-type cachedGitHubSkillsEntry struct {
-	items     []SkillMarketEntry
-	expiresAt time.Time
-}
+const defaultMarketCacheMaxEntries = 256
 
 type marketIndexCache struct {
-	mu           sync.RWMutex
-	ttl          time.Duration
-	gen          uint64
-	jsonEntries  map[string]cachedBytesEntry
-	ghEntries    map[string]cachedGitHubSkillsEntry
-	jsonFlight   singleflight.Group
-	githubFlight singleflight.Group
+	jsonCache *aula.Cache[string, []byte]
+	ghCache   *aula.Cache[string, []SkillMarketEntry]
 }
 
 func newMarketIndexCache(ttl time.Duration) *marketIndexCache {
@@ -65,18 +50,14 @@ func newMarketIndexCache(ttl time.Duration) *marketIndexCache {
 		ttl = defaultMarketCacheTTL
 	}
 	return &marketIndexCache{
-		ttl:         ttl,
-		jsonEntries: map[string]cachedBytesEntry{},
-		ghEntries:   map[string]cachedGitHubSkillsEntry{},
+		jsonCache: aula.NewCache[string, []byte](defaultMarketCacheMaxEntries, ttl),
+		ghCache:   aula.NewCache[string, []SkillMarketEntry](defaultMarketCacheMaxEntries, ttl),
 	}
 }
 
 func (c *marketIndexCache) invalidate() {
-	c.mu.Lock()
-	c.gen++
-	clear(c.jsonEntries)
-	clear(c.ghEntries)
-	c.mu.Unlock()
+	c.jsonCache.Clear()
+	c.ghCache.Clear()
 }
 
 func marketCacheKey(kind, target, token string) string {
@@ -85,116 +66,44 @@ func marketCacheKey(kind, target, token string) string {
 }
 
 func (c *marketIndexCache) getJSON(ctx context.Context, rawURL, token string, bypass bool, loader func(context.Context) ([]byte, error)) ([]byte, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	key := marketCacheKey("json", rawURL, token)
-	now := time.Now()
-	if !bypass {
-		c.mu.RLock()
-		entry, ok := c.jsonEntries[key]
-		c.mu.RUnlock()
-		if ok && now.Before(entry.expiresAt) {
-			return bytes.Clone(entry.data), nil
-		}
-	}
-
-	c.mu.RLock()
-	startGen := c.gen
-	ttl := c.ttl
-	c.mu.RUnlock()
-
-	flightKey := key
 	if bypass {
-		flightKey = fmt.Sprintf("refresh:%d:%s", startGen, key)
+		c.jsonCache.Delete(key)
 	}
-	v, err, _ := c.jsonFlight.Do(flightKey, func() (any, error) {
-		if !bypass {
-			c.mu.RLock()
-			entry, ok := c.jsonEntries[key]
-			c.mu.RUnlock()
-			if ok && time.Now().Before(entry.expiresAt) {
-				return bytes.Clone(entry.data), nil
-			}
-		}
+	data, err := c.jsonCache.GetOrLoad(ctx, key, func(ctx context.Context) ([]byte, error) {
 		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
-		data, err := loader(fetchCtx)
+		raw, err := loader(fetchCtx)
 		if err != nil {
 			return nil, err
 		}
-		cloned := bytes.Clone(data)
-		c.mu.Lock()
-		if c.gen == startGen {
-			c.jsonEntries[key] = cachedBytesEntry{
-				data:      cloned,
-				expiresAt: time.Now().Add(ttl),
-			}
-		}
-		c.mu.Unlock()
-		return cloned, nil
+		return bytes.Clone(raw), nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return bytes.Clone(v.([]byte)), nil
+	return bytes.Clone(data), nil
 }
 
 func (c *marketIndexCache) getGitHubSkills(ctx context.Context, gh githubRepoRef, token string, bypass bool, loader func(context.Context) ([]SkillMarketEntry, error)) ([]SkillMarketEntry, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	target := gh.Owner + "/" + gh.Repo + "@" + gh.Ref + ":" + gh.Subpath
 	key := marketCacheKey("gh", target, token)
-	now := time.Now()
-	if !bypass {
-		c.mu.RLock()
-		entry, ok := c.ghEntries[key]
-		c.mu.RUnlock()
-		if ok && now.Before(entry.expiresAt) {
-			return slices.Clone(entry.items), nil
-		}
-	}
-
-	c.mu.RLock()
-	startGen := c.gen
-	ttl := c.ttl
-	c.mu.RUnlock()
-
-	flightKey := key
 	if bypass {
-		flightKey = fmt.Sprintf("refresh:%d:%s", startGen, key)
+		c.ghCache.Delete(key)
 	}
-	v, err, _ := c.githubFlight.Do(flightKey, func() (any, error) {
-		if !bypass {
-			c.mu.RLock()
-			entry, ok := c.ghEntries[key]
-			c.mu.RUnlock()
-			if ok && time.Now().Before(entry.expiresAt) {
-				return slices.Clone(entry.items), nil
-			}
-		}
+	items, err := c.ghCache.GetOrLoad(ctx, key, func(ctx context.Context) ([]SkillMarketEntry, error) {
 		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 		defer cancel()
-		items, err := loader(fetchCtx)
+		loaded, err := loader(fetchCtx)
 		if err != nil {
 			return nil, err
 		}
-		cloned := slices.Clone(items)
-		c.mu.Lock()
-		if c.gen == startGen {
-			c.ghEntries[key] = cachedGitHubSkillsEntry{
-				items:     cloned,
-				expiresAt: time.Now().Add(ttl),
-			}
-		}
-		c.mu.Unlock()
-		return cloned, nil
+		return slices.Clone(loaded), nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return slices.Clone(v.([]SkillMarketEntry)), nil
+	return slices.Clone(items), nil
 }
 
 // InvalidateMarketCache clears all cached remote market index responses.

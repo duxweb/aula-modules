@@ -1,3 +1,5 @@
+import { usageSourceOptions } from './shared.js'
+
 const STYLE = `
 .ai-logs__err-icon{display:inline-flex;align-items:center;justify-content:center;padding:2px;border-radius:var(--lumi-radius-item);color:var(--lumi-text-danger);cursor:help}
 .ai-logs__err-icon:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
@@ -83,12 +85,7 @@ export default function (runtime) {
       return () => window.removeEventListener('lumi:data-mutated', onMutated)
     }, [load])
 
-    const sourceOptions = useMemo(() => [
-      { value: 'admin_chat', label: t('ai.usage.sourceAdmin', 'Admin chat') },
-      { value: 'user_chat', label: t('ai.usage.sourceUser', 'User chat') },
-      { value: 'external_api', label: t('ai.usage.sourceExternal', 'External API') },
-      { value: 'embedding', label: t('ai.usage.sourceEmbedding', 'Embedding') },
-    ], [t])
+    const sourceOptions = useMemo(() => usageSourceOptions(t), [t])
 
     const sourceValueMap = useMemo(() => Object.fromEntries(sourceOptions.map(item => [item.value, item.label])), [sourceOptions])
 

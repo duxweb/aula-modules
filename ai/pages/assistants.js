@@ -1,5 +1,7 @@
 // Assistants management: list with tinted icon tiles, type filter views,
 // and an xl tabbed drawer for identity, draggable multi-model routing, and capabilities.
+import { failureText, fieldErrors, getUseAccess } from './shared.js'
+
 const STYLE = `
 .ai-asst__search{width:min(17.5rem,100%)}
 .ai-asst__preview{display:flex;align-items:center;gap:var(--lumi-space-3);padding:var(--lumi-space-3) var(--lumi-space-4);border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:color-mix(in oklab,var(--muted) 45%,var(--popover))}
@@ -19,10 +21,7 @@ export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
-  const useAccess = runtime.lumi.useAccess ?? (() => () => true)
-
-  const failureText = (t, failure) => t('ai.error.' + (failure?.raw?.error ?? failure?.code ?? 'unknown'), failure?.message || 'Request failed')
-  const fieldErrors = failure => Object.fromEntries((Array.isArray(failure?.errors) ? failure.errors : []).map(item => [item.path, item.message]))
+  const useAccess = getUseAccess(runtime)
 
   function buildToolTree(tools, t) {
     const groups = new Map()

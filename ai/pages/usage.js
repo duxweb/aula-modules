@@ -1,6 +1,16 @@
 // Dedicated AI usage analytics dashboard: KPIs (including TTFT & throughput),
 // multi-series / multi-metric trend chart, model/source/agent breakdowns,
 // and width-responsive calendar & weekday-by-hour heatmaps.
+import {
+  formatCompact,
+  formatDuration,
+  formatISO,
+  formatThroughput,
+  rangeForPreset,
+  trimDecimal,
+  usageSourceOptions,
+} from './shared.js'
+
 const STYLE = `
 .ai-usage__range{width:14.75rem;flex:none}
 .ai-usage__select{width:6.5rem;flex:none}
@@ -26,64 +36,6 @@ const STYLE = `
 @media (max-width:640px){.ai-usage__overview{grid-template-columns:1fr}.ai-usage__gauges{grid-template-columns:1fr}.ai-usage__latencies{grid-template-columns:1fr}}
 `
 
-function formatISO(date) {
-  const y = date.getFullYear()
-  const m = String(date.getMonth() + 1).padStart(2, '0')
-  const d = String(date.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
-}
-
-function rangeForPreset(preset) {
-  const now = new Date()
-  const end = formatISO(now)
-  const start = new Date(now)
-  if (preset === 'today') return { start: end, end }
-  if (preset === '7d') { start.setDate(start.getDate() - 6); return { start: formatISO(start), end } }
-  if (preset === '30d') { start.setDate(start.getDate() - 29); return { start: formatISO(start), end } }
-  if (preset === 'month') { start.setDate(1); return { start: formatISO(start), end } }
-  start.setDate(start.getDate() - 6)
-  return { start: formatISO(start), end }
-}
-
-function trimDecimal(str) {
-  return str.includes('.') ? str.replace(/\.?0+$/, '') : str
-}
-
-function formatCompact(n) {
-  const v = Number(n) || 0
-  const abs = Math.abs(v)
-  const sign = v < 0 ? '-' : ''
-  if (abs >= 1_000_000_000) return sign + trimDecimal((abs / 1_000_000_000).toFixed(1)) + 'B'
-  if (abs >= 1_000_000) return sign + trimDecimal((abs / 1_000_000).toFixed(1)) + 'M'
-  if (abs >= 1_000) return sign + trimDecimal((abs / 1_000).toFixed(1)) + 'k'
-  return String(v)
-}
-
-function formatDuration(ms) {
-  const v = Number(ms) || 0
-  if (v <= 0) return '0 ms'
-  if (v < 1_000) return `${Math.round(v)} ms`
-  if (v < 10_000) return `${trimDecimal((v / 1_000).toFixed(2))} s`
-  if (v < 60_000) return `${trimDecimal((v / 1_000).toFixed(1))} s`
-  if (v < 3_600_000) {
-    const totalSec = Math.round(v / 1_000)
-    const min = Math.floor(totalSec / 60)
-    const sec = totalSec % 60
-    return sec === 0 ? `${min}m` : `${min}m ${sec}s`
-  }
-  const totalMin = Math.round(v / 60_000)
-  const hr = Math.floor(totalMin / 60)
-  const min = totalMin % 60
-  return min === 0 ? `${hr}h` : `${hr}h ${min}m`
-}
-
-function formatThroughput(tps) {
-  const v = Number(tps) || 0
-  if (v <= 0) return '0 tok/s'
-  if (v >= 1_000) return `${formatCompact(v)} tok/s`
-  return `${trimDecimal(v.toFixed(1))} tok/s`
-}
-
 export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useMemo, useRef, useState } = runtime.React
   const ui = runtime.ui
@@ -105,12 +57,10 @@ export default function (runtime) {
     const [stats, setStats] = useState(null)
     const [loadingStats, setLoadingStats] = useState(true)
 
-    const sourceLabel = useMemo(() => ({
-      admin_chat: t('ai.usage.sourceAdmin', 'Admin chat'),
-      user_chat: t('ai.usage.sourceUser', 'User chat'),
-      external_api: t('ai.usage.sourceExternal', 'External API'),
-      embedding: t('ai.usage.sourceEmbedding', 'Embedding'),
-    }), [t])
+    const sourceLabel = useMemo(
+      () => Object.fromEntries(usageSourceOptions(t).map(item => [item.value, item.label])),
+      [t],
+    )
 
     const dayLabels = useMemo(() => ({
       Mon: t('ai.usage.dayMon', 'Mon'),

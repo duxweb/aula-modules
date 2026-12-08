@@ -9,9 +9,9 @@ import (
 	"time"
 
 	einomodel "github.com/cloudwego/eino/components/model"
+	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/ai/internal/model"
 	"github.com/duxweb/oro"
-	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -36,18 +36,12 @@ type modelHealth struct {
 	cooldownUntil time.Time
 }
 
-type usageWindowCache struct {
-	fetchedAt time.Time
-	counts    map[uint64]int64
-}
-
 type modelRouterState struct {
 	mu            sync.Mutex
 	health        map[uint64]*modelHealth
 	rrCursor      map[uint64]int
 	smoothWeights map[uint64]map[uint64]int
-	usageCache    usageWindowCache
-	usageFlight   singleflight.Group
+	usageCache    *aula.Cache[string, map[uint64]int64]
 }
 
 func newModelRouterState() *modelRouterState {
@@ -55,6 +49,7 @@ func newModelRouterState() *modelRouterState {
 		health:        map[uint64]*modelHealth{},
 		rrCursor:      map[uint64]int{},
 		smoothWeights: map[uint64]map[uint64]int{},
+		usageCache:    aula.NewCache[string, map[uint64]int64](4, 5*time.Second),
 	}
 }
 
@@ -120,29 +115,11 @@ func (state *Service) AssistantModels(ctx context.Context, assistant *model.Assi
 }
 
 func (state *Service) recentGlobalUsage(ctx context.Context) map[uint64]int64 {
-	now := time.Now()
-	state.router.mu.Lock()
-	if now.Sub(state.router.usageCache.fetchedAt) < 5*time.Second && state.router.usageCache.counts != nil {
-		copied := cloneUsageCounts(state.router.usageCache.counts)
-		state.router.mu.Unlock()
-		return copied
-	}
-	state.router.mu.Unlock()
-
-	v, _, _ := state.router.usageFlight.Do("recent_global_usage", func() (any, error) {
-		now := time.Now()
-		state.router.mu.Lock()
-		if now.Sub(state.router.usageCache.fetchedAt) < 5*time.Second && state.router.usageCache.counts != nil {
-			copied := cloneUsageCounts(state.router.usageCache.counts)
-			state.router.mu.Unlock()
-			return copied, nil
-		}
-		state.router.mu.Unlock()
-
+	counts, _ := state.router.usageCache.GetOrLoad(ctx, "recent_global_usage", func(ctx context.Context) (map[uint64]int64, error) {
 		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 
-		cutoff := now.Add(-15 * time.Minute)
+		cutoff := time.Now().Add(-15 * time.Minute)
 		counts := map[uint64]int64{}
 		rows, err := state.Kit.DB().Table("ai_usage").
 			Select(
@@ -165,13 +142,10 @@ func (state *Service) recentGlobalUsage(ctx context.Context) map[uint64]int64 {
 				}
 			}
 		}
-		state.router.mu.Lock()
-		state.router.usageCache = usageWindowCache{fetchedAt: now, counts: counts}
-		state.router.mu.Unlock()
-		return cloneUsageCounts(counts), nil
+		return counts, nil
 	})
-	if m, ok := v.(map[uint64]int64); ok && m != nil {
-		return cloneUsageCounts(m)
+	if counts != nil {
+		return cloneUsageCounts(counts)
 	}
 	return map[uint64]int64{}
 }

@@ -1,5 +1,6 @@
 // Skills management: pure-text Agent Skills with on-demand or always injection,
 // reference files, and independent SKILL.md / ZIP / GitHub URL import.
+import { failureText, fieldErrors, getUseAccess } from './shared.js'
 
 const SWATCHES = ['#8b5cf6', '#3b82f6', '#6366f1', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#10b981', '#14b8a6', '#06b6d4']
 
@@ -7,9 +8,7 @@ export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useRef, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
-  const useAccess = runtime.lumi.useAccess ?? (() => () => true)
-  const failureText = (t, failure) => t('ai.error.' + (failure?.raw?.error ?? failure?.code ?? 'unknown'), failure?.message || 'Request failed')
-  const fieldErrors = failure => Object.fromEntries((Array.isArray(failure?.errors) ? failure.errors : []).map(item => [item.path, item.message]))
+  const useAccess = getUseAccess(runtime)
 
   function SkillDrawer({ initial, editable, onClose, onSaved }) {
     const lumi = runtime.lumi.useLumi()

@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -63,16 +62,20 @@ func (state *controller) listSearchLogs(ctx *route.Context) error {
 	if err != nil {
 		return err
 	}
-	rows := make([]map[string]any, 0, len(items))
+	type searchLogRow struct {
+		*model.SearchLog
+		KnowledgeBaseName string `json:"knowledge_base_name,omitempty"`
+	}
+	rows := make([]searchLogRow, 0, len(items))
 	for _, item := range items {
-		row := map[string]any{}
-		if data, err := json.Marshal(item); err == nil {
-			_ = json.Unmarshal(data, &row)
-		}
+		var baseName string
 		if item.KnowledgeBaseID > 0 {
-			row["knowledge_base_name"] = bases[strconv.FormatUint(item.KnowledgeBaseID, 10)]
+			baseName = bases[strconv.FormatUint(item.KnowledgeBaseID, 10)]
 		}
-		rows = append(rows, row)
+		rows = append(rows, searchLogRow{
+			SearchLog:         item,
+			KnowledgeBaseName: baseName,
+		})
 	}
 	return ctx.JSON(map[string]any{
 		"data": rows,

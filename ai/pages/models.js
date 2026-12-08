@@ -58,6 +58,8 @@ const PROTOCOL_NAMES = {
   ollama: 'Ollama',
 }
 
+import { failureText, fieldErrors, getUseAccess } from './shared.js'
+
 const DEFAULT_CONTEXT_WINDOW = 200000
 const INPUT_MODALITIES = ['text', 'image', 'video', 'audio', 'pdf']
 const OUTPUT_MODALITIES = ['text', 'image', 'video', 'audio']
@@ -67,7 +69,7 @@ export default function (runtime) {
   const ui = runtime.ui
   const admin = runtime.admin
   // Without an access check every control shows; the API refuses what is not allowed.
-  const useAccess = runtime.lumi.useAccess ?? (() => () => true)
+  const useAccess = getUseAccess(runtime)
 
   const protocolName = (t, name) => t('ai.protocol.' + name, PROTOCOL_NAMES[name] ?? name)
   const kindName = (t, kind) => kind === 'embedding' ? t('ai.label.embedding', 'Embedding') : t('ai.label.chat', 'Chat')
@@ -78,9 +80,6 @@ export default function (runtime) {
     audio: t('ai.models.modality.audio', 'Audio'),
     pdf: t('ai.models.modality.pdf', 'PDF'),
   }[mod] ?? mod)
-  // The API answers with a stable code; the text is chosen here, in the reader's language.
-  const failureText = (t, failure) => t('ai.error.' + (failure?.raw?.error ?? failure?.code ?? 'unknown'), failure?.message || 'Request failed')
-  const fieldErrors = failure => Object.fromEntries((Array.isArray(failure?.errors) ? failure.errors : []).map(item => [item.path, item.message]))
 
   // A row of the model list. `key` is stable while the form is open.
   let nextRow = 0

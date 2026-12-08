@@ -400,90 +400,75 @@ func (state *Service) loadBoundMCPToolsCached(ctx context.Context, bound []strin
 		return nil, nil
 	}
 	key := strings.Join(bound, "\x00")
-	cache := state.assistantMeta()
-	now := time.Now()
-	cache.mu.RLock()
-	entry, ok := cache.mcp[key]
-	startGen := cache.gen
-	ttl := cache.ttl
-	cache.mu.RUnlock()
-	if ok && now.Before(entry.expiresAt) {
-		return append([]resolvedMCPTool(nil), entry.items...), nil
-	}
-
-	wanted := map[uint64]map[string]bool{}
-	serverIDs := make([]any, 0)
-	seenServer := map[uint64]bool{}
-	for _, item := range bound {
-		sidStr, toolName, ok := strings.Cut(item, ":")
-		if !ok || toolName == "" {
-			continue
+	tools, err := state.assistantMeta().mcp.GetOrLoad(ctx, key, func(ctx context.Context) ([]resolvedMCPTool, error) {
+		wanted := map[uint64]map[string]bool{}
+		serverIDs := make([]any, 0)
+		seenServer := map[uint64]bool{}
+		for _, item := range bound {
+			sidStr, toolName, ok := strings.Cut(item, ":")
+			if !ok || toolName == "" {
+				continue
+			}
+			sid, err := strconv.ParseUint(sidStr, 10, 64)
+			if err != nil || sid == 0 {
+				continue
+			}
+			if wanted[sid] == nil {
+				wanted[sid] = map[string]bool{}
+			}
+			wanted[sid][toolName] = true
+			if !seenServer[sid] {
+				seenServer[sid] = true
+				serverIDs = append(serverIDs, sid)
+			}
 		}
-		sid, err := strconv.ParseUint(sidStr, 10, 64)
-		if err != nil || sid == 0 {
-			continue
+		if len(serverIDs) == 0 {
+			return nil, nil
 		}
-		if wanted[sid] == nil {
-			wanted[sid] = map[string]bool{}
+		servers, err := state.Kit.DB().Use[model.MCPServer]().SelectHidden("HeadersCiphertext").Where("Enabled", true).Where(oro.Field("ID").In(serverIDs...)).Get(ctx)
+		if err != nil {
+			return nil, err
 		}
-		wanted[sid][toolName] = true
-		if !seenServer[sid] {
-			seenServer[sid] = true
-			serverIDs = append(serverIDs, sid)
+		serverMap := map[uint64]*model.MCPServer{}
+		headerMap := map[uint64]map[string]string{}
+		for _, s := range servers {
+			serverMap[s.ID] = s
+			h, _ := state.DecryptHeaders(s.HeadersCiphertext)
+			headerMap[s.ID] = h
 		}
-	}
-	if len(serverIDs) == 0 {
-		return nil, nil
-	}
-	servers, err := state.Kit.DB().Use[model.MCPServer]().SelectHidden("HeadersCiphertext").Where("Enabled", true).Where(oro.Field("ID").In(serverIDs...)).Get(ctx)
+		if len(serverMap) == 0 {
+			return nil, nil
+		}
+		mcpTools, err := state.Kit.DB().Use[model.MCPTool]().Where("Enabled", true).Where(oro.Field("ServerID").In(serverIDs...)).Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]resolvedMCPTool, 0, len(mcpTools))
+		for _, item := range mcpTools {
+			server := serverMap[item.ServerID]
+			if server == nil || !wanted[item.ServerID][item.Name] {
+				continue
+			}
+			desc := item.Description
+			if desc == "" {
+				desc = fmt.Sprintf("MCP tool %s on %s", item.Name, server.Name)
+			}
+			out = append(out, resolvedMCPTool{
+				server:         server,
+				headers:        headerMap[server.ID],
+				registeredName: fmt.Sprintf("mcp_%d_%s", server.ID, sanitizeMCPToolName(item.Name)),
+				remoteName:     item.Name,
+				description:    desc,
+				risk:           item.Risk,
+				inputSchema:    item.InputSchema,
+			})
+		}
+		return out, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	serverMap := map[uint64]*model.MCPServer{}
-	headerMap := map[uint64]map[string]string{}
-	for _, s := range servers {
-		serverMap[s.ID] = s
-		h, _ := state.DecryptHeaders(s.HeadersCiphertext)
-		headerMap[s.ID] = h
-	}
-	if len(serverMap) == 0 {
-		cache.mu.Lock()
-		if cache.gen == startGen {
-			cache.mcp[key] = cachedMCPToolsEntry{items: nil, expiresAt: time.Now().Add(ttl)}
-		}
-		cache.mu.Unlock()
-		return nil, nil
-	}
-	tools, err := state.Kit.DB().Use[model.MCPTool]().Where("Enabled", true).Where(oro.Field("ServerID").In(serverIDs...)).Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]resolvedMCPTool, 0, len(tools))
-	for _, item := range tools {
-		server := serverMap[item.ServerID]
-		if server == nil || !wanted[item.ServerID][item.Name] {
-			continue
-		}
-		desc := item.Description
-		if desc == "" {
-			desc = fmt.Sprintf("MCP tool %s on %s", item.Name, server.Name)
-		}
-		out = append(out, resolvedMCPTool{
-			server:         server,
-			headers:        headerMap[server.ID],
-			registeredName: fmt.Sprintf("mcp_%d_%s", server.ID, sanitizeMCPToolName(item.Name)),
-			remoteName:     item.Name,
-			description:    desc,
-			risk:           item.Risk,
-			inputSchema:    item.InputSchema,
-		})
-	}
-	cache.mu.Lock()
-	if cache.gen == startGen {
-		cache.mcp[key] = cachedMCPToolsEntry{items: out, expiresAt: time.Now().Add(ttl)}
-	}
-	cache.mu.Unlock()
-	return append([]resolvedMCPTool(nil), out...), nil
+	return append([]resolvedMCPTool(nil), tools...), nil
 }
 
 func sanitizeMCPToolName(name string) string {

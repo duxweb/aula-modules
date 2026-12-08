@@ -1,13 +1,12 @@
 // External API keys management: issue & manage aula_sk_ keys for OpenAI-compatible
 // (/api/v1/*) and native (/api/ai/v1/*) endpoints, with eye-reveal secret display.
+import { failureText, fieldErrors, getUseAccess } from './shared.js'
 
 export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
-  const useAccess = runtime.lumi.useAccess ?? (() => () => true)
-  const failureText = (t, failure) => t('ai.error.' + (failure?.raw?.error ?? failure?.code ?? 'unknown'), failure?.message || 'Request failed')
-  const fieldErrors = failure => Object.fromEntries((Array.isArray(failure?.errors) ? failure.errors : []).map(item => [item.path, item.message]))
+  const useAccess = getUseAccess(runtime)
 
   function APIKeyDrawer({ initial, assistants, editable, onClose, onSaved }) {
     const lumi = runtime.lumi.useLumi()

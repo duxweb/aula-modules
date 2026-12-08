@@ -124,17 +124,20 @@ func (state *controller) listDocuments(ctx *route.Context) error {
 	if err != nil {
 		return err
 	}
-	rows := make([]map[string]any, 0, len(paged))
+	type documentListRow struct {
+		model.Document
+		KnowledgeBaseName string `json:"knowledge_base_name"`
+	}
+	rows := make([]documentListRow, 0, len(paged))
 	for _, item := range paged {
-		row := map[string]any{}
-		if data, err := json.Marshal(item); err == nil {
-			_ = json.Unmarshal(data, &row)
+		doc := *item
+		if doc.Title == "" {
+			doc.Title = doc.Filename
 		}
-		if row["title"] == "" || row["title"] == nil {
-			row["title"] = item.Filename
-		}
-		row["knowledge_base_name"] = bases[strconv.FormatUint(item.KnowledgeBaseID, 10)]
-		rows = append(rows, row)
+		rows = append(rows, documentListRow{
+			Document:          doc,
+			KnowledgeBaseName: bases[strconv.FormatUint(item.KnowledgeBaseID, 10)],
+		})
 	}
 	return ctx.JSON(map[string]any{"data": rows, "meta": map[string]int64{"total": total}})
 }

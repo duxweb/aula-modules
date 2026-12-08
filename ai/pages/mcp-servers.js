@@ -1,13 +1,12 @@
 // External MCP server management (MCP Client): connect external Streamable HTTP / SSE
 // MCP servers, encrypt auth headers, sync remote tools, and configure per-tool risk/enabled state.
+import { failureText, fieldErrors, getUseAccess } from './shared.js'
 
 export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
-  const useAccess = runtime.lumi.useAccess ?? (() => () => true)
-  const failureText = (t, failure) => t('ai.error.' + (failure?.raw?.error ?? failure?.code ?? 'unknown'), failure?.message || 'Request failed')
-  const fieldErrors = failure => Object.fromEntries((Array.isArray(failure?.errors) ? failure.errors : []).map(item => [item.path, item.message]))
+  const useAccess = getUseAccess(runtime)
 
   function MCPDrawer({ initial, editable, onClose, onSaved }) {
     const lumi = runtime.lumi.useLumi()

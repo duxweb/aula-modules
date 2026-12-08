@@ -30,22 +30,10 @@ import (
 	einoschema "github.com/eino-contrib/jsonschema"
 )
 
-const defaultAssistantMetaCacheTTL = 15 * time.Second
-
-type cachedSkillsEntry struct {
-	items     []model.Skill
-	expiresAt time.Time
-}
-
-type cachedKBBasesEntry struct {
-	items     []knowledgeContract.BaseSummary
-	expiresAt time.Time
-}
-
-type cachedMCPToolsEntry struct {
-	items     []resolvedMCPTool
-	expiresAt time.Time
-}
+const (
+	defaultAssistantMetaCacheTTL        = 15 * time.Second
+	defaultAssistantMetaCacheMaxEntries = 256
+)
 
 type resolvedMCPTool struct {
 	server         *model.MCPServer
@@ -58,12 +46,9 @@ type resolvedMCPTool struct {
 }
 
 type assistantMetaCache struct {
-	mu      sync.RWMutex
-	ttl     time.Duration
-	gen     uint64
-	skills  map[string]cachedSkillsEntry
-	kbBases map[string]cachedKBBasesEntry
-	mcp     map[string]cachedMCPToolsEntry
+	skills  *aula.Cache[string, []model.Skill]
+	kbBases *aula.Cache[string, []knowledgeContract.BaseSummary]
+	mcp     *aula.Cache[string, []resolvedMCPTool]
 }
 
 func newAssistantMetaCache(ttl time.Duration) *assistantMetaCache {
@@ -71,20 +56,16 @@ func newAssistantMetaCache(ttl time.Duration) *assistantMetaCache {
 		ttl = defaultAssistantMetaCacheTTL
 	}
 	return &assistantMetaCache{
-		ttl:     ttl,
-		skills:  map[string]cachedSkillsEntry{},
-		kbBases: map[string]cachedKBBasesEntry{},
-		mcp:     map[string]cachedMCPToolsEntry{},
+		skills:  aula.NewCache[string, []model.Skill](defaultAssistantMetaCacheMaxEntries, ttl),
+		kbBases: aula.NewCache[string, []knowledgeContract.BaseSummary](defaultAssistantMetaCacheMaxEntries, ttl),
+		mcp:     aula.NewCache[string, []resolvedMCPTool](defaultAssistantMetaCacheMaxEntries, ttl),
 	}
 }
 
 func (c *assistantMetaCache) invalidate() {
-	c.mu.Lock()
-	c.gen++
-	clear(c.skills)
-	clear(c.kbBases)
-	clear(c.mcp)
-	c.mu.Unlock()
+	c.skills.Clear()
+	c.kbBases.Clear()
+	c.mcp.Clear()
 }
 
 func (state *Service) assistantMeta() *assistantMetaCache {
@@ -110,27 +91,17 @@ func (state *Service) loadAssistantSkillsCached(ctx context.Context, assistant *
 	if key == "" || key == "[]" {
 		return nil, nil
 	}
-	cache := state.assistantMeta()
-	now := time.Now()
-	cache.mu.RLock()
-	entry, ok := cache.skills[key]
-	startGen := cache.gen
-	ttl := cache.ttl
-	cache.mu.RUnlock()
-	if ok && now.Before(entry.expiresAt) {
-		return slices.Clone(entry.items), nil
-	}
-	skills, err := state.LoadAssistantSkills(ctx, assistant)
+	skills, err := state.assistantMeta().skills.GetOrLoad(ctx, key, func(ctx context.Context) ([]model.Skill, error) {
+		loaded, err := state.LoadAssistantSkills(ctx, assistant)
+		if err != nil {
+			return nil, err
+		}
+		return slices.Clone(loaded), nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	cloned := slices.Clone(skills)
-	cache.mu.Lock()
-	if cache.gen == startGen {
-		cache.skills[key] = cachedSkillsEntry{items: cloned, expiresAt: time.Now().Add(ttl)}
-	}
-	cache.mu.Unlock()
-	return slices.Clone(cloned), nil
+	return slices.Clone(skills), nil
 }
 
 func (state *Service) loadAssistantKnowledgeBasesCached(ctx context.Context, kbIDs []uint64) ([]knowledgeContract.BaseSummary, error) {
@@ -144,28 +115,17 @@ func (state *Service) loadAssistantKnowledgeBasesCached(ctx context.Context, kbI
 		}
 		b.WriteString(strconv.FormatUint(id, 10))
 	}
-	key := b.String()
-	cache := state.assistantMeta()
-	now := time.Now()
-	cache.mu.RLock()
-	entry, ok := cache.kbBases[key]
-	startGen := cache.gen
-	ttl := cache.ttl
-	cache.mu.RUnlock()
-	if ok && now.Before(entry.expiresAt) {
-		return slices.Clone(entry.items), nil
-	}
-	bases, err := aula.Request(ctx, state.Kit, knowledgeContract.BasesList, knowledgeContract.BasesListInput{IDs: kbIDs, EnabledOnly: true})
+	bases, err := state.assistantMeta().kbBases.GetOrLoad(ctx, b.String(), func(ctx context.Context) ([]knowledgeContract.BaseSummary, error) {
+		loaded, err := aula.Request(ctx, state.Kit, knowledgeContract.BasesList, knowledgeContract.BasesListInput{IDs: kbIDs, EnabledOnly: true})
+		if err != nil {
+			return nil, err
+		}
+		return slices.Clone(loaded), nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	cloned := slices.Clone(bases)
-	cache.mu.Lock()
-	if cache.gen == startGen {
-		cache.kbBases[key] = cachedKBBasesEntry{items: cloned, expiresAt: time.Now().Add(ttl)}
-	}
-	cache.mu.Unlock()
-	return slices.Clone(cloned), nil
+	return slices.Clone(bases), nil
 }
 
 var sessionIDPattern = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")

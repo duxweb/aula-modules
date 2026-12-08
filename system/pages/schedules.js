@@ -1,5 +1,12 @@
 // Scheduled tasks: create, toggle, run, and inspect cron jobs backed by
 // event-registered Runa tasks and multi-worker queues.
+import {
+  formatDateTime,
+  formatDuration,
+  getUseAccess,
+  parseParams,
+  serializeParams,
+} from './shared.js'
 
 const CRON_PRESETS = [
   { key: 'everyMin', expr: '* * * * *' },
@@ -8,48 +15,6 @@ const CRON_PRESETS = [
   { key: 'daily3', expr: '0 3 * * *' },
   { key: 'weeklySun', expr: '0 2 * * 0' },
 ]
-
-function formatDuration(ms) {
-  const n = Number(ms) || 0
-  if (n <= 0) return '0 ms'
-  if (n < 1000) return `${n} ms`
-  if (n < 60000) return `${(n / 1000).toFixed(n < 10000 ? 2 : 1)} s`
-  return `${(n / 60000).toFixed(1)} m`
-}
-
-function formatDateTime(value) {
-  if (!value) return '-'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return String(value)
-  return date.toLocaleString()
-}
-
-function parseParams(raw) {
-  if (!raw || typeof raw !== 'string') return []
-  try {
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return []
-    return Object.entries(parsed).map(([name, value], idx) => ({
-      _id: 'p-' + idx,
-      name,
-      value: value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value),
-    }))
-  }
-  catch {
-    return []
-  }
-}
-
-function serializeParams(rows) {
-  if (!Array.isArray(rows) || !rows.length) return ''
-  const out = {}
-  for (const row of rows) {
-    const k = String(row?.name ?? '').trim()
-    if (!k) continue
-    out[k] = String(row?.value ?? '').trim()
-  }
-  return Object.keys(out).length ? JSON.stringify(out) : ''
-}
 
 function statusTone(status) {
   switch (status) {
@@ -66,7 +31,7 @@ export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
-  const useAccess = runtime.lumi.useAccess ?? (() => () => true)
+  const useAccess = getUseAccess(runtime)
 
   function ScheduleDrawer({ initial, tasks, queues, editable, onClose, onSaved }) {
     const lumi = runtime.lumi.useLumi()
