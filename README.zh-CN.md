@@ -18,7 +18,7 @@
 
 | 模块 | 管理端页面与路由 | 公开契约 | 核心工程能力 |
 | --- | --- | --- | --- |
-| **`system`** | 仪表盘、RBAC（管理员/角色/部门）、文件库（`files.js`）、菜单、字典、多语言、通知、队列、定时任务、存储、日志、系统设置 | `system/contract/admin`、`system/contract/files` | SQL 聚合仪表盘与队列总览（跳过大字段载荷）；统一双栏文件库（`system/ext/file-browser.js`）；30s 事件失效 RBAC 与部门树缓存；分布式定时任务锁；`TestModulePages` |
+| **`system`** | 仪表盘、RBAC（管理员/角色/部门）、接口授权（`/system/api-apps`）、文件库（`files.js`）、菜单、字典、多语言、通知、队列、定时任务、存储、日志、系统设置 | `system/contract/admin`、`system/contract/files` | SQL 聚合仪表盘与队列总览（跳过大字段载荷）；AES-256-GCM 接口应用密钥管理（`system_api_apps`）+ `/api` 路由树 `TreeSelect` 授权 + 通用多域统计表（`system_stats`）；统一双栏文件库（`system/ext/file-browser.js`）；30s 事件失效 RBAC 与部门树缓存；分布式定时任务锁；`TestModulePages` |
 | **`install`** | 独立 `/install` 安装向导与后台跳转页（`pages/redirect.js`）、`POST /api/admin/install/{database,complete}` | — | 高熵 `AULA_INSTALL_TOKEN` Bearer 令牌守卫（默认拒绝 `403`，安装完成持久化锁定）；`TestModulePages` |
 | **`ai`** | 服务商、模型目录、助手、会话、技能、MCP 服务、搜索引擎、API Keys、用量日志、工具审计 | `ai/contract/{caller,drivers,embedding,models,search}` | `aula.Cache` 驱动的助手元数据与路由用量缓存；SQL 窗口聚合 `UsageStats`；懒加载 Failover 客户端；原子 SQL `used_tokens` 配额计数；`TestModulePages` |
 | **`knowledge`** | 知识库列表（`index.js`）、文档管理（`documents.js`）、分片抽屉（`chunks-drawer.js`）、检索与日志（`search.js`） | `knowledge/contract/drivers` | Bleve + GSE 混合检索与 `ReconcileDocumentIndex` 索引对账；`aula.ModuleShutdown` 遥测优雅排空；持久化异步 `knowledge` 队列（`?async=1`）；SHA-256 去重、标签过滤、命中计数与定时网页同步；`TestModulePages` |

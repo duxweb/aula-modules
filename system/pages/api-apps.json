@@ -1,0 +1,251 @@
+{
+  "root": "list",
+  "elements": {
+    "list": {
+      "type": "ListPage",
+      "props": {
+        "resource": "api-apps",
+        "title": {
+          "$t": "system.page.apiApps.title"
+        },
+        "statePath": "/list",
+        "columns": [
+          {
+            "field": "name",
+            "label": {
+              "$t": "system.apiApps.name"
+            }
+          },
+          {
+            "field": "app_key",
+            "label": {
+              "$t": "system.apiApps.appKey"
+            }
+          },
+          {
+            "field": "secret_preview",
+            "label": {
+              "$t": "system.apiApps.secretKey"
+            }
+          },
+          {
+            "field": "rate_limit_rpm",
+            "label": {
+              "$t": "system.apiApps.rateLimitRpm"
+            }
+          },
+          {
+            "field": "requests_7d",
+            "label": {
+              "$t": "system.apiApps.requests7d"
+            }
+          },
+          {
+            "field": "enabled",
+            "label": {
+              "$t": "system.apiApps.enabled"
+            },
+            "kind": "badge",
+            "valueMap": {
+              "true": {
+                "$t": "system.status.enabled"
+              },
+              "false": {
+                "$t": "system.status.disabled"
+              }
+            },
+            "toneMap": {
+              "true": "success",
+              "false": "neutral"
+            }
+          },
+          {
+            "field": "actions",
+            "kind": "actions",
+            "label": {
+              "$t": "system.apiApps.actions"
+            }
+          }
+        ],
+        "activeRow": {
+          "$bindState": "/list/row"
+        },
+        "views": [
+          {
+            "name": "enabled",
+            "label": {
+              "$t": "system.status.enabled"
+            },
+            "filters": [
+              {
+                "field": "enabled",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          {
+            "name": "disabled",
+            "label": {
+              "$t": "system.status.disabled"
+            },
+            "filters": [
+              {
+                "field": "enabled",
+                "operator": "eq",
+                "value": false
+              }
+            ]
+          }
+        ]
+      },
+      "children": [],
+      "slots": {
+        "actions": [
+          "create"
+        ],
+        "rowActions": [
+          "edit",
+          "confirmReset",
+          "confirmDelete"
+        ]
+      }
+    },
+    "create": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.create"
+        },
+        "icon": "plus"
+      },
+      "visible": {
+        "$can": "system.api-app.create"
+      },
+      "on": {
+        "press": {
+          "action": "openDrawer",
+          "params": {
+            "src": "/admin/assets/system/pages/api-apps-create.json",
+            "mode": "drawer",
+            "size": "lg"
+          }
+        }
+      },
+      "children": []
+    },
+    "edit": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.action.edit"
+        },
+        "icon": "edit"
+      },
+      "visible": {
+        "$can": "system.api-app.edit"
+      },
+      "on": {
+        "press": {
+          "action": "openDrawer",
+          "params": {
+            "src": "/admin/assets/system/pages/api-apps-edit.json",
+            "id": {
+              "$state": "/list/row/id"
+            },
+            "mode": "drawer",
+            "size": "lg"
+          }
+        }
+      },
+      "children": []
+    },
+    "reset": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.apiApps.resetSecret"
+        },
+        "icon": "refresh"
+      },
+      "children": []
+    },
+    "confirmReset": {
+      "type": "Popconfirm",
+      "props": {
+        "title": {
+          "$t": "system.apiApps.resetTitle"
+        }
+      },
+      "visible": {
+        "$can": "system.api-app.reset"
+      },
+      "children": [
+        "reset"
+      ],
+      "on": {
+        "confirm": [
+          {
+            "action": "request",
+            "params": {
+              "url": {
+                "$template": "api-apps/${/list/row/id}/reset-secret"
+              },
+              "method": "POST"
+            }
+          },
+          {
+            "action": "invalidate",
+            "params": {
+              "resource": "api-apps"
+            }
+          },
+          {
+            "action": "toast",
+            "params": {
+              "tone": "success",
+              "message": {
+                "$t": "system.apiApps.resetSuccess"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "delete": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$t": "system.apiApps.delete"
+        },
+        "icon": "delete-02"
+      },
+      "children": []
+    },
+    "confirmDelete": {
+      "type": "Popconfirm",
+      "props": {
+        "title": {
+          "$t": "system.apiApps.deleteTitle"
+        }
+      },
+      "visible": {
+        "$can": "system.api-app.delete"
+      },
+      "children": [
+        "delete"
+      ],
+      "on": {
+        "confirm": {
+          "action": "delete",
+          "params": {
+            "resource": "api-apps",
+            "id": {
+              "$state": "/list/row/id"
+            }
+          }
+        }
+      }
+    }
+  }
+}

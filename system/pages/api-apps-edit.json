@@ -1,0 +1,259 @@
+{
+  "root": "form",
+  "elements": {
+    "form": {
+      "type": "FormPage",
+      "props": {
+        "resource": "api-apps",
+        "title": {
+          "$t": "system.page.apiApps.edit.title"
+        },
+        "valuesPath": "/values",
+        "id": {
+          "$state": "/drawer/id"
+        }
+      },
+      "children": [
+        "name",
+        "app_key",
+        "secret_key",
+        "rate_limit_rpm",
+        "allowed_origins",
+        "allowed_ips",
+        "scopes",
+        "expires_at",
+        "remark",
+        "enabled"
+      ],
+      "on": {
+        "saved": {
+          "action": "closeDrawer",
+          "params": {}
+        }
+      }
+    },
+    "name": {
+      "type": "FormField",
+      "props": {
+        "name": "name",
+        "label": {
+          "$t": "system.apiApps.name"
+        },
+        "value": {
+          "$bindState": "/values/name"
+        }
+      },
+      "children": []
+    },
+    "app_key": {
+      "type": "FormField",
+      "props": {
+        "name": "app_key",
+        "label": {
+          "$t": "system.apiApps.appKey"
+        },
+        "value": {
+          "$bindState": "/values/app_key"
+        },
+        "disabled": true
+      },
+      "children": []
+    },
+    "secret_key": {
+      "type": "FormField",
+      "props": {
+        "name": "secret_key",
+        "label": {
+          "$t": "system.apiApps.secretKey"
+        },
+        "value": {
+          "$bindState": "/values/secret_key"
+        },
+        "disabled": true
+      },
+      "children": []
+    },
+    "rate_limit_rpm": {
+      "type": "FormField",
+      "props": {
+        "name": "rate_limit_rpm",
+        "label": {
+          "$t": "system.apiApps.rateLimitRpm"
+        },
+        "help": {
+          "$t": "system.apiApps.rateLimitHint"
+        }
+      },
+      "children": [
+        "rateLimitInput"
+      ]
+    },
+    "rateLimitInput": {
+      "type": "NumberInput",
+      "props": {
+        "value": {
+          "$bindState": "/values/rate_limit_rpm"
+        },
+        "min": 0,
+        "step": 10
+      },
+      "children": []
+    },
+    "allowed_origins": {
+      "type": "FormField",
+      "props": {
+        "name": "allowed_origins",
+        "label": {
+          "$t": "system.apiApps.allowedOrigins"
+        },
+        "help": {
+          "$t": "system.apiApps.listHint"
+        }
+      },
+      "children": [
+        "originsTags"
+      ]
+    },
+    "originsTags": {
+      "type": "TagsInput",
+      "props": {
+        "value": {
+          "$bindState": "/values/allowed_origins"
+        },
+        "placeholder": {
+          "$t": "system.apiApps.originsPlaceholder"
+        }
+      },
+      "children": []
+    },
+    "allowed_ips": {
+      "type": "FormField",
+      "props": {
+        "name": "allowed_ips",
+        "label": {
+          "$t": "system.apiApps.allowedIps"
+        },
+        "help": {
+          "$t": "system.apiApps.listHint"
+        }
+      },
+      "children": [
+        "ipsTags"
+      ]
+    },
+    "ipsTags": {
+      "type": "TagsInput",
+      "props": {
+        "value": {
+          "$bindState": "/values/allowed_ips"
+        },
+        "placeholder": {
+          "$t": "system.apiApps.ipsPlaceholder"
+        }
+      },
+      "children": []
+    },
+    "scopes": {
+      "type": "FormField",
+      "props": {
+        "name": "scopes",
+        "label": {
+          "$t": "system.apiApps.scopes"
+        },
+        "help": {
+          "$t": "system.apiApps.scopesHint"
+        },
+        "value": {
+          "$bindState": "/values/scopes"
+        }
+      },
+      "children": [
+        "scopesTree"
+      ]
+    },
+    "scopesTree": {
+      "type": "TreeSelect",
+      "props": {
+        "value": {
+          "$bindState": "/values/scopes"
+        },
+        "multiple": true,
+        "checkable": true,
+        "checkStrategy": "leaf",
+        "searchable": true,
+        "clearable": true,
+        "placeholder": {
+          "$t": "system.apiApps.chooseScopes"
+        },
+        "source": {
+          "resource": "api-apps/routes",
+          "labelField": "label",
+          "valueField": "value",
+          "childrenField": "children"
+        },
+        "ariaLabel": {
+          "$t": "system.apiApps.scopes"
+        }
+      },
+      "children": []
+    },
+    "expires_at": {
+      "type": "FormField",
+      "props": {
+        "name": "expires_at",
+        "label": {
+          "$t": "system.apiApps.expiresAt"
+        }
+      },
+      "children": [
+        "expiresDate"
+      ]
+    },
+    "expiresDate": {
+      "type": "DatePicker",
+      "props": {
+        "value": {
+          "$bindState": "/values/expires_at"
+        },
+        "clearable": true,
+        "placeholder": {
+          "$t": "system.apiApps.expiresPlaceholder"
+        }
+      },
+      "children": []
+    },
+    "remark": {
+      "type": "FormField",
+      "props": {
+        "name": "remark",
+        "label": {
+          "$t": "system.apiApps.remark"
+        },
+        "value": {
+          "$bindState": "/values/remark"
+        }
+      },
+      "children": []
+    },
+    "enabledSwitch": {
+      "type": "Switch",
+      "props": {
+        "value": {
+          "$bindState": "/values/enabled"
+        }
+      }
+    },
+    "enabled": {
+      "type": "FormField",
+      "props": {
+        "name": "enabled",
+        "label": {
+          "$t": "system.apiApps.enabled"
+        }
+      },
+      "children": [
+        "enabledSwitch"
+      ]
+    }
+  }
+}

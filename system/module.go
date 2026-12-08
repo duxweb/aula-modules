@@ -35,7 +35,7 @@ func (Module) Register(_ context.Context, kit *aula.Kit) error {
 	if err := service.RegisterReportDatasets(kit); err != nil {
 		return err
 	}
-	if err := kit.Models(model.Administrator{}, model.Role{}, model.Department{}, model.Setting{}, model.Dictionary{}, model.DictionaryItem{}, model.Menu{}, model.InstalledModule{}, model.Language{}, model.Translation{}, model.Session{}, model.Log{}, model.Storage{}, model.UploadedFile{}, model.FileFolder{}, model.FileReference{}, model.Notice{}, model.ScheduledJob{}, model.ScheduleRunLog{}, model.QueueJobRecord{}); err != nil {
+	if err := kit.Models(model.Administrator{}, model.Role{}, model.Department{}, model.Setting{}, model.Dictionary{}, model.DictionaryItem{}, model.Menu{}, model.InstalledModule{}, model.Language{}, model.Translation{}, model.Session{}, model.Log{}, model.Storage{}, model.UploadedFile{}, model.FileFolder{}, model.FileReference{}, model.Notice{}, model.ScheduledJob{}, model.ScheduleRunLog{}, model.QueueJobRecord{}, model.APIApp{}, model.StatBucket{}); err != nil {
 		return err
 	}
 	if err := kit.Seed(func(ctx context.Context, db *oro.DB) error { return seed.Apply(ctx, db) }); err != nil {
@@ -65,8 +65,15 @@ func (Module) Register(_ context.Context, kit *aula.Kit) error {
 	if err := ops.RegisterTools(); err != nil {
 		return err
 	}
+	statsStore := service.NewStatsStore(kit)
+	kit.SetStatsStore(statsStore)
+	apiApps, err := service.NewAPIApps(kit)
+	if err != nil {
+		return err
+	}
+	kit.SetAPIAppResolver(apiApps.ResolveApp)
 	kit.Host(ops.HostUnit())
-	if err := admin.Register(kit, menus, languages, dictionaries, notices, ops); err != nil {
+	if err := admin.Register(kit, menus, languages, dictionaries, notices, ops, apiApps); err != nil {
 		return err
 	}
 	if err := moduleevent.Register(kit, menus, languages, dictionaries, notices, ops); err != nil {

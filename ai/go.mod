@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/cloudwego/eino v0.9.23
-	github.com/duxweb/aula v0.1.0
+	github.com/duxweb/aula v0.1.1
 	github.com/duxweb/aula-modules/knowledge v0.1.0
 	github.com/duxweb/aula-modules/system v0.1.0
 	github.com/duxweb/oro v0.1.4
@@ -27,7 +27,7 @@ require (
 	github.com/duxweb/runa/crud/orostore v0.1.5
 	github.com/duxweb/runa/event v0.1.5
 	github.com/duxweb/runa/lock v0.1.5
-	github.com/duxweb/runa/route v0.1.5
+	github.com/duxweb/runa/route v0.1.6
 	github.com/eino-contrib/jsonschema v1.0.3
 	go.yaml.in/yaml/v4 v4.0.0-rc.2
 )
@@ -88,7 +88,7 @@ require (
 	github.com/duxweb/runa/audit v0.1.5 // indirect
 	github.com/duxweb/runa/cache v0.1.5 // indirect
 	github.com/duxweb/runa/log v0.1.5 // indirect
-	github.com/duxweb/runa/middleware v0.1.5 // indirect
+	github.com/duxweb/runa/middleware v0.1.6 // indirect
 	github.com/duxweb/runa/openapi v0.1.5 // indirect
 	github.com/duxweb/runa/queue v0.1.5 // indirect
 	github.com/duxweb/runa/resource v0.1.5 // indirect

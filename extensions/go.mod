@@ -3,10 +3,10 @@ module github.com/duxweb/aula-modules/extensions
 go 1.27.3
 
 require (
-	github.com/duxweb/aula v0.1.0
+	github.com/duxweb/aula v0.1.1
 	github.com/duxweb/runa/auth v0.1.5
 	github.com/duxweb/runa/core v0.1.5
-	github.com/duxweb/runa/route v0.1.5
+	github.com/duxweb/runa/route v0.1.6
 	go.yaml.in/yaml/v4 v4.0.0-rc.2
 )
 
@@ -23,7 +23,7 @@ require (
 	github.com/duxweb/runa/event v0.1.5 // indirect
 	github.com/duxweb/runa/lock v0.1.5 // indirect
 	github.com/duxweb/runa/log v0.1.5 // indirect
-	github.com/duxweb/runa/middleware v0.1.5 // indirect
+	github.com/duxweb/runa/middleware v0.1.6 // indirect
 	github.com/duxweb/runa/openapi v0.1.5 // indirect
 	github.com/duxweb/runa/queue v0.1.5 // indirect
 	github.com/duxweb/runa/resource v0.1.5 // indirect

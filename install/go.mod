@@ -3,9 +3,9 @@ module github.com/duxweb/aula-modules/install
 go 1.27.3
 
 require (
-	github.com/duxweb/aula v0.1.0
+	github.com/duxweb/aula v0.1.1
 	github.com/duxweb/aula-modules/system v0.1.0
-	github.com/duxweb/runa/route v0.1.5
+	github.com/duxweb/runa/route v0.1.6
 )
 
 require (
@@ -44,7 +44,7 @@ require (
 	github.com/duxweb/runa/event v0.1.5 // indirect
 	github.com/duxweb/runa/lock v0.1.5 // indirect
 	github.com/duxweb/runa/log v0.1.5 // indirect
-	github.com/duxweb/runa/middleware v0.1.5 // indirect
+	github.com/duxweb/runa/middleware v0.1.6 // indirect
 	github.com/duxweb/runa/openapi v0.1.5 // indirect
 	github.com/duxweb/runa/queue v0.1.5 // indirect
 	github.com/duxweb/runa/resource v0.1.5 // indirect
