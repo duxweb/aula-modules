@@ -274,26 +274,25 @@ export default function (runtime) {
               appearance: 'soft',
             })),
           h('p', { className: 'mt-1 mb-0 text-muted-foreground text-sm truncate' }, values.description || t('ai.assistant.previewHint', 'Configure icon, color, routing strategy and tools')))),
-      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
-        h(ui.LumiFormField, {
-          label: t('ai.provider.name', 'Name'), required: true, error: errors.name, disabled: !editable,
-          value: values.name, onChange: value => set('name', value),
-        }),
-        h(ui.LumiFormField, {
-          label: t('ai.assistant.type', 'Agent type'), required: true, error: errors.type,
-          help: values.type === 'user'
-            ? t('ai.assistant.typeUserHelp', 'For end users and external APIs; only user-scoped tools can be selected')
-            : t('ai.assistant.typeAdminHelp', 'For back-office administrators with RBAC and approval controls'),
-        },
-        h(admin.LumiSegmented, {
-          fullWidth: true,
-          value: values.type,
-          options: [
-            { value: 'admin', label: t('ai.assistant.typeAdmin', 'Admin') },
-            { value: 'user', label: t('ai.assistant.typeUser', 'User') },
-          ],
-          onChange: next => { if (editable && next) changeType(next) },
-        }))),
+      h(ui.LumiFormField, {
+        label: t('ai.provider.name', 'Name'), required: true, error: errors.name, disabled: !editable,
+        value: values.name, onChange: value => set('name', value),
+      }),
+      h(ui.LumiFormField, {
+        label: t('ai.assistant.type', 'Agent type'), required: true, error: errors.type,
+        help: values.type === 'user'
+          ? t('ai.assistant.typeUserHelp', 'For end users and external APIs; only user-scoped tools can be selected')
+          : t('ai.assistant.typeAdminHelp', 'For back-office administrators with RBAC and approval controls'),
+      },
+      h(admin.LumiSegmented, {
+        fullWidth: true,
+        value: values.type,
+        options: [
+          { value: 'admin', label: t('ai.assistant.typeAdmin', 'Admin') },
+          { value: 'user', label: t('ai.assistant.typeUser', 'User') },
+        ],
+        onChange: next => { if (editable && next) changeType(next) },
+      })),
       h(ui.LumiFormField, { label: t('ai.assistant.icon', 'Icon'), error: errors.icon },
         h(ui.LumiIconPicker, {
           value: values.icon, color: values.color, clearable: true, disabled: !editable,

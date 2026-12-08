@@ -97,18 +97,17 @@ export default function (runtime) {
         h(ui.LumiIconPicker, { value: values.icon, color: values.color, clearable: true, disabled: !editable, onChange: v => set('icon', v || 'book-open-01') })),
       h(ui.LumiFormField, { label: t('ai.assistant.color', 'Color'), error: errors.color },
         h(ui.LumiColorSwatches, { value: values.color, swatches: SWATCHES, allowCustom: true, disabled: !editable, onChange: v => set('color', v) })),
-      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
-        h(ui.LumiFormField, { label: t('ai.skill.injectMode', 'Mode'), error: errors.inject_mode },
-          h(admin.LumiSegmented, {
-            fullWidth: true,
-            value: values.inject_mode,
-            options: [
-              { value: 'on_demand', label: t('ai.skill.modeOnDemand', 'On demand') },
-              { value: 'always', label: t('ai.skill.modeAlways', 'Always') },
-            ],
-            onChange: next => { if (editable && next) set('inject_mode', next) },
-          })),
-        h(ui.LumiFormField, { label: t('ai.skill.version', 'Version'), disabled: !editable, placeholder: '1.0.0', value: values.version, onChange: v => set('version', v) })),
+      h(ui.LumiFormField, { label: t('ai.skill.injectMode', 'Mode'), error: errors.inject_mode },
+        h(admin.LumiSegmented, {
+          fullWidth: true,
+          value: values.inject_mode,
+          options: [
+            { value: 'on_demand', label: t('ai.skill.modeOnDemand', 'On demand') },
+            { value: 'always', label: t('ai.skill.modeAlways', 'Always') },
+          ],
+          onChange: next => { if (editable && next) set('inject_mode', next) },
+        })),
+      h(ui.LumiFormField, { label: t('ai.skill.version', 'Version'), disabled: !editable, placeholder: '1.0.0', value: values.version, onChange: v => set('version', v) }),
       h(ui.LumiFormField, { label: t('ai.label.description', 'Description'), disabled: !editable, value: values.description, onChange: v => set('description', v) }),
       h(ui.LumiFormField, {
         label: t('ai.skill.content', 'Instructions (Markdown)'), widget: 'Textarea', required: true, rows: 10, error: errors.content, disabled: !editable,
