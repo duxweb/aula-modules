@@ -6,28 +6,46 @@ const STYLE = `
 .aula-dashboard__primary{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:stretch;gap:var(--lumi-space-4);width:100%}
 @container dashboard (width < 900px){.aula-dashboard__primary{grid-template-columns:minmax(0,1fr)}}
 @media (width < 960px){.aula-dashboard__primary{grid-template-columns:minmax(0,1fr)}}
-.aula-dashboard__summary{display:flex;flex-wrap:wrap;gap:var(--lumi-space-6);padding-bottom:var(--lumi-space-4);margin-bottom:var(--lumi-space-3);border-bottom:1px solid var(--border)}
-.aula-dashboard__summary-item{display:flex;flex-direction:column;gap:2px}
+.aula-dashboard__summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding-bottom:var(--lumi-space-4);margin-bottom:var(--lumi-space-4);border-bottom:1px solid var(--border)}
+.aula-dashboard__summary-item{display:flex;flex-direction:column;gap:3px;padding-inline:var(--lumi-space-4);border-inline-start:1px solid var(--border);min-width:0}
+.aula-dashboard__summary-item:first-child{padding-inline-start:0;border-inline-start:0}
+@media (width < 640px){.aula-dashboard__summary{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:var(--lumi-space-3)}.aula-dashboard__summary-item:nth-child(odd){padding-inline-start:0;border-inline-start:0}}
 .aula-dashboard__summary-label{font-size:var(--lumi-fs-caption);color:var(--muted-foreground)}
-.aula-dashboard__summary-value{font-size:var(--lumi-fs-section);font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground)}
+.aula-dashboard__summary-value{font-size:1.125rem;line-height:1.25;font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground);letter-spacing:-0.015em}
 .aula-dashboard__summary-value[data-tone="warning"]{color:var(--lumi-warning-fg,var(--foreground))}
-.aula-dashboard__widget-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-2)}
-.aula-dashboard__stat-tile{display:flex;flex-direction:column;gap:4px;padding:var(--lumi-space-3);border-radius:var(--lumi-radius-panel);background:var(--lumi-subtle-bg,var(--muted));min-width:0}
-.aula-dashboard__stat-tile[data-clickable="true"]{cursor:pointer;transition:background-color 140ms ease}
-.aula-dashboard__stat-tile[data-clickable="true"]:hover{background:var(--lumi-hover-bg,var(--accent))}
+.aula-dashboard__widget-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%}
+.aula-dashboard__widget-cell{display:flex;flex-direction:column;gap:6px;padding:var(--lumi-space-1) var(--lumi-space-4);border-inline-start:1px solid var(--border);min-width:0}
+.aula-dashboard__widget-cell:first-child{padding-inline-start:0;border-inline-start:0}
+.aula-dashboard__widget-cell[data-clickable="true"]{cursor:pointer}
+.aula-dashboard__widget-cell[data-clickable="true"]:hover .aula-dashboard__stat-value{opacity:0.8}
+@media (width < 640px){.aula-dashboard__widget-strip{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:var(--lumi-space-4)}.aula-dashboard__widget-cell:nth-child(odd){padding-inline-start:0;border-inline-start:0}}
 .aula-dashboard__stat-label{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.aula-dashboard__stat-value{font-size:var(--lumi-fs-section);font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground)}
+.aula-dashboard__stat-value{font-size:1.375rem;line-height:1.25;font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground);letter-spacing:-0.01em}
 .aula-dashboard__stat-value[data-tone="warning"]{color:var(--lumi-warning-fg,var(--foreground))}
 .aula-dashboard__stat-value[data-tone="danger"]{color:var(--destructive)}
-.aula-dashboard__ops-band{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-2);margin-bottom:var(--lumi-space-4)}
-.aula-dashboard__section-title{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);margin:0 0 var(--lumi-space-2)}
-.aula-dashboard__shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-2)}
-.aula-dashboard__shortcut{display:flex;align-items:center;gap:var(--lumi-space-2);width:100%;padding:var(--lumi-space-2) var(--lumi-space-3);border:0;border-radius:var(--lumi-radius-control);background:var(--lumi-subtle-bg,var(--muted));color:var(--foreground);font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal);text-align:start;cursor:pointer;transition:background-color 140ms ease}
+.aula-dashboard__right-stack{display:flex;flex-direction:column;gap:var(--lumi-space-4);min-width:0}
+.aula-dashboard__right-stack > .lumi-dashboard-card:last-child{flex:1}
+.aula-dashboard__ops-body{display:flex;flex:1;flex-direction:column;gap:var(--lumi-space-4);min-height:0}
+.aula-dashboard__ops-strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding-bottom:var(--lumi-space-4);border-bottom:1px solid var(--border)}
+.aula-dashboard__ops-cell{display:flex;flex-direction:column;gap:5px;padding-inline:var(--lumi-space-4);border-inline-start:1px solid var(--border);background:none;border-top:0;border-bottom:0;border-inline-end:0;text-align:start;cursor:pointer;min-width:0}
+.aula-dashboard__ops-cell:first-child{padding-inline-start:0;border-inline-start:0}
+.aula-dashboard__ops-cell:hover .aula-dashboard__ops-head{color:var(--foreground)}
+.aula-dashboard__ops-cell:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:var(--lumi-radius-control)}
+.aula-dashboard__ops-head{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);font-size:var(--lumi-fs-caption);color:var(--muted-foreground);transition:color 140ms ease}
+.aula-dashboard__ops-sub{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aula-dashboard__shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--lumi-space-2)}
+@media (width < 640px){.aula-dashboard__shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.aula-dashboard__shortcut{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);width:100%;padding:var(--lumi-space-2) var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:transparent;color:var(--foreground);font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal);text-align:start;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease}
 .aula-dashboard__shortcut:hover{background:var(--lumi-hover-bg,var(--accent))}
 .aula-dashboard__shortcut:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
+.aula-dashboard__shortcut-main{display:flex;align-items:center;gap:var(--lumi-space-2);min-width:0}
+.aula-dashboard__shortcut-arrow{color:var(--muted-foreground);flex:none;opacity:0.65;transition:transform 140ms ease,opacity 140ms ease}
+.aula-dashboard__shortcut:hover .aula-dashboard__shortcut-arrow{transform:translateX(2px);opacity:1}
 .aula-dashboard__shortcut-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.aula-dashboard__env{display:flex;flex-wrap:wrap;align-items:center;gap:var(--lumi-space-4);width:100%}
-.aula-dashboard__env-item{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.aula-dashboard__env-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-2) var(--lumi-space-6);margin-top:auto;padding-top:var(--lumi-space-2)}
+.aula-dashboard__env-row{display:flex;align-items:baseline;justify-content:space-between;gap:var(--lumi-space-2);min-width:0;font-size:var(--lumi-fs-caption)}
+.aula-dashboard__env-key{color:var(--muted-foreground);white-space:nowrap}
+.aula-dashboard__env-val{color:var(--foreground);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .aula-dashboard__empty-wrap{display:flex;flex:1;align-items:center;justify-content:center;padding:var(--lumi-space-6) var(--lumi-space-3)}
 `
 
@@ -278,13 +296,12 @@ export default function (runtime) {
       minutes: sys.uptimeMinutes ?? 0,
     }, `${sys.uptimeDays ?? 0}d ${sys.uptimeHours ?? 0}h ${sys.uptimeMinutes ?? 0}m`)
 
-    const envFooter = h('div', { className: 'aula-dashboard__env' },
-      sys.runtime ? h('span', { className: 'aula-dashboard__env-item' }, `Go ${sys.runtime}`) : null,
-      sys.platform ? h('span', { className: 'aula-dashboard__env-item' }, sys.platform) : null,
-      sys.database ? h('span', { className: 'aula-dashboard__env-item' }, sys.database) : null,
-      h('span', { className: 'aula-dashboard__env-item' }, `${t('system.dashboard.uptime', 'Uptime')} ${uptimeText}`),
-      sys.serverTime ? h('span', { className: 'aula-dashboard__env-item' }, formatTime(sys.serverTime)) : null,
-    )
+    const envRows = [
+      sys.runtime ? { key: 'runtime', label: t('system.dashboard.runtime', 'Go runtime'), value: sys.runtime } : null,
+      sys.platform ? { key: 'platform', label: t('system.dashboard.platform', 'Platform'), value: sys.platform } : null,
+      sys.database ? { key: 'database', label: t('system.dashboard.database', 'Database'), value: sys.database } : null,
+      { key: 'uptime', label: t('system.dashboard.uptime', 'Uptime'), value: uptimeText },
+    ].filter(Boolean)
 
     return h(admin.LumiPage, { className: 'lumi-dashboard-page aula-dashboard', ariaLabel: t('system.dashboard.title', 'Dashboard') },
       h('style', { href: 'aula-dashboard', precedence: 'default' }, STYLE),
@@ -420,10 +437,10 @@ export default function (runtime) {
                   : undefined,
               },
                 (widget.items?.length ?? 0) > 0
-                  ? h('div', { className: 'aula-dashboard__widget-grid' },
+                  ? h('div', { className: 'aula-dashboard__widget-strip' },
                       widget.items.map(item => h('div', {
                         key: item.key,
-                        className: 'aula-dashboard__stat-tile',
+                        className: 'aula-dashboard__widget-cell',
                         'data-clickable': item.href ? 'true' : undefined,
                         onClick: item.href ? () => go(item.href) : undefined,
                       },
@@ -464,47 +481,12 @@ export default function (runtime) {
                   })),
           ),
 
-          h(admin.LumiDashboardCard, {
-            title: t('system.dashboard.opsAndShortcuts', 'Operations & shortcuts'),
-            description: t('system.dashboard.opsAndShortcutsDesc', 'Background job status and frequent admin entries'),
-            footer: envFooter,
-          },
-            (ops.canReadSchedules || ops.canReadQueues)
-              ? h('div', { className: 'aula-dashboard__ops-band' },
-                  ops.canReadSchedules
-                    ? h('div', {
-                        className: 'aula-dashboard__stat-tile',
-                        'data-clickable': 'true',
-                        onClick: () => go('/system/schedules'),
-                      },
-                        h('span', { className: 'aula-dashboard__stat-label' }, t('system.dashboard.ops.schedules', 'Schedules')),
-                        h('span', {
-                          className: 'aula-dashboard__stat-value',
-                          'data-tone': (ops.schedulesFailed ?? 0) > 0 ? 'warning' : undefined,
-                        }, `${ops.schedulesEnabled ?? 0} / ${ops.schedulesTotal ?? 0}`),
-                      )
-                    : null,
-                  ops.canReadQueues
-                    ? h('div', {
-                        className: 'aula-dashboard__stat-tile',
-                        'data-clickable': 'true',
-                        onClick: () => go('/system/queues'),
-                      },
-                        h('span', { className: 'aula-dashboard__stat-label' }, t('system.dashboard.ops.queue', 'Queue jobs')),
-                        h('span', {
-                          className: 'aula-dashboard__stat-value',
-                          'data-tone': (ops.queueFailed ?? 0) > 0 ? 'danger' : undefined,
-                        }, (ops.queueFailed ?? 0) > 0
-                          ? translate('system.dashboard.ops.queueFailed', { count: ops.queueFailed }, `${ops.queueFailed} failed`)
-                          : translate('system.dashboard.ops.queuePending', { count: (ops.queuePending ?? 0) + (ops.queueRunning ?? 0) }, `${(ops.queuePending ?? 0) + (ops.queueRunning ?? 0)} active`)),
-                      )
-                    : null,
-                )
-              : null,
-
+          h('div', { className: 'aula-dashboard__right-stack' },
             shortcuts.length > 0
-              ? h('div', null,
-                  h('p', { className: 'aula-dashboard__section-title' }, t('system.dashboard.shortcutsTitle', 'Quick access')),
+              ? h(admin.LumiDashboardCard, {
+                  title: t('system.dashboard.shortcutsTitle', 'Quick access'),
+                  description: t('system.dashboard.shortcutsDesc', 'Frequent admin pages'),
+                },
                   h('div', { className: 'aula-dashboard__shortcuts' },
                     shortcuts.map(sc => h('button', {
                       key: sc.key,
@@ -512,10 +494,73 @@ export default function (runtime) {
                       className: 'aula-dashboard__shortcut',
                       onClick: () => go(sc.href),
                     },
-                      h(ui.LumiIcon, { name: sc.icon || 'arrow-right-01', size: 15 }),
-                      h('span', { className: 'aula-dashboard__shortcut-label' }, translate(sc.labelKey, undefined, sc.key)),
+                      h('span', { className: 'aula-dashboard__shortcut-main' },
+                        h(ui.LumiIcon, { name: sc.icon || 'arrow-right-01', size: 15 }),
+                        h('span', { className: 'aula-dashboard__shortcut-label' }, translate(sc.labelKey, undefined, sc.key)),
+                      ),
+                      h(ui.LumiIcon, { name: 'chevron-right', size: 14, className: 'aula-dashboard__shortcut-arrow' }),
                     ))))
               : null,
+
+            h(admin.LumiDashboardCard, {
+              title: t('system.dashboard.runtimeCard', 'Service & background ops'),
+              description: t('system.dashboard.runtimeCardDesc', 'Schedules, queues and current runtime'),
+            },
+              h('div', { className: 'aula-dashboard__ops-body' },
+                (ops.canReadSchedules || ops.canReadQueues)
+                  ? h('div', { className: 'aula-dashboard__ops-strip' },
+                      ops.canReadSchedules
+                        ? h('button', {
+                            type: 'button',
+                            className: 'aula-dashboard__ops-cell',
+                            onClick: () => go('/system/schedules'),
+                          },
+                            h('span', { className: 'aula-dashboard__ops-head' },
+                              h('span', null, t('system.dashboard.ops.schedules', 'Schedules')),
+                              h(ui.LumiIcon, { name: 'chevron-right', size: 14 }),
+                            ),
+                            h('span', {
+                              className: 'aula-dashboard__stat-value',
+                              'data-tone': (ops.schedulesFailed ?? 0) > 0 ? 'warning' : undefined,
+                            }, `${ops.schedulesEnabled ?? 0} / ${ops.schedulesTotal ?? 0}`),
+                            h('span', { className: 'aula-dashboard__ops-sub' },
+                              (ops.schedulesFailed ?? 0) > 0
+                                ? translate('system.dashboard.ops.schedulesFailedSub', { count: ops.schedulesFailed }, `${ops.schedulesFailed} failed on last run`)
+                                : t('system.dashboard.ops.schedulesHealthy', 'All schedules healthy')),
+                          )
+                        : null,
+                      ops.canReadQueues
+                        ? h('button', {
+                            type: 'button',
+                            className: 'aula-dashboard__ops-cell',
+                            onClick: () => go('/system/queues'),
+                          },
+                            h('span', { className: 'aula-dashboard__ops-head' },
+                              h('span', null, t('system.dashboard.ops.queue', 'Queue jobs')),
+                              h(ui.LumiIcon, { name: 'chevron-right', size: 14 }),
+                            ),
+                            h('span', {
+                              className: 'aula-dashboard__stat-value',
+                              'data-tone': (ops.queueFailed ?? 0) > 0 ? 'danger' : undefined,
+                            }, (ops.queueFailed ?? 0) > 0
+                              ? translate('system.dashboard.ops.queueFailed', { count: ops.queueFailed }, `${ops.queueFailed} failed`)
+                              : translate('system.dashboard.ops.queuePending', { count: (ops.queuePending ?? 0) + (ops.queueRunning ?? 0) }, `${(ops.queuePending ?? 0) + (ops.queueRunning ?? 0)} active`)),
+                            h('span', { className: 'aula-dashboard__ops-sub' },
+                              translate('system.dashboard.ops.queueCompletedSub', { days: dayNumber, count: ops.queueCompleted ?? 0 }, `${ops.queueCompleted ?? 0} completed in last ${dayNumber}d`)),
+                          )
+                        : null,
+                    )
+                  : null,
+
+                envRows.length > 0
+                  ? h('div', { className: 'aula-dashboard__env-grid' },
+                      envRows.map(row => h('div', { key: row.key, className: 'aula-dashboard__env-row' },
+                        h('span', { className: 'aula-dashboard__env-key' }, row.label),
+                        h('span', { className: 'aula-dashboard__env-val' }, row.value),
+                      )))
+                  : null,
+              ),
+            ),
           ),
         ),
       ),

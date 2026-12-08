@@ -17,7 +17,7 @@ import (
 
 const (
 	defaultDashboardDays = 14
-	dashboardActivity    = 8
+	dashboardActivity    = 6
 )
 
 // Dashboard returns language-neutral operational metrics, trends, alerts,
