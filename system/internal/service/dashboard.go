@@ -179,14 +179,31 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 	}
 
 	// 4. Files & storage usage.
-	files, err := db.Use[model.UploadedFile]().Select("Size").Where("Completed", true).Where("Retired", false).Get(ctx)
+	files, err := db.Use[model.UploadedFile]().Select("Size", "UploadedAt").Where("Completed", true).Where("Retired", false).Get(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var totalBytes int64
+	fileSeries := make([]int, days)
 	for _, f := range files {
-		if f != nil && f.Size > 0 {
+		if f == nil {
+			continue
+		}
+		if f.Size > 0 {
 			totalBytes += f.Size
+		}
+		if f.UploadedAt > 0 {
+			ts := f.UploadedAt
+			if ts > 1_000_000_000_000 {
+				ts = ts / 1000
+			}
+			uploaded := time.Unix(ts, 0).In(now.Location())
+			if !uploaded.Before(since) {
+				day := int(time.Date(uploaded.Year(), uploaded.Month(), uploaded.Day(), 0, 0, 0, 0, now.Location()).Sub(since).Hours() / 24)
+				if day >= 0 && day < days {
+					fileSeries[day]++
+				}
+			}
 		}
 	}
 	defaultStorageName := ""
@@ -369,6 +386,7 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 			"value":    activeSessions,
 			"enabled":  enabledAdmins,
 			"total":    admins,
+			"series":   toFloats(logins),
 			"href":     "/system/administrators",
 		},
 		{
@@ -382,25 +400,27 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 			"href":     "/system/logs",
 		},
 		{
-			"key":       "jobs",
-			"labelKey":  "system.dashboard.metric.jobs",
-			"icon":      "clock",
-			"value":     jobRate,
-			"unit":      "%",
-			"tone":      jobTone,
-			"enabled":   schedulesEnabled,
-			"pending":   queuePending + queueRunning,
-			"failed":    totalJobIssues,
-			"href":      "/system/schedules",
+			"key":      "jobs",
+			"labelKey": "system.dashboard.metric.jobs",
+			"icon":     "clock",
+			"value":    jobRate,
+			"unit":     "%",
+			"progress": jobRate,
+			"tone":     jobTone,
+			"enabled":  schedulesEnabled,
+			"pending":  queuePending + queueRunning,
+			"failed":   totalJobIssues,
+			"href":     "/system/schedules",
 		},
 		{
-			"key":     "storage",
+			"key":      "storage",
 			"labelKey": "system.dashboard.metric.storage",
-			"icon":    "hard-drive",
-			"bytes":   totalBytes,
-			"count":   len(files),
-			"storage": defaultStorageName,
-			"href":    "/system/files",
+			"icon":     "hard-drive",
+			"bytes":    totalBytes,
+			"count":    len(files),
+			"storage":  defaultStorageName,
+			"series":   toFloats(fileSeries),
+			"href":     "/system/files",
 		},
 	}
 

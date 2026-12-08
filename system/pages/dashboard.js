@@ -154,6 +154,8 @@ export default function (runtime) {
             label,
             icon: item.icon || 'users',
             value: item.value ?? 0,
+            chart: 'line',
+            series: Array.isArray(item.series) ? item.series : undefined,
             description: translate('system.dashboard.metric.sessionsDesc', { enabled: item.enabled ?? 0, total: item.total ?? 0 }, `${item.enabled ?? 0} / ${item.total ?? 0} enabled`),
             href: item.href,
           }
@@ -168,6 +170,7 @@ export default function (runtime) {
             icon: item.icon || 'activity-01',
             value: item.value ?? 0,
             change: item.change || undefined,
+            chart: 'bar',
             series: Array.isArray(item.series) ? item.series : undefined,
             description: desc,
             href: item.href,
@@ -183,7 +186,9 @@ export default function (runtime) {
             icon: item.icon || 'clock',
             value: item.value ?? 100,
             unit: item.unit || '%',
-            tone: item.tone || undefined,
+            chart: 'progress',
+            progress: item.progress ?? item.value ?? 100,
+            tone: item.tone || 'success',
             description: desc,
             href: item.href,
           }
@@ -199,6 +204,8 @@ export default function (runtime) {
             icon: item.icon || 'hard-drive',
             value: size.value,
             unit: size.unit,
+            chart: 'area',
+            series: Array.isArray(item.series) ? item.series : undefined,
             description: desc,
             href: item.href,
           }
