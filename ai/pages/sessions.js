@@ -15,7 +15,8 @@ const STYLE = `
 .ai-sessions__item[aria-current="true"]{background:var(--lumi-selected-bg);color:var(--lumi-selected-fg)}
 .ai-sessions__item[aria-current="true"] .ai-sessions__meta{color:color-mix(in oklab,var(--lumi-selected-fg) 70%,transparent)}
 .ai-sessions__title{overflow:hidden;font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal);text-overflow:ellipsis;white-space:nowrap}
-.ai-sessions__meta{overflow:hidden;color:var(--muted-foreground);font-size:var(--lumi-fs-caption);text-overflow:ellipsis;white-space:nowrap}
+.ai-sessions__meta{display:flex;align-items:center;gap:var(--lumi-space-2);overflow:hidden;color:var(--muted-foreground);font-size:var(--lumi-fs-caption);white-space:nowrap}
+.ai-sessions__meta-part{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ai-sessions__more{display:flex;justify-content:center;padding-top:var(--lumi-space-2)}
 .ai-sessions__thread-box{padding:var(--lumi-space-4) var(--lumi-space-5)}
 @media (width < 900px){.ai-sessions{grid-template-columns:minmax(0,1fr);grid-template-rows:none}.ai-sessions__list-panel{max-height:20rem}}
@@ -85,7 +86,9 @@ export default function (runtime) {
           rows.map(row => h('li', { key: row.id },
             h('button', { type: 'button', className: 'ai-sessions__item', 'aria-current': row.id === selected ? 'true' : undefined, onClick: () => setSelected(row.id) },
               h('span', { className: 'ai-sessions__title' }, row.title || t('ai.sessions.untitled', 'Untitled')),
-              h('span', { className: 'ai-sessions__meta' }, [row.owner_name, row.assistant_name, when(row.updated_at)].filter(Boolean).join(' · '))))),
+              h('span', { className: 'ai-sessions__meta' },
+                ...[row.owner_name, row.assistant_name, when(row.updated_at)].filter(Boolean).map((part, idx) =>
+                  h('span', { key: idx, className: 'ai-sessions__meta-part' }, part)))))),
           rows.length < total
             ? h('li', { className: 'ai-sessions__more' }, h(ui.LumiButton, { size: 'sm', appearance: 'ghost', label: t('ai.sessions.more', 'Load more'), loading, onClick: () => load(page + 1, true) }))
             : null)
@@ -109,7 +112,7 @@ export default function (runtime) {
             h(ui.LumiInput, { type: 'search', value: search, clearable: true, placeholder: t('ai.sessions.search', 'Search conversations'), ariaLabel: t('ai.sessions.search', 'Search conversations'), onChange: value => setSearch(String(value ?? '')) })),
           list),
         h('section', { className: 'ai-sessions__panel', 'aria-label': current?.title ?? t('ai.sessions.pick', 'Pick a conversation') },
-          current ? h(admin.LumiPanelHeader, { as: 'h3', title: current.title || t('ai.sessions.untitled', 'Untitled'), description: [current.owner_name, current.assistant_name].filter(Boolean).join(' · ') }) : null,
+          current ? h(admin.LumiPanelHeader, { as: 'h3', title: current.title || t('ai.sessions.untitled', 'Untitled'), description: [current.owner_name, current.assistant_name].filter(Boolean).join(' / ') }) : null,
           detail)))
   }
 }

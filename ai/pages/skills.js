@@ -1,8 +1,6 @@
 // Skills management: pure-text Agent Skills with on-demand or always injection,
 // reference files, and independent SKILL.md / ZIP / GitHub URL import.
-import { failureText, fieldErrors, getUseAccess } from './shared.js'
-
-const SWATCHES = ['#8b5cf6', '#3b82f6', '#6366f1', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#10b981', '#14b8a6', '#06b6d4']
+import { SWATCHES, failureText, fieldErrors, getUseAccess } from './shared.js'
 
 export default function (runtime) {
   const { createElement: h, useCallback, useEffect, useRef, useState } = runtime.React
@@ -72,6 +70,7 @@ export default function (runtime) {
     }
 
     return h(ui.LumiDrawer, {
+      id: 'ai-skill-drawer',
       open: true,
       size: 'lg',
       title: initial?.id ? t('ai.skill.editTitle', 'Edit skill') : t('ai.skill.createTitle', 'New skill'),

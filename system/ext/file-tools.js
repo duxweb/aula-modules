@@ -145,7 +145,7 @@ export function previewDialog(runtime) {
     const items = useMemo(() => [{
       url: current.url || '',
       alt: file.name,
-      caption: [file.name, description].filter(Boolean).join(' · '),
+      caption: description ? `${file.name} (${description})` : file.name,
       type,
     }], [current.url, file.name, description, type])
     const download = onDownload ?? footer?.props?.onClick

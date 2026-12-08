@@ -118,8 +118,11 @@ export default function (runtime) {
     }, [loadList])
 
     useEffect(() => {
-      setItems([])
-      setDetail(null)
+      if (!selected) {
+        setItems([])
+        setDetail(null)
+        return
+      }
       loadItems(selected)
     }, [selected, loadItems])
 
@@ -386,15 +389,16 @@ export default function (runtime) {
       }
       const creating = dialog.mode === 'create'
       if (dialog.kind === 'dictionary')
-        return h(ui.LumiDialog, {
+        return h(ui.LumiDrawer, {
+          id: 'system-dict-drawer',
           open: true,
           size: 'md',
           title: creating ? t('system.dictionary.create', 'New dictionary') : t('system.dictionary.editTitle', 'Edit dictionary'),
-          confirmText: t('system.action.save', 'Save'),
-          cancelText: t('system.action.cancel', 'Cancel'),
-          loading: busy === 'dialog',
-          onConfirm: submitDictionary,
-          onCancel: () => setDialog(null),
+          onOpenChange: next => { if (!next && busy !== 'dialog') setDialog(null) },
+          footerEnd: [
+            h(ui.LumiButton, { key: 'cancel', label: t('system.action.cancel', 'Cancel'), appearance: 'outline', disabled: busy === 'dialog', onClick: () => setDialog(null) }),
+            h(ui.LumiButton, { key: 'save', label: t('system.action.save', 'Save'), appearance: 'solid', loading: busy === 'dialog', onClick: submitDictionary }),
+          ],
         },
         h('div', { className: 'aula-dicts__form' },
           h(ui.LumiFormField, { label: t('system.dictionary.name', 'Name'), required: true, error: fieldErrors.name },
@@ -402,7 +406,7 @@ export default function (runtime) {
           h(ui.LumiFormField, { label: t('system.dictionary.code', 'Code'), required: creating, error: fieldErrors.code, help: creating ? t('system.dictionary.codeHelp', 'Cannot be changed later') : undefined },
             h(ui.LumiInput, { value: dialog.code, disabled: !creating, placeholder: 'crm.customer_source', ariaLabel: t('system.dictionary.code', 'Code'), onChange: value => set('code', value) })),
           h(ui.LumiFormField, { label: t('system.dictionary.remark', 'Note'), error: fieldErrors.remark },
-            h(ui.LumiTextarea, { value: dialog.remark, rows: 2, placeholder: t('system.dictionary.remarkPlaceholder', 'Where it is used'), ariaLabel: t('system.dictionary.remark', 'Note'), onChange: value => set('remark', value) }))))
+            h(ui.LumiTextarea, { value: dialog.remark, rows: 3, placeholder: t('system.dictionary.remarkPlaceholder', 'Where it is used'), ariaLabel: t('system.dictionary.remark', 'Note'), onChange: value => set('remark', value) }))))
 
       return h(ui.LumiDialog, {
         open: true,

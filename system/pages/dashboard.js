@@ -9,37 +9,38 @@ const STYLE = `
 @container dashboard (width < 900px){.aula-dashboard__primary{grid-template-columns:minmax(0,1fr)}}
 @media (width < 960px){.aula-dashboard__primary{grid-template-columns:minmax(0,1fr)}}
 .aula-dashboard__summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding-bottom:var(--lumi-space-4);margin-bottom:var(--lumi-space-4);border-bottom:1px solid var(--border)}
-.aula-dashboard__summary-item{display:flex;flex-direction:column;gap:3px;padding-inline:var(--lumi-space-4);border-inline-start:1px solid var(--border);min-width:0}
+.aula-dashboard__summary-item{display:flex;flex-direction:column;gap:var(--lumi-space-1);padding-inline:var(--lumi-space-4);border-inline-start:1px solid var(--border);min-width:0}
 .aula-dashboard__summary-item:first-child{padding-inline-start:0;border-inline-start:0}
 @media (width < 640px){.aula-dashboard__summary{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:var(--lumi-space-3)}.aula-dashboard__summary-item:nth-child(odd){padding-inline-start:0;border-inline-start:0}}
 .aula-dashboard__summary-label{font-size:var(--lumi-fs-caption);color:var(--muted-foreground)}
-.aula-dashboard__summary-value{font-size:1.125rem;line-height:1.25;font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground);letter-spacing:-0.015em}
+.aula-dashboard__summary-value{font-size:var(--lumi-fs-section);line-height:var(--lumi-leading-tight);font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground);letter-spacing:-0.015em}
 .aula-dashboard__summary-value[data-tone="warning"]{color:var(--lumi-warning-fg,var(--foreground))}
 .aula-dashboard__widget-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%}
-.aula-dashboard__widget-cell{display:flex;flex-direction:column;gap:6px;padding:var(--lumi-space-1) var(--lumi-space-4);border-inline-start:1px solid var(--border);min-width:0}
+.aula-dashboard__widget-cell{display:flex;flex-direction:column;gap:var(--lumi-space-1);padding:var(--lumi-space-1) var(--lumi-space-4);border-inline-start:1px solid var(--border);min-width:0}
 .aula-dashboard__widget-cell:first-child{padding-inline-start:0;border-inline-start:0}
 .aula-dashboard__widget-cell[data-clickable="true"]{cursor:pointer}
 .aula-dashboard__widget-cell[data-clickable="true"]:hover .aula-dashboard__stat-value{opacity:0.8}
+.aula-dashboard__widget-cell[data-clickable="true"]:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:var(--lumi-radius-control)}
 @media (width < 640px){.aula-dashboard__widget-strip{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:var(--lumi-space-4)}.aula-dashboard__widget-cell:nth-child(odd){padding-inline-start:0;border-inline-start:0}}
 .aula-dashboard__stat-label{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.aula-dashboard__stat-value{font-size:1.375rem;line-height:1.25;font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground);letter-spacing:-0.01em}
+.aula-dashboard__stat-value{font-size:var(--lumi-fs-title);line-height:var(--lumi-leading-tight);font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground);letter-spacing:-0.01em}
 .aula-dashboard__stat-value[data-tone="warning"]{color:var(--lumi-warning-fg,var(--foreground))}
 .aula-dashboard__stat-value[data-tone="danger"]{color:var(--destructive)}
 .aula-dashboard__right-stack{display:flex;flex-direction:column;gap:var(--lumi-space-4);min-width:0}
 .aula-dashboard__right-stack > .lumi-dashboard-card:last-child{flex:1}
 .aula-dashboard__ops-body{display:flex;flex:1;flex-direction:column;gap:var(--lumi-space-4);min-height:0}
 .aula-dashboard__ops-strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding-bottom:var(--lumi-space-4);border-bottom:1px solid var(--border)}
-.aula-dashboard__ops-cell{display:flex;flex-direction:column;gap:5px;padding-inline:var(--lumi-space-4);border-inline-start:1px solid var(--border);background:none;border-top:0;border-bottom:0;border-inline-end:0;text-align:start;cursor:pointer;min-width:0}
+.aula-dashboard__ops-cell{display:flex;flex-direction:column;gap:var(--lumi-space-1);padding-inline:var(--lumi-space-4);border-inline-start:1px solid var(--border);background:none;border-top:0;border-bottom:0;border-inline-end:0;text-align:start;cursor:pointer;min-width:0}
 .aula-dashboard__ops-cell:first-child{padding-inline-start:0;border-inline-start:0}
 .aula-dashboard__ops-cell:hover .aula-dashboard__ops-head{color:var(--foreground)}
 .aula-dashboard__ops-cell:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:var(--lumi-radius-control)}
 .aula-dashboard__ops-head{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);font-size:var(--lumi-fs-caption);color:var(--muted-foreground);transition:color 140ms ease}
 .aula-dashboard__ops-sub{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .aula-dashboard__runtime-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding-bottom:var(--lumi-space-4);border-bottom:1px solid var(--border)}
-.aula-dashboard__runtime-cell{display:flex;flex-direction:column;gap:4px;padding-inline:var(--lumi-space-3);border-inline-start:1px solid var(--border);min-width:0}
+.aula-dashboard__runtime-cell{display:flex;flex-direction:column;gap:var(--lumi-space-1);padding-inline:var(--lumi-space-3);border-inline-start:1px solid var(--border);min-width:0}
 .aula-dashboard__runtime-cell:first-child{padding-inline-start:0;border-inline-start:0}
 @media (width < 640px){.aula-dashboard__runtime-strip{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:var(--lumi-space-3)}.aula-dashboard__runtime-cell:nth-child(odd){padding-inline-start:0;border-inline-start:0}}
-.aula-dashboard__runtime-val{font-size:1.0625rem;line-height:1.25;font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aula-dashboard__runtime-val{font-size:var(--lumi-fs-section);line-height:var(--lumi-leading-tight);font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .aula-dashboard__shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--lumi-space-2)}
 @media (width < 640px){.aula-dashboard__shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .aula-dashboard__shortcut{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);width:100%;padding:var(--lumi-space-2) var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:transparent;color:var(--foreground);font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal);text-align:start;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease}
@@ -299,9 +300,11 @@ export default function (runtime) {
       }),
     )
 
+    const pageStyle = h('style', { href: 'aula-dashboard', precedence: 'default' }, STYLE)
+
     if (loading && !data) {
       return h(admin.LumiPage, { className: 'lumi-dashboard-page aula-dashboard', ariaLabel: t('system.dashboard.title', 'Dashboard') },
-        h('style', { href: 'aula-dashboard', precedence: 'default' }, STYLE),
+        pageStyle,
         h(admin.LumiPageHeader, {
           title: t('system.dashboard.title', 'Dashboard'),
           description: t('system.dashboard.description', 'Operational health, audit trends and module overview'),
@@ -367,7 +370,7 @@ export default function (runtime) {
     ].filter(Boolean)
 
     return h(admin.LumiPage, { className: 'lumi-dashboard-page aula-dashboard', ariaLabel: t('system.dashboard.title', 'Dashboard') },
-      h('style', { href: 'aula-dashboard', precedence: 'default' }, STYLE),
+      pageStyle,
       h(admin.LumiPageHeader, {
         title: t('system.dashboard.title', 'Dashboard'),
         description: t('system.dashboard.description', 'Operational health, audit trends and module overview'),
@@ -505,7 +508,17 @@ export default function (runtime) {
                         key: item.key,
                         className: 'aula-dashboard__widget-cell',
                         'data-clickable': item.href ? 'true' : undefined,
+                        role: item.href ? 'link' : undefined,
+                        tabIndex: item.href ? 0 : undefined,
                         onClick: item.href ? () => go(item.href) : undefined,
+                        onKeyDown: item.href
+                          ? (e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault()
+                                go(item.href)
+                              }
+                            }
+                          : undefined,
                       },
                         h('span', { className: 'aula-dashboard__stat-label' },
                           item.labelKey ? translate(item.labelKey, undefined, item.label || item.key) : (item.label || item.key)),

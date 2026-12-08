@@ -352,9 +352,9 @@ export default function (runtime) {
                         onClick: () => setRows(current => current.filter(item => item.key !== row.key)),
                       }))))
               }))))
-      : h('div', { className: 'border border-border rounded-control' },
+      : h('div', { className: 'rounded-panel bg-subtle' },
           h(ui.LumiEmpty, {
-            size: 'xs',
+            size: 'sm',
             title: protocol?.discover
               ? (!provider
                   ? t('ai.models.noModelsNew', 'Fetch models, add one manually, or save to fetch automatically')
@@ -363,6 +363,7 @@ export default function (runtime) {
           }))
 
     return h(ui.LumiDrawer, {
+      id: 'ai-model-drawer',
       open: true, size: 'xl',
       title: provider ? t('ai.page.providers.edit.title', 'Edit provider') : t('ai.page.providers.create.title', 'New provider'),
       onOpenChange: (next) => { if (!next && !saving) onClose() },

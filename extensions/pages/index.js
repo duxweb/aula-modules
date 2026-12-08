@@ -6,12 +6,12 @@ const STYLE = `
 .ext-hub__toolbar{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap}
 .ext-hub__actions{display:flex;align-items:center;gap:var(--lumi-space-2)}
 .ext-hub__search{width:min(15rem,100%)}
-.ext-hub__mark{--ext-hue:250;--ext-mark:oklch(.62 .16 var(--ext-hue));flex:none;display:grid;place-items:center;width:2.5rem;height:2.5rem;border-radius:var(--lumi-radius-panel);background:color-mix(in oklab,var(--ext-mark) 16%,var(--card));color:var(--ext-mark);font-weight:var(--lumi-font-weight-semibold);font-size:var(--lumi-fs-section);text-transform:uppercase}
+.ext-hub__mark{flex:none;display:grid;place-items:center;width:2.5rem;height:2.5rem;border-radius:var(--lumi-radius-panel);background:var(--lumi-surface-subtle);color:var(--foreground);font-weight:var(--lumi-font-weight-semibold);font-size:var(--lumi-fs-section);text-transform:uppercase}
 .ext-hub__mark[data-size=sm]{width:var(--lumi-control-md);height:var(--lumi-control-md);border-radius:var(--lumi-radius-control);font-size:var(--lumi-fs-label)}
 .ext-hub__mark[data-size=lg]{width:3.5rem;height:3.5rem;border-radius:var(--lumi-radius-xl);font-size:var(--lumi-fs-page)}
 .ext-hub__name{font-weight:var(--lumi-font-weight-semibold);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ext-hub__version{flex:none;color:var(--muted-foreground);font-family:var(--lumi-font-mono);font-size:var(--lumi-fs-caption);font-weight:var(--lumi-font-weight-normal)}
-.ext-hub__desc{margin:0;color:var(--lumi-fg-placeholder);font-size:var(--lumi-fs-body)}
+.ext-hub__desc{margin:0;color:var(--muted-foreground);font-size:var(--lumi-fs-body)}
 .ext-hub__dot{display:inline-flex;align-items:center;gap:var(--lumi-space-2);white-space:nowrap;color:var(--muted-foreground);font-size:var(--lumi-fs-body)}
 .ext-hub__dot::before{content:"";width:var(--lumi-space-2);height:var(--lumi-space-2);border-radius:var(--lumi-radius-full);background:var(--ext-dot,currentColor)}
 .ext-hub__dot[data-tone=success]{--ext-dot:var(--lumi-success)}
@@ -29,7 +29,7 @@ const STYLE = `
 .ext-hub__item-body{display:grid;flex:1;min-width:0}
 .ext-hub__item-title{display:flex;align-items:center;gap:var(--lumi-space-2);min-width:0}
 .ext-hub__flag{flex:none;width:var(--lumi-space-2);height:var(--lumi-space-2);border-radius:var(--lumi-radius-full);background:var(--lumi-warning)}
-.ext-hub__empty{padding:var(--lumi-space-4);color:var(--lumi-fg-placeholder);text-align:center}
+.ext-hub__empty{padding:var(--lumi-space-4);color:var(--muted-foreground);text-align:center}
 
 .ext-hub__detail{overflow:hidden}
 .ext-hub__hero{display:flex;align-items:center;gap:var(--lumi-space-4);padding:var(--lumi-space-6)}
@@ -40,7 +40,7 @@ const STYLE = `
 .ext-hub__section h4{margin:0;font-size:var(--lumi-fs-body);font-weight:var(--lumi-font-weight-semibold)}
 .ext-hub__facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));gap:var(--lumi-space-3) var(--lumi-space-6);margin:0}
 .ext-hub__facts>div{display:grid;gap:2px}
-.ext-hub__facts dt{color:var(--lumi-fg-placeholder)}
+.ext-hub__facts dt{color:var(--muted-foreground)}
 .ext-hub__facts dd{margin:0;font-weight:var(--lumi-font-weight-medium)}
 .ext-hub__zone{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap}
 
@@ -50,7 +50,7 @@ const STYLE = `
 .ext-hub__filter[aria-pressed=true]{background:var(--foreground);border-color:var(--foreground);color:var(--background)}
 .ext-hub__group{display:flex;align-items:baseline;gap:var(--lumi-space-2);margin-bottom:calc(-1 * var(--lumi-space-2))}
 .ext-hub__group h3{margin:0;font-size:var(--lumi-fs-body);font-weight:var(--lumi-font-weight-semibold)}
-.ext-hub__group span{color:var(--lumi-fg-placeholder)}
+.ext-hub__group span{color:var(--muted-foreground)}
 .ext-hub__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(18rem,1fr));gap:var(--lumi-space-4)}
 .ext-hub__card{display:flex;flex-direction:column;gap:var(--lumi-space-3);min-width:0;padding:var(--lumi-space-5);border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card);cursor:pointer;transition:border-color .15s,transform .15s}
 .ext-hub__card:hover{border-color:color-mix(in oklab,var(--foreground) 18%,var(--border));transform:translateY(-1px)}
@@ -59,21 +59,14 @@ const STYLE = `
 .ext-hub__card-title{display:flex;align-items:center;gap:var(--lumi-space-2);min-width:0}
 .ext-hub__card .ext-hub__desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.8em}
 .ext-hub__card-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);min-height:var(--lumi-control-sm);margin-top:auto;padding-top:var(--lumi-space-3);border-top:1px solid var(--border)}
-.ext-hub__state{display:inline-flex;align-items:center;gap:var(--lumi-space-2);color:var(--lumi-fg-placeholder);font-size:var(--lumi-fs-caption)}
+.ext-hub__state{display:inline-flex;align-items:center;gap:var(--lumi-space-2);color:var(--muted-foreground);font-size:var(--lumi-fs-caption)}
 .ext-hub__state[data-tone=success]{color:var(--lumi-text-success)}
 .ext-hub__state svg{width:1em;height:1em}
 .ext-hub__command{display:flex;align-items:center;gap:var(--lumi-space-2);padding:var(--lumi-space-1) var(--lumi-space-1) var(--lumi-space-1) var(--lumi-space-3);border-radius:var(--lumi-radius-control);background:var(--lumi-surface-subtle);box-shadow:inset 0 0 0 1px var(--border);font-family:var(--lumi-font-mono);font-size:var(--lumi-code-font-size)}
 .ext-hub__command code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap}
-.ext-hub__command code::before{content:"$ ";color:var(--lumi-fg-placeholder)}
+.ext-hub__command code::before{content:"$ ";color:var(--muted-foreground)}
 .ext-hub__drawer{display:grid;gap:var(--lumi-space-4)}
 `
-
-const HUES = [250, 295, 175, 70, 15, 335, 210, 140]
-function hue(name) {
-  let sum = 0
-  for (const ch of String(name || '')) sum = (sum * 31 + ch.charCodeAt(0)) >>> 0
-  return HUES[sum % HUES.length]
-}
 
 function newer(next, current) {
   const parse = v => String(v || '').replace(/^v/, '').split(/[.-]/).map(p => Number.parseInt(p, 10) || 0)
@@ -196,7 +189,7 @@ export default function (runtime) {
     }
 
     function mark(name, size) {
-      return h('span', { className: 'ext-hub__mark', 'data-size': size, style: { '--ext-hue': hue(name) }, 'aria-hidden': true }, String(name || '?').replace(/^.*\//, '').slice(0, 1))
+      return h('span', { className: 'ext-hub__mark bg-subtle text-foreground', 'data-size': size, 'aria-hidden': true }, String(name || '?').replace(/^.*\//, '').slice(0, 1))
     }
 
     function stateInfo(item) {
@@ -417,7 +410,7 @@ export default function (runtime) {
         const baseMsg = res.data.updated ? t('extensions.skillUpdated', 'Skill updated') : t('extensions.skillInstalled', 'Skill installed')
         toast.open({
           tone: skipped.length ? 'warning' : 'success',
-          message: skipped.length ? baseMsg + ' · ' + t('extensions.skillSkippedScripts', 'Skipped scripts: {files}', { files: skipped.join(', ') }) : baseMsg,
+          message: skipped.length ? `${baseMsg} (${t('extensions.skillSkippedScripts', 'Skipped scripts: {files}', { files: skipped.join(', ') })})` : baseMsg,
         })
       }
     }
@@ -480,7 +473,7 @@ export default function (runtime) {
         const syncErr = res.data.sync_error
         toast.open({
           tone: syncErr ? 'warning' : 'success',
-          message: syncErr ? t('extensions.mcpConnected', 'MCP server connected') + ' · ' + syncErr : t('extensions.mcpConnected', 'MCP server connected'),
+          message: syncErr ? `${t('extensions.mcpConnected', 'MCP server connected')} (${syncErr})` : t('extensions.mcpConnected', 'MCP server connected'),
         })
         setConnectingMCP(null)
         setMCPAuth('')
@@ -568,6 +561,7 @@ export default function (runtime) {
       })),
       content,
       h(ui.LumiDrawer, {
+        id: 'extensions-detail',
         open: Boolean(moduleItem),
         onOpenChange: open => { if (!open) setOpenedModule('') },
         title: moduleItem ? moduleItem.name + ' ' + version(moduleItem.version) : '',

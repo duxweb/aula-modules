@@ -12,18 +12,21 @@ const SEARCH_STYLE = `
 .kb-search__pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-3)}
 .kb-search__switch{padding-top:var(--lumi-space-3);border-top:1px solid var(--border)}
 .kb-search__list{display:flex;flex-direction:column;gap:var(--lumi-space-3)}
+.kb-search__results{display:flex;flex-direction:column;gap:var(--lumi-space-3);transition:opacity 0.18s ease}
+.kb-search__results--loading{opacity:0.55;pointer-events:none}
+.kb-search__summary{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap;padding:0 var(--lumi-space-1)}
+.kb-search__actions{display:flex;align-items:center;gap:var(--lumi-space-2)}
+.kb-search__actions > :first-child{flex:1}
 .kb-search__card{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card);overflow:hidden;transition:border-color 150ms}
 .kb-search__card:hover{border-color:color-mix(in oklab,var(--foreground) 20%,var(--border))}
-.kb-search__card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--border);background:color-mix(in oklab,var(--muted) 32%,var(--card))}
-.kb-search__card-title{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 auto}
-.kb-search__card-body{display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+.kb-search__card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap;padding:var(--lumi-space-3) var(--lumi-space-4);border-bottom:1px solid var(--border);background:color-mix(in oklab,var(--muted) 32%,var(--card))}
+.kb-search__card-title{display:flex;flex-direction:column;gap:var(--lumi-space-1);min-width:0;flex:1 1 auto}
+.kb-search__card-body{display:flex;flex-direction:column;gap:var(--lumi-space-3);padding:var(--lumi-space-3) var(--lumi-space-4)}
 .kb-search__snippet{margin:0;font-size:var(--lumi-fs-body);line-height:1.65;color:var(--foreground);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .kb-search__clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
-.kb-search__answer{padding:10px 12px;border-radius:var(--lumi-radius-control);background:var(--lumi-surface-subtle);font-size:var(--lumi-fs-body);line-height:1.6;color:var(--foreground);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
-.kb-search__toggle{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:8px 16px;border:0;border-top:1px solid var(--border);background:transparent;font-size:var(--lumi-fs-caption);color:var(--muted-foreground);cursor:pointer;transition:background-color 150ms,color 150ms}
+.kb-search__answer{padding:var(--lumi-space-3);border-radius:var(--lumi-radius-control);background:var(--lumi-surface-subtle);font-size:var(--lumi-fs-body);line-height:1.6;color:var(--foreground);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.kb-search__toggle{display:flex;align-items:center;justify-content:flex-start;gap:var(--lumi-space-2);width:100%;padding:var(--lumi-space-2) var(--lumi-space-4);border:0;border-top:1px solid var(--border);background:transparent;font-size:var(--lumi-fs-caption);color:var(--muted-foreground);cursor:pointer;transition:background-color 150ms,color 150ms}
 .kb-search__toggle:hover{background:color-mix(in oklab,var(--muted) 45%,var(--card));color:var(--foreground)}
-.kb-search__chevron{width:12px;height:12px;flex:none;transition:transform 150ms}
-.kb-search__chevron[data-open="true"]{transform:rotate(180deg)}
 .kb-ws__mark{padding:0;background:transparent;color:var(--lumi-text-warning);font-weight:var(--lumi-font-weight-medium)}
 @media (max-width:900px){.lumi-list-page__layout:has(.kb-search__aside){grid-template-columns:minmax(0,1fr)}.lumi-list-page__aside:has(.kb-search__aside){position:static;max-height:none}}
 `
@@ -32,20 +35,6 @@ function isCollapsible(text) {
   if (!text) return false
   const plain = text.replace(/<\/?mark>/g, '')
   return plain.split('\n').length > 4 || plain.length > 220
-}
-
-function renderChevron(h, open) {
-  return h('svg', {
-    className: 'kb-search__chevron',
-    'data-open': open ? 'true' : undefined,
-    viewBox: '0 0 12 12',
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: '1.5',
-    strokeLinecap: 'round',
-    strokeLinejoin: 'round',
-    'aria-hidden': true,
-  }, h('path', { d: 'M3 4.5L6 7.5L9 4.5' }))
 }
 
 export default function (runtime) {
@@ -160,6 +149,21 @@ export default function (runtime) {
       }
     }
 
+    const hasFilterOverrides = Boolean(
+      baseId || scopeFilter || docId || tagsInput.trim()
+      || Number(topK) !== 8 || Number(minScore) !== 0 || !titleBoost,
+    )
+
+    function resetFilters() {
+      setBaseId('')
+      setScopeFilter('')
+      setDocId('')
+      setTagsInput('')
+      setTopK(8)
+      setMinScore(0)
+      setTitleBoost(true)
+    }
+
     const asideNode = h('form', { className: 'kb-search__aside', onSubmit: runSearch },
       h(ui.LumiFormField, { label: t('knowledge.searchSubmit', 'Search') },
         h(ui.LumiTextarea, {
@@ -243,15 +247,24 @@ export default function (runtime) {
           value: Boolean(titleBoost),
           onChange: v => setTitleBoost(Boolean(v)),
         })),
-      h(ui.LumiButton, {
-        type: 'submit',
-        icon: 'search-01',
-        appearance: 'solid',
-        className: 'w-full',
-        loading: searching,
-        disabled: !query.trim(),
-        label: t('knowledge.searchSubmit', 'Search'),
-      }))
+      h('div', { className: 'kb-search__actions' },
+        h(ui.LumiButton, {
+          type: 'submit',
+          icon: 'search-01',
+          appearance: 'solid',
+          loading: searching,
+          disabled: !query.trim(),
+          label: t('knowledge.searchSubmit', 'Search'),
+        }),
+        hasFilterOverrides
+          ? h(ui.LumiButton, {
+              type: 'button',
+              appearance: 'outline',
+              disabled: searching,
+              label: t('knowledge.resetFilters', 'Reset filters'),
+              onClick: resetFilters,
+            })
+          : null))
 
     const resultsNode = searching && !result
       ? h(ui.LumiSkeleton, { variant: 'list-row', lines: 4 })
@@ -262,56 +275,62 @@ export default function (runtime) {
             title: t('knowledge.searchMenu', 'Search'),
             reason: t('knowledge.hitHint', 'Enter keywords or a question to test full-text ranking and highlights'),
           })
-        : result.items.length === 0
-          ? h(admin.LumiEmptyState, {
-              kind: 'empty',
-              surface: 'plain',
-              title: t('knowledge.hitEmpty', 'No matching chunks'),
-            })
-          : h('div', { className: 'kb-search__list' },
-              result.items.map(hit => {
-                const kb = baseMap[hit.knowledge_base_id]
-                const rawText = hit.highlight || hit.content || ''
-                const collapsible = isCollapsible(rawText)
-                const expanded = Boolean(expandedHits[hit.chunk_id])
-                return h('article', { key: hit.chunk_id, className: 'kb-search__card' },
-                  h('div', { className: 'kb-search__card-head' },
-                    h('div', { className: 'kb-search__card-title' },
-                      h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
-                        kb ? h(ui.LumiBadge, { label: kb.name, tone: 'brand', appearance: 'soft' }) : null,
-                        h(ui.LumiBadge, { label: `#${hit.seq}`, tone: 'neutral', appearance: 'soft' }),
-                        h('span', { className: 'text-sm font-medium text-foreground truncate' }, hit.document_title),
-                        Array.isArray(hit.tags) && hit.tags.length > 0
-                          ? hit.tags.map(tag => h(ui.LumiBadge, { key: tag, label: tag, tone: 'neutral', appearance: 'outline' }))
+        : h('div', { className: searching ? 'kb-search__results kb-search__results--loading' : 'kb-search__results', 'aria-busy': searching ? 'true' : undefined },
+            h('div', { className: 'kb-search__summary' },
+              h('span', { className: 'text-caption text-muted-foreground' },
+                t('knowledge.hitCount', '{count} hits', { count: result.total ?? result.items.length })),
+              h('span', { className: 'text-caption text-muted-foreground' },
+                `${result.duration_ms ?? 0} ms`)),
+            result.items.length === 0
+              ? h(admin.LumiEmptyState, {
+                  kind: 'empty',
+                  surface: 'plain',
+                  title: t('knowledge.hitEmpty', 'No matching chunks'),
+                })
+              : h('div', { className: 'kb-search__list' },
+                  result.items.map(hit => {
+                    const kb = baseMap[hit.knowledge_base_id]
+                    const rawText = hit.highlight || hit.content || ''
+                    const collapsible = isCollapsible(rawText)
+                    const expanded = Boolean(expandedHits[hit.chunk_id])
+                    return h('article', { key: hit.chunk_id, className: 'kb-search__card' },
+                      h('div', { className: 'kb-search__card-head' },
+                        h('div', { className: 'kb-search__card-title' },
+                          h('div', { className: 'flex items-center gap-2 min-w-0 flex-wrap' },
+                            kb ? h(ui.LumiBadge, { label: kb.name, tone: 'brand', appearance: 'soft' }) : null,
+                            h(ui.LumiBadge, { label: `#${hit.seq}`, tone: 'neutral', appearance: 'soft' }),
+                            h('span', { className: 'text-sm font-medium text-foreground truncate' }, hit.document_title),
+                            Array.isArray(hit.tags) && hit.tags.length > 0
+                              ? hit.tags.map(tag => h(ui.LumiBadge, { key: tag, label: tag, tone: 'neutral', appearance: 'outline' }))
+                              : null),
+                          hit.heading_path
+                            ? h('span', { className: 'text-sm text-muted-foreground truncate' }, hit.heading_path)
+                            : null),
+                        h('div', { className: 'flex items-center gap-2 shrink-0' },
+                          h(ui.LumiBadge, { label: `${Number(hit.score || 0).toFixed(2)}`, tone: 'info', appearance: 'soft' }))),
+                      h('div', { className: 'kb-search__card-body' },
+                        h('p', {
+                          className: 'kb-search__snippet' + (collapsible && !expanded ? ' kb-search__clamp' : ''),
+                        }, hit.highlight ? renderHighlight(h, hit.highlight) : hit.content),
+                        hit.answer
+                          ? h('div', { className: 'kb-search__answer' }, hit.answer)
                           : null),
-                      hit.heading_path
-                        ? h('span', { className: 'text-sm text-muted-foreground truncate' }, hit.heading_path)
-                        : null),
-                    h('div', { className: 'flex items-center gap-2 shrink-0' },
-                      h(ui.LumiBadge, { label: `${Number(hit.score || 0).toFixed(2)}`, tone: 'info', appearance: 'soft' }))),
-                  h('div', { className: 'kb-search__card-body' },
-                    h('p', {
-                      className: 'kb-search__snippet' + (collapsible && !expanded ? ' kb-search__clamp' : ''),
-                    }, hit.highlight ? renderHighlight(h, hit.highlight) : hit.content),
-                    hit.answer
-                      ? h('div', { className: 'kb-search__answer' }, hit.answer)
-                      : null),
-                  collapsible
-                    ? h('button', {
-                        type: 'button',
-                        className: 'kb-search__toggle',
-                        onClick: () => setExpandedHits(cur => ({ ...cur, [hit.chunk_id]: !cur[hit.chunk_id] })),
-                      },
-                      renderChevron(h, expanded),
-                      expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'))
-                    : null)
-              }))
+                      collapsible
+                        ? h('button', {
+                            type: 'button',
+                            className: 'kb-search__toggle',
+                            onClick: () => setExpandedHits(cur => ({ ...cur, [hit.chunk_id]: !cur[hit.chunk_id] })),
+                          },
+                          h(ui.LumiIcon, { name: expanded ? 'chevron-up' : 'chevron-down', size: 14 }),
+                          expanded ? t('knowledge.collapse', 'Collapse') : t('knowledge.expandAll', 'Expand'))
+                        : null)
+                  })))
 
     return h(Fragment, null,
       h('style', { href: 'knowledge-search', precedence: 'default' }, SEARCH_STYLE),
       h(admin.LumiListPage, {
         title: t('knowledge.searchMenu', 'Search'),
-        description: t('knowledge.searchPageDesc', 'Run Bleve BM25 full-text search across knowledge bases with highlighted snippets and document context'),
+        description: t('knowledge.searchPageDesc', 'Search across knowledge bases with highlighted snippets and document context'),
         columnsMenu: false,
         aside: asideNode,
         results: resultsNode,

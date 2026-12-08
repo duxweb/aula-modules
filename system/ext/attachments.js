@@ -195,7 +195,9 @@ export default function attachments(runtime) {
             h('div', { className: 'aula-attach__name' },
               h('span', { title: item.name }, item.name),
               h(ui.LumiBadge, { label: kindLabel[item.kind] ?? item.kind, tone: item.kind === 'library' ? 'info' : 'neutral', appearance: 'soft' })),
-            h('div', { className: 'text-muted-foreground text-label whitespace-nowrap' }, [item.type, tools.bytes(item.size, locale)].filter(Boolean).join(' · '))),
+            h('div', { className: 'flex items-center gap-2 text-muted-foreground text-label whitespace-nowrap' },
+              item.type ? h('span', null, item.type) : null,
+              h('span', null, tools.bytes(item.size, locale)))),
           h('div', { className: 'aula-attach__actions' },
             tools.previewKind(item)
               ? h(ui.LumiButton, { label: t('system.file.preview', 'Preview'), icon: 'view', appearance: 'ghost', size: 'sm', shape: 'square', onClick: () => setPreview({ file: item, base }) })
@@ -215,7 +217,9 @@ export default function attachments(runtime) {
     return h('section', { className: 'flex flex-col min-w-0 border border-border rounded-control bg-card', 'aria-label': heading },
       h('style', { href: 'aula-attachments', precedence: 'default' }, STYLE),
       h('div', { className: 'flex items-center gap-2 flex-wrap py-2 px-3 border-b border-border' },
-        h('p', { className: 'flex-1 min-w-0 m-0 text-muted-foreground text-label' }, items.length ? heading + ' · ' + items.length : heading),
+        h('div', { className: 'flex-1 min-w-0 flex items-center gap-2' },
+          h('p', { className: 'm-0 text-muted-foreground text-label' }, heading),
+          items.length ? h(ui.LumiBadge, { label: String(items.length), tone: 'neutral', appearance: 'soft' }) : null),
         writable
           ? h(Fragment, null,
               h('input', { ref: input, className: 'hidden', type: 'file', multiple: true, accept, tabIndex: -1, 'aria-hidden': true, onChange: event => send(event.target.files) }),
@@ -248,7 +252,7 @@ export default function attachments(runtime) {
             file: preview.file,
             sourceKey: fileUrl(preview.file),
             load: options => tools.fetchMediaBlob(lumi, fileUrl(preview.file), options),
-            description: [preview.file.type, tools.bytes(preview.file.size, locale)].filter(Boolean).join(' · '),
+            description: [preview.file.type, tools.bytes(preview.file.size, locale)].filter(Boolean).join(', '),
             onDownload: item => item.url ? tools.saveUrl(item.url, preview.file.name) : download(preview.file),
             onUnavailable: () => { setPreview(null); tools.notifyUnavailable(toast, t, preview.file) },
             onClose: () => setPreview(null),

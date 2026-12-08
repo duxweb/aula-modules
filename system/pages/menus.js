@@ -15,7 +15,7 @@ const STYLE = `
 .aula-menus__row{display:grid;grid-template-columns:repeat(auto-fit,minmax(13.75rem,1fr));gap:var(--lumi-space-4)}
 .aula-menus__section{display:flex;flex-direction:column;gap:var(--lumi-space-3)}
 .aula-menus__label{margin:0;color:var(--muted-foreground);font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal)}
-.aula-menus__actions{margin:0;padding:0;list-style:none;border:1px solid var(--border);border-radius:var(--lumi-radius-control)}
+.aula-menus__actions{margin:0;padding:0;list-style:none;border:0;border-radius:var(--lumi-radius-panel);background:var(--lumi-surface-subtle)}
 .aula-menus__actions li{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);padding:var(--lumi-space-2) var(--lumi-space-3);font-size:var(--lumi-fs-label)}
 .aula-menus__actions li+li{border-top:1px solid var(--border)}
 .aula-menus__actions code{color:var(--muted-foreground);font-family:var(--lumi-font-mono);font-size:var(--lumi-fs-caption);line-height:var(--lumi-leading-body)}
@@ -245,21 +245,38 @@ export default function (runtime) {
 
     // A menu can move into any group except itself and the groups inside it.
     const parents = useMemo(() => {
-      const options = [{ value: ROOT, label: t('system.menu.topLevel', 'Top level') }]
-      for (const { node, trail } of all) {
-        if (node.kind !== 'group') continue
-        if (draft?.id && (node.id === draft.id || trail.some(item => item.id === draft.id))) continue
-        options.push({ value: String(node.id), label: [...trail, node].map(item => item.title).join(' / ') })
+      const build = (nodes) => {
+        const list = []
+        for (const node of nodes) {
+          if (node.kind !== 'group') continue
+          if (draft?.id && node.id === draft.id) continue
+          const children = node.children?.length ? build(node.children) : []
+          list.push({
+            value: String(node.id),
+            label: node.title,
+            ...(children.length ? { children } : {}),
+          })
+        }
+        return list
       }
-      return options
-    }, [all, draft?.id, t])
+      return [{ value: ROOT, label: t('system.menu.topLevel', 'Top level') }, ...build(tree)]
+    }, [tree, draft?.id, t])
+
+    const parentPath = useMemo(() => {
+      if (!draft?.parent_id) return [ROOT]
+      const entry = all.find(item => item.node.id === draft.parent_id)
+      if (!entry) return [ROOT]
+      return [...entry.trail, entry.node].map(item => String(item.id))
+    }, [all, draft?.parent_id])
 
     const pages = useMemo(() => routes.map(item => {
       const used = item.menu_id && item.menu_id !== draft?.id
       return {
         value: item.name,
         label: item.title,
-        description: used ? t('system.menu.routeUsed', '{path} · already in {location}', { path: item.path, location: item.location }) : item.path + ' · ' + item.module_title,
+        description: used
+          ? t('system.menu.routeUsed', '{path} (already in {location})', { path: item.path, location: item.location })
+          : `${item.path} (${item.module_title})`,
         disabled: Boolean(used),
       }
     }), [routes, draft?.id, t])
@@ -342,12 +359,23 @@ export default function (runtime) {
             field('icon', { label: t('system.menu.icon', 'Icon') },
               h(ui.LumiIconPicker, { value: draft.icon, disabled: !editable, clearable: true, placeholder: defaults.icon || t('system.menu.iconPlaceholder', 'Choose an icon'), onChange: value => set('icon', value ?? '') })),
             field('parent_id', { label: t('system.menu.parent', 'Parent') },
-              h(ui.LumiSelect, { value: draft.parent_id ? String(draft.parent_id) : ROOT, options: parents, filterable: true, disabled: !editable, onChange: value => set('parent_id', !value || value === ROOT ? 0 : Number(value)) }))),
+              h(ui.LumiCascader, {
+                value: parentPath,
+                options: parents,
+                changeOnSelect: true,
+                searchable: true,
+                disabled: !editable,
+                ariaLabel: t('system.menu.parent', 'Parent'),
+                onChange: path => {
+                  const last = Array.isArray(path) && path.length ? path[path.length - 1] : ROOT
+                  set('parent_id', !last || last === ROOT ? 0 : Number(last))
+                },
+              }))),
           h(ui.LumiFormField, { widget: 'Switch', label: t('system.menu.hide', 'Hide from navigation'), help: t('system.menu.hideHelp', 'The page stays reachable by its address'), value: draft.hidden, disabled: !editable, onChange: value => set('hidden', Boolean(value)) }),
           draft.kind === 'route' && actions.length
             ? h('div', { className: 'aula-menus__section' },
                 h('p', { className: 'aula-menus__label' }, t('system.menu.actions', 'Permissions of this page')),
-                h('ul', { className: 'aula-menus__actions' }, actions.map(action => h('li', { key: action.name }, h('span', null, action.label), h('code', null, action.name)))),
+                h('ul', { className: 'aula-menus__actions rounded-panel bg-subtle' }, actions.map(action => h('li', { key: action.name }, h('span', null, action.label), h('code', null, action.name)))),
                 h('p', { className: 'aula-menus__hint' }, t('system.menu.actionsHint', 'Grant these in Roles; the menu shows only to those who can open the page')))
             : null),
         h('footer', { className: 'aula-menus__foot' },

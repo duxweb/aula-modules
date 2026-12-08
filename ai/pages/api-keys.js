@@ -87,6 +87,7 @@ export default function (runtime) {
     }
 
     return h(ui.LumiDrawer, {
+      id: 'ai-api-key-drawer',
       open: true,
       size: 'lg',
       title: initial ? t('ai.apiKey.editTitle', 'Edit API key') : t('ai.apiKey.createTitle', 'New API key'),

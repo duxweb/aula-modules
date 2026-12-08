@@ -69,7 +69,7 @@ export default function (runtime) {
     const [chunksDoc, setChunksDoc] = useState(null)
     const [editingDoc, setEditingDoc] = useState(null)
     const [savingEdit, setSavingEdit] = useState(false)
-    const [removingDoc, setRemovingDoc] = useState(null)
+    const [deletingDocId, setDeletingDocId] = useState(0)
     const [busyDocId, setBusyDocId] = useState(0)
 
     const [selectedKeys, setSelectedKeys] = useState([])
@@ -316,6 +316,8 @@ export default function (runtime) {
     }
 
     async function removeDoc(row) {
+      if (deletingDocId) return
+      setDeletingDocId(row.id)
       try {
         await lumi.getDataProvider().custom({ url: 'knowledge/documents/' + row.id, method: 'DELETE' })
         toast.open({ tone: 'success', message: t('knowledge.docDeleted', 'Document deleted') })
@@ -323,6 +325,9 @@ export default function (runtime) {
       }
       catch (err) {
         toast.open({ tone: 'danger', message: err?.message || 'Delete failed' })
+      }
+      finally {
+        setDeletingDocId(0)
       }
     }
 
@@ -665,7 +670,7 @@ export default function (runtime) {
       h('style', { href: 'knowledge-documents', precedence: 'default' }, DOCS_STYLE),
       h(admin.LumiListPage, {
         title: t('knowledge.documents', 'Documents'),
-        description: t('knowledge.docsPageDesc', 'Manage files, web pages, and Q&A documents across knowledge bases with batch import, chunk inspection, and re-chunking'),
+        description: t('knowledge.docsPageDesc', 'Import, organize, and inspect files, web pages, and Q&A documents across knowledge bases'),
         actions: allow.upload
           ? (enabledBases.length > 0
               ? h(ui.LumiButton, {
@@ -707,7 +712,7 @@ export default function (runtime) {
             schema: {
               fields: [
                 { field: 'knowledge_base_id', label: t('knowledge.baseColumn', 'Knowledge base'), widget: 'select', options: baseOptions },
-                { field: 'source_type', label: t('knowledge.source', 'Source'), widget: 'select', options: sourceOptions },
+                { field: 'source_type', label: t('knowledge.source', 'Source'), widget: 'chips', options: sourceOptions },
               ],
             },
           },
@@ -797,15 +802,22 @@ export default function (runtime) {
                 })
               : null,
             allow.delete
-              ? h(ui.LumiButton, {
+              ? h(ui.LumiPopconfirm, {
                   key: 'del',
+                  title: t('knowledge.deleteDocTitle', 'Delete this document?'),
+                  description: row.title || row.filename || '',
+                  confirmText: t('knowledge.delete', 'Delete'),
+                  cancelText: t('knowledge.cancel', 'Cancel'),
+                  onConfirm: () => removeDoc(row),
+                }, h(ui.LumiButton, {
                   icon: 'delete-02',
                   label: t('knowledge.delete', 'Delete'),
                   appearance: 'ghost',
                   size: 'sm',
                   shape: 'square',
-                  onClick: () => setRemovingDoc(row),
-                })
+                  loading: deletingDocId === row.id,
+                  disabled: Boolean(deletingDocId),
+                }))
               : null,
           ],
         },
@@ -825,22 +837,12 @@ export default function (runtime) {
             onClose: () => setChunksDoc(null),
           })
         : null,
-      h(ui.LumiDialog, {
-        open: Boolean(removingDoc),
-        tone: 'danger',
-        title: removingDoc ? t('knowledge.deleteDocTitle', 'Delete this document?') : '',
-        description: removingDoc ? (removingDoc.title || removingDoc.filename) : '',
-        confirmText: t('knowledge.delete', 'Delete'),
-        cancelText: t('knowledge.cancel', 'Cancel'),
-        onOpenChange: next => { if (!next) setRemovingDoc(null) },
-        onConfirm: () => { const target = removingDoc; setRemovingDoc(null); if (target) void removeDoc(target) },
-      }),
       h(ui.LumiDrawer, {
         id: 'knowledge-doc-edit-drawer',
         open: Boolean(editingDoc),
         size: 'md',
         title: t('knowledge.editDocTitle', 'Edit document'),
-        onOpenChange: next => { if (!next) setEditingDoc(null) },
+        onOpenChange: next => { if (!next && !savingEdit) setEditingDoc(null) },
         footerEnd: [
           h(ui.LumiButton, { key: 'cancel', label: t('knowledge.cancel', 'Cancel'), appearance: 'outline', disabled: savingEdit, onClick: () => setEditingDoc(null) }),
           h(ui.LumiButton, { key: 'save', label: t('knowledge.save', 'Save'), appearance: 'solid', loading: savingEdit, onClick: () => void saveDocEdit() }),

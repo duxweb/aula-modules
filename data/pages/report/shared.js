@@ -25,7 +25,7 @@ export const styles = `
 .rpt-series-pick{display:flex;align-items:center;gap:var(--lumi-space-2);min-width:0}
 .rpt-series-pick>span{color:var(--muted-foreground);font-size:var(--lumi-fs-label);white-space:nowrap}
 .rpt-series-pick>[data-slot=select-trigger],.rpt-series-pick .lumi-multi-select{min-width:10rem;max-width:18rem}
-.rpt-chart-box{padding:var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--lumi-surface-subtle)}
+.rpt-chart-box{padding:var(--lumi-space-3);border-radius:var(--lumi-radius-panel);background:var(--lumi-surface-subtle)}
 .rpt-popover-list{display:grid;gap:2px;max-height:16rem;overflow-y:auto}
 .rpt-fgroup{display:grid;gap:2px}
 .rpt-fgroup-title{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);padding:var(--lumi-space-2) var(--lumi-space-2) var(--lumi-space-1)}
@@ -56,7 +56,7 @@ export const styles = `
 .rpt-insert button{height:var(--lumi-control-xs);padding:0 var(--lumi-space-2);border:1px solid var(--border);border-radius:var(--lumi-radius-md);background:none;color:var(--foreground);font-family:var(--lumi-font-mono);font-size:var(--lumi-fs-caption);cursor:pointer}
 .rpt-insert.is-fn button{color:var(--lumi-text-warning)}
 .rpt-insert button:hover{border-color:var(--primary)}
-.rpt-subcard{position:relative;display:grid;gap:var(--lumi-space-2);padding:var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-panel);justify-items:start}
+.rpt-subcard{position:relative;display:grid;gap:var(--lumi-space-2);padding:var(--lumi-space-3);border-radius:var(--lumi-radius-panel);background:var(--lumi-surface-subtle);justify-items:start}
 .rpt-subcard-remove{position:absolute;top:var(--lumi-space-1);right:var(--lumi-space-1)}
 .rpt-subcard>:first-child{width:100%}
 @media(max-width:1280px){.rpt-studio{grid-template-columns:14rem minmax(0,1fr)}.rpt-studio>:last-child{grid-column:1 / -1;position:static}}
@@ -149,7 +149,7 @@ function unnamedMetric(page, definition, fields, name) {
   if (m.label) return m.label
   if (m.field === '*') return page.text('countAll')
   const f = fields.find(x => x.name === m.field)
-  return (f ? fieldLabel(f, page.t) : m.field) + ' · ' + page.text(m.op)
+  return (f ? fieldLabel(f, page.t) : m.field) + ' / ' + page.text(m.op)
 }
 
 // Each run owns its AbortController. A previous request cannot replace a newer result.
@@ -281,15 +281,15 @@ export function components(runtime) {
     const seriesLabel = key => metricLabel(columns.find(c => c.name === key) || { name: key })
     const groupKey = g => definition?.columns?.find(c => c.kind !== 'formula' && c.field === g)?.key || g
     const points = rows.flatMap(row => (chart.y_fields || []).map(y => {
-      const second = definition.summary?.group_by?.map(groupKey).filter(k => k !== chart.x_field).map(k => row[k]).join(' · ')
-      const series = [second, chart.y_fields.length > 1 ? seriesLabel(y) : ''].filter(Boolean).join(' · ')
+      const second = definition.summary?.group_by?.map(groupKey).filter(k => k !== chart.x_field).map(k => row[k]).join(' / ')
+      const series = [second, chart.y_fields.length > 1 ? seriesLabel(y) : ''].filter(Boolean).join(' / ')
       return { label: bucketed(chart.x_field) ? bucketText(row[chart.x_field]) : String(row[chart.x_field] ?? ''), series, value: Number(row[y]) || 0 }
     }))
     const hasChart = definition?.mode === 'summary' && chart.enabled && points.length > 0
     const chartLabel = page.text('chart')
     const chartNode = hasChart && (chart.type === 'funnel'
-      ? h(admin.LumiFunnelChart, { ariaLabel: chartLabel, stages: points.map((p, i) => ({ ...p, key: String(i), label: [p.label, p.series].filter(Boolean).join(' · ') })) })
-      : h(ui.LumiChart, { type: chart.type === 'pie' ? 'donut' : chart.type || 'bar', points: ['pie', 'bar'].includes(chart.type) ? points.map(p => ({ ...p, label: [p.label, p.series].filter(Boolean).join(' · ') })) : points, ariaLabel: chartLabel, height: 220 }))
+      ? h(admin.LumiFunnelChart, { ariaLabel: chartLabel, stages: points.map((p, i) => ({ ...p, key: String(i), label: [p.label, p.series].filter(Boolean).join(' / ') })) })
+      : h(ui.LumiChart, { type: chart.type === 'pie' ? 'donut' : chart.type || 'bar', points: ['pie', 'bar'].includes(chart.type) ? points.map(p => ({ ...p, label: [p.label, p.series].filter(Boolean).join(' / ') })) : points, ariaLabel: chartLabel, height: 220 }))
     const totalsNode = totals && Object.keys(totals).length ? h('div', { className: 'rpt-totals' },
       h('strong', null, page.text('totals')), Object.entries(totals).map(([key, value]) => {
         const formula = definition.summary?.summary_formulas?.find(col => col.key === key)

@@ -1,14 +1,12 @@
 // Assistants management: list with tinted icon tiles, type filter views,
 // and an xl tabbed drawer for identity, draggable multi-model routing, and capabilities.
-import { failureText, fieldErrors, getUseAccess } from './shared.js'
+import { SWATCHES, failureText, fieldErrors, getUseAccess } from './shared.js'
 
 const STYLE = `
 .ai-asst__search{width:min(17.5rem,100%)}
-.ai-asst__preview{display:flex;align-items:center;gap:var(--lumi-space-3);padding:var(--lumi-space-3) var(--lumi-space-4);border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:color-mix(in oklab,var(--muted) 45%,var(--popover))}
+.ai-asst__preview{display:flex;align-items:center;gap:var(--lumi-space-3);padding:var(--lumi-space-3) var(--lumi-space-4);border-radius:var(--lumi-radius-panel);background:var(--muted)}
 .ai-asst__tile{display:inline-flex;align-items:center;justify-content:center;width:2.5rem;height:2.5rem;flex:none;border-radius:var(--lumi-radius-control)}
 `
-
-const SWATCHES = ['#3b82f6', '#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#10b981', '#14b8a6', '#06b6d4']
 
 function tileStyle(color) {
   if (color && /^#[0-9a-f]{6}$/i.test(color)) {
@@ -31,7 +29,7 @@ export default function (runtime) {
       groups.get(g).push({
         value: item.name,
         label: item.label_key ? t(item.label_key, item.label || item.name) : (item.label || item.name),
-        note: [item.risk, item.description].filter(Boolean).join(' · '),
+        note: [item.risk, item.description].filter(Boolean).join(' — '),
       })
     }
     return Array.from(groups, ([group, children]) => ({
@@ -50,7 +48,7 @@ export default function (runtime) {
         children: s.tools.map(tool => ({
           value: tool.key,
           label: tool.name,
-          note: [tool.risk, tool.description].filter(Boolean).join(' · '),
+          note: [tool.risk, tool.description].filter(Boolean).join(' — '),
         })),
       }))
   }
@@ -168,7 +166,7 @@ export default function (runtime) {
         description: [
           sk.inject_mode === 'always' ? t('ai.skill.modeAlways', 'Always inject') : t('ai.skill.modeOnDemand', 'On demand'),
           sk.description || sk.slug,
-        ].filter(Boolean).join(' · '),
+        ].filter(Boolean).join(' — '),
       })),
       [meta.skills, t],
     )
@@ -178,7 +176,7 @@ export default function (runtime) {
         value: String(kb.id),
         label: kb.name,
         icon: kb.icon || 'book-open-01',
-        description: [kb.scope && kb.scope !== 'general' ? kb.scope : '', kb.description].filter(Boolean).join(' · '),
+        description: [kb.scope && kb.scope !== 'general' ? kb.scope : '', kb.description].filter(Boolean).join(' — '),
       })),
       [meta.knowledge_bases],
     )
@@ -425,7 +423,7 @@ export default function (runtime) {
           ? h('p', { className: 'm-0 mb-2 text-muted-foreground text-sm' }, t('ai.assistant.adminToolsDefaultHint', "Admin agents automatically inherit back-office management capabilities matching the signed-in administrator's permissions. Select additional agent tools (such as knowledge search) below."))
           : null,
         errors.tools ? h('p', { className: 'm-0 mb-2 text-error text-label' }, errors.tools) : null,
-        h('div', { className: 'border border-border rounded-control bg-popover p-3 max-h-72 overflow-y-auto' },
+        h('div', { className: 'rounded-panel bg-subtle p-3 max-h-72 overflow-y-auto' },
           h(ui.LumiTree, {
             items: toolTree,
             value: values.tools,
@@ -470,7 +468,7 @@ export default function (runtime) {
         h('div', { className: 'flex items-center justify-between gap-2 mb-2' },
           h('strong', null, t('ai.assistant.mcpTools', 'MCP server tools')),
           h('span', { className: 'text-muted-foreground text-caption' }, t('ai.assistant.selectedCount', '{count} selected', { count: values.mcp_tools.length }))),
-        h('div', { className: 'border border-border rounded-control bg-popover p-3 max-h-72 overflow-y-auto' },
+        h('div', { className: 'rounded-panel bg-subtle p-3 max-h-72 overflow-y-auto' },
           h(ui.LumiTree, {
             items: mcpTree,
             value: values.mcp_tools,
@@ -485,6 +483,7 @@ export default function (runtime) {
           }))))
 
     return h(ui.LumiDrawer, {
+      id: 'ai-assistant-drawer',
       open: true,
       size: 'xl',
       title: initial ? t('ai.page.assistants.edit.title', 'Edit agent') : t('ai.page.assistants.create.title', 'New agent'),
@@ -522,6 +521,7 @@ export default function (runtime) {
     const [search, setSearch] = useState('')
     const [drawer, setDrawer] = useState(null)
     const [removing, setRemoving] = useState(null)
+    const [toggling, setToggling] = useState({})
 
     const allow = {
       create: can('ai.assistant.create'),
@@ -579,12 +579,21 @@ export default function (runtime) {
     ]
 
     async function toggleEnabled(row, enabled) {
+      if (toggling[row.id]) return
+      setToggling(cur => ({ ...cur, [row.id]: true }))
       try {
         await lumi.getDataProvider().custom({ url: 'ai/assistants/' + row.id, method: 'PUT', payload: { enabled: Boolean(enabled) } })
         await load()
       }
       catch (err) {
         toast.open({ tone: 'danger', message: failureText(t, err) })
+      }
+      finally {
+        setToggling(cur => {
+          const next = { ...cur }
+          delete next[row.id]
+          return next
+        })
       }
     }
 
@@ -628,12 +637,25 @@ export default function (runtime) {
           onChange: setSearch,
         })),
       !loading && !visibleRows.length
-            ? h(admin.LumiEmptyState, {
-                kind: 'empty',
-                surface: 'dashed',
-                title: t('ai.assistant.empty', 'No agents yet'),
-                reason: t('ai.assistant.emptyHint', 'Create an admin or user agent to get started'),
-              })
+            ? ((typeFilter !== 'all' || search.trim() !== '') && rows.length > 0
+                ? h(admin.LumiEmptyState, {
+                    kind: 'empty',
+                    surface: 'dashed',
+                    title: t('ai.empty.filtered', 'No matching results'),
+                    reason: t('ai.empty.filteredHint', 'Try adjusting or resetting your filters'),
+                    actions: h(ui.LumiButton, {
+                      label: t('ai.action.resetFilters', 'Reset filters'),
+                      appearance: 'outline',
+                      size: 'sm',
+                      onClick: () => { setTypeFilter('all'); setSearch('') },
+                    }),
+                  })
+                : h(admin.LumiEmptyState, {
+                    kind: 'empty',
+                    surface: 'dashed',
+                    title: t('ai.assistant.empty', 'No agents yet'),
+                    reason: t('ai.assistant.emptyHint', 'Create an admin or user agent to get started'),
+                  }))
             : h(admin.LumiDataGrid, { loading,
                 rows: visibleRows,
                 columns,
@@ -642,7 +664,17 @@ export default function (runtime) {
                 pageSize: Math.max(visibleRows.length, 20),
                 total: visibleRows.length,
                 onPageChange: () => {},
-                onCellEdit: ({ row, field, value }) => { if (field === 'enabled') void toggleEnabled(row, value) },
+                renderCell: (row, col) => {
+                  if (col.field !== 'enabled') return undefined
+                  const busy = Boolean(toggling[row.id])
+                  return h(ui.LumiSwitch, {
+                    value: Boolean(row.enabled),
+                    disabled: !allow.edit || busy,
+                    loading: busy,
+                    ariaLabel: row.name || t('ai.provider.enabled', 'Enabled'),
+                    onChange: next => void toggleEnabled(row, next),
+                  })
+                },
                 renderRowActions: row => [
                   allow.edit ? h(ui.LumiButton, { key: 'edit', icon: 'edit', label: t('ai.edit', 'Edit'), appearance: 'ghost', size: 'sm', shape: 'square', onClick: () => setDrawer({ mode: 'edit', item: row }) }) : null,
                   allow.delete ? h(ui.LumiButton, { key: 'del', icon: 'delete-02', label: t('ai.delete', 'Delete'), appearance: 'ghost', size: 'sm', shape: 'square', onClick: () => setRemoving(row) }) : null,

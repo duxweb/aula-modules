@@ -429,7 +429,7 @@ export default function (runtime) {
       return h('section', { className: 'aula-languages__panel', 'aria-label': current.name },
         h(admin.LumiPanelHeader, {
           title: current.name,
-          description: t('system.language.summary', '{translated} of {total} translated · {overridden} changed', { translated: current.translated, total: current.total, overridden: current.overridden }),
+          description: t('system.language.summary', '{translated} of {total} translated, {overridden} changed', { translated: current.translated, total: current.total, overridden: current.overridden }),
           actions: h(Fragment, null,
             can('system.language.edit')
               ? h(ui.LumiButton, { label: t('system.language.rename', 'Rename'), icon: 'edit', appearance: 'ghost', disabled: Boolean(busy), onClick: () => { setFieldErrors({}); setDialog({ mode: 'rename', code: current.code, name: current.name === current.default_name ? '' : current.name, defaultName: current.default_name }) } })
@@ -496,7 +496,7 @@ export default function (runtime) {
                   onSave: saveRow,
                 })))
             : fetching
-              ? h(admin.LumiEmptyState, { kind: 'empty', compact: true, title: t('system.language.loadingRows', 'Loading texts'), reason: t('system.language.loadingRowsHint', 'Please wait') })
+              ? h(admin.LumiLoadingState, { label: t('system.language.loadingRows', 'Loading texts') })
               : h(admin.LumiEmptyState, filtered
                   ? { kind: 'empty', title: t('system.language.noMatch', 'No texts match'), reason: t('system.language.noMatchHint', 'Change the search or filters') }
                   : { kind: 'empty', title: t('system.language.noRows', 'No texts yet'), reason: t('system.language.noRowsHint', 'Texts appear once modules define them') }),

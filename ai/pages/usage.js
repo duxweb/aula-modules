@@ -12,9 +12,15 @@ import {
 } from './shared.js'
 
 const STYLE = `
-.ai-usage__range{width:14.75rem;flex:none}
-.ai-usage__select{width:6.5rem;flex:none}
-.ai-usage__filter{width:8.5rem;flex:none}
+.ai-usage__toolbar{display:flex;flex-direction:column;gap:var(--lumi-space-2)}
+.ai-usage__toolbar-row{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap}
+.ai-usage__toolbar-filters{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
+.ai-usage__range{min-width:15rem;flex:0 1 auto}
+.ai-usage__select{min-width:7.5rem;flex:0 1 auto}
+.ai-usage__filter{min-width:10.5rem;flex:1 1 10.5rem;max-width:16rem}
+.ai-usage__body{display:flex;flex-direction:column;gap:var(--lumi-space-4);transition:opacity 0.18s ease}
+.ai-usage__body--loading{opacity:0.55;pointer-events:none}
+.ai-usage__trend-group{display:flex;align-items:center;justify-content:flex-start;margin-bottom:var(--lumi-space-3)}
 .ai-usage__overview{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.45fr);gap:var(--lumi-space-4);align-items:stretch}
 .ai-usage__perf-card,.ai-usage__perf-card>[data-slot="card"],.ai-usage__perf-card [data-slot="card-content"]{display:flex;flex-direction:column;flex:1}
 .ai-usage__gauges{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-4);padding:var(--lumi-space-4)}
@@ -161,7 +167,7 @@ export default function (runtime) {
       key: item.key,
       label: item.label,
       value: item.total_tokens || item.requests,
-      display: formatCompact(item.total_tokens) + ' · ' + formatCompact(item.requests),
+      display: `${formatCompact(item.total_tokens)} (${formatCompact(item.requests)})`,
     })), [stats])
 
     const sourcePoints = useMemo(() => (stats?.by_source || []).map(item => ({
@@ -173,7 +179,7 @@ export default function (runtime) {
       key: item.key,
       label: item.label,
       value: item.total_tokens || item.requests,
-      display: formatCompact(item.total_tokens) + ' · ' + formatCompact(item.requests),
+      display: `${formatCompact(item.total_tokens)} (${formatCompact(item.requests)})`,
     })), [stats])
 
     const kpiSeries = useMemo(() => {
@@ -209,28 +215,38 @@ export default function (runtime) {
       loadingStats && !stats
         ? h(admin.LumiLoadingState, null)
         : h('div', { className: 'flex flex-col gap-4' },
-            h('div', { className: 'flex items-center justify-between gap-3 flex-wrap' },
-              h(admin.LumiSegmented, {
-                value: preset,
-                options: [
-                  { value: 'today', label: t('ai.usage.today', 'Today') },
-                  { value: '7d', label: t('ai.usage.last7d', 'Last 7d') },
-                  { value: '30d', label: t('ai.usage.last30d', 'Last 30d') },
-                  { value: 'month', label: t('ai.usage.thisMonth', 'This month') },
-                ],
-                onChange: pickPreset,
-              }),
-              h('div', { className: 'flex items-center gap-2 flex-wrap' },
-                h('div', { className: 'ai-usage__range' },
-                  h(ui.LumiDateRangePicker, {
-                    value: range.start && range.end ? [range.start, range.end] : null,
-                    onChange: (next) => {
-                      if (Array.isArray(next) && next[0] && next[1]) {
-                        setPreset('')
-                        setRange({ start: next[0], end: next[1] })
-                      }
-                    },
-                  })),
+            h('div', { className: 'ai-usage__toolbar' },
+              h('div', { className: 'ai-usage__toolbar-row' },
+                h(admin.LumiSegmented, {
+                  value: preset,
+                  options: [
+                    { value: 'today', label: t('ai.usage.today', 'Today') },
+                    { value: '7d', label: t('ai.usage.last7d', '7d') },
+                    { value: '30d', label: t('ai.usage.last30d', '30d') },
+                    { value: 'month', label: t('ai.usage.thisMonth', 'This month') },
+                  ],
+                  onChange: pickPreset,
+                }),
+                h('div', { className: 'flex items-center gap-2 flex-wrap' },
+                  h('div', { className: 'ai-usage__range' },
+                    h(ui.LumiDateRangePicker, {
+                      value: range.start && range.end ? [range.start, range.end] : null,
+                      onChange: (next) => {
+                        if (Array.isArray(next) && next[0] && next[1]) {
+                          setPreset('')
+                          setRange({ start: next[0], end: next[1] })
+                        }
+                      },
+                    })),
+                  h(ui.LumiButton, {
+                    icon: 'refresh',
+                    label: t('ai.action.refresh', 'Refresh'),
+                    appearance: 'outline',
+                    size: 'sm',
+                    loading: loadingStats,
+                    onClick: () => void loadStats(),
+                  }))),
+              h('div', { className: 'ai-usage__toolbar-filters' },
                 h('div', { className: 'ai-usage__select' },
                   h(ui.LumiSelect, {
                     value: granularity,
@@ -271,23 +287,24 @@ export default function (runtime) {
                     ],
                     onChange: val => setSource(val || ''),
                   })))),
-            h('div', { className: 'ai-usage__overview' },
-              h(admin.LumiMetricCard, {
-                label: t('ai.usage.requests', 'Requests'),
-                value: formatCompact(reqCount),
-                description: `${t('ai.usage.errorCount', '{count} failed', { count: errCount })} · ${t('ai.usage.activeCallers', '{count} active callers', { count: summary?.active_callers ?? 0 })}`,
-                change: summary?.requests_delta ? `${summary.requests_delta > 0 ? '+' : ''}${summary.requests_delta}%` : undefined,
-                series: kpiSeries.requests,
-                tone: 'primary',
-              }),
-              h(admin.LumiMetricCard, {
-                label: t('ai.usage.totalTokens', 'Total tokens'),
-                value: formatCompact(summary?.total_tokens ?? 0),
-                description: tokenFootParts.join(' · '),
-                change: summary?.tokens_delta ? `${summary.tokens_delta > 0 ? '+' : ''}${summary.tokens_delta}%` : undefined,
-                series: kpiSeries.tokens,
-                tone: 'brand',
-              }),
+            h('div', { className: loadingStats && stats ? 'ai-usage__body ai-usage__body--loading' : 'ai-usage__body', 'aria-busy': loadingStats ? 'true' : undefined },
+              h('div', { className: 'ai-usage__overview' },
+                h(admin.LumiMetricCard, {
+                  label: t('ai.usage.requests', 'Requests'),
+                  value: formatCompact(reqCount),
+                  description: `${t('ai.usage.errorCount', '{count} failed', { count: errCount })} / ${t('ai.usage.activeCallers', '{count} active callers', { count: summary?.active_callers ?? 0 })}`,
+                  change: summary?.requests_delta ? `${summary.requests_delta > 0 ? '+' : ''}${summary.requests_delta}%` : undefined,
+                  series: kpiSeries.requests,
+                  tone: 'primary',
+                }),
+                h(admin.LumiMetricCard, {
+                  label: t('ai.usage.totalTokens', 'Total tokens'),
+                  value: formatCompact(summary?.total_tokens ?? 0),
+                  description: tokenFootParts.join(' / '),
+                  change: summary?.tokens_delta ? `${summary.tokens_delta > 0 ? '+' : ''}${summary.tokens_delta}%` : undefined,
+                  series: kpiSeries.tokens,
+                  tone: 'brand',
+                }),
               h(admin.LumiDashboardCard, {
                 title: t('ai.usage.perfHealth', 'Performance & quality'),
                 action: h(ui.LumiBadge, {
@@ -323,8 +340,9 @@ export default function (runtime) {
                       tone: successTone,
                       'aria-label': t('ai.usage.successRate', 'Success rate'),
                     }),
-                    h('span', { className: 'ai-usage__gauge-sub' },
-                      `${t('ai.usage.okCount', '{count} ok', { count: formatCompact(okCount) })} · ${t('ai.usage.errorCount', '{count} failed', { count: formatCompact(errCount) })}`))),
+                    h('div', { className: 'ai-usage__gauge-sub flex items-center gap-3' },
+                      h('span', null, t('ai.usage.okCount', '{count} ok', { count: formatCompact(okCount) })),
+                      h('span', null, t('ai.usage.errorCount', '{count} failed', { count: formatCompact(errCount) }))))),
                 h('div', { className: 'ai-usage__latencies' },
                   h('div', { className: 'ai-usage__latency' },
                     h('span', { className: 'ai-usage__latency-label' }, t('ai.usage.avgTTFT', 'Avg TTFT')),
@@ -340,28 +358,28 @@ export default function (runtime) {
                     h('span', { className: 'ai-usage__latency-sub' }, `${t('ai.usage.completionShort', 'Out')} ${formatCompact(summary?.completion_tokens ?? 0)}`))))),
             h(admin.LumiDashboardCard, {
               title: t('ai.usage.trend', 'Usage trend'),
-              action: h('div', { className: 'flex items-center gap-2 flex-wrap' },
-                h(admin.LumiSegmented, {
-                  value: groupBy,
-                  options: [
-                    { value: 'total', label: t('ai.usage.groupTotal', 'Total') },
-                    { value: 'model', label: t('ai.usage.groupModel', 'By model') },
-                    { value: 'assistant', label: t('ai.usage.groupAssistant', 'By agent') },
-                    { value: 'source', label: t('ai.usage.groupSource', 'By source') },
-                  ],
-                  onChange: setGroupBy,
-                }),
-                h(admin.LumiSegmented, {
-                  value: trendMetric,
-                  options: [
-                    { value: 'tokens', label: t('ai.usage.tokens', 'Tokens') },
-                    { value: 'requests', label: t('ai.usage.requests', 'Requests') },
-                    { value: 'ttft', label: t('ai.usage.ttft', 'TTFT') },
-                    { value: 'latency', label: t('ai.usage.latency', 'Latency') },
-                  ],
-                  onChange: setTrendMetric,
-                })),
+              action: h(admin.LumiSegmented, {
+                value: trendMetric,
+                options: [
+                  { value: 'tokens', label: t('ai.usage.tokens', 'Tokens') },
+                  { value: 'requests', label: t('ai.usage.requests', 'Requests') },
+                  { value: 'ttft', label: t('ai.usage.ttft', 'TTFT') },
+                  { value: 'latency', label: t('ai.usage.latency', 'Latency') },
+                ],
+                onChange: setTrendMetric,
+              }),
             },
+            h('div', { className: 'ai-usage__trend-group' },
+              h(admin.LumiSegmented, {
+                value: groupBy,
+                options: [
+                  { value: 'total', label: t('ai.usage.groupTotal', 'Total') },
+                  { value: 'model', label: t('ai.usage.groupModel', 'By model') },
+                  { value: 'assistant', label: t('ai.usage.groupAssistant', 'By agent') },
+                  { value: 'source', label: t('ai.usage.groupSource', 'By source') },
+                ],
+                onChange: setGroupBy,
+              })),
             h(ui.LumiChart, {
               type: isGrouped ? 'line' : 'area',
               points: trendPoints,
@@ -400,6 +418,6 @@ export default function (runtime) {
                   cells: stats?.hourly_heatmap?.cells || [],
                   fit: 'bucket',
                   tone: 'brand',
-                })))))
+                }))))))
   }
 }

@@ -17,8 +17,8 @@ const STYLE = `
 .sys-q__latency-value{font-size:var(--lumi-fs-body);font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;line-height:var(--lumi-leading-tight);white-space:nowrap}
 .sys-q__latency-sub{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sys-q__section{display:grid;grid-template-columns:repeat(auto-fit,minmax(20rem,1fr));gap:var(--lumi-space-4)}
-.sys-q__card{display:flex;flex-direction:column;gap:var(--lumi-space-2);padding:var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:var(--lumi-surface-subtle);transition:background .15s,border-color .15s}
-.sys-q__card:hover{background:var(--lumi-hover-bg);border-color:color-mix(in oklab,var(--border),var(--foreground) 16%)}
+.sys-q__card{display:flex;flex-direction:column;gap:var(--lumi-space-2);padding:var(--lumi-space-3);border:0;border-radius:var(--lumi-radius-panel);background:var(--lumi-surface-subtle);transition:background .15s}
+.sys-q__card:hover{background:var(--lumi-hover-bg)}
 .sys-q__select{min-width:10rem}
 .sys-q__search{min-width:12.5rem}
 .sys-q__pre{margin:0;padding:var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:var(--muted);font-family:var(--lumi-font-mono);font-size:var(--lumi-fs-caption);white-space:pre-wrap;word-break:break-word;max-height:17.5rem;overflow:auto}
@@ -84,6 +84,7 @@ export default function (runtime) {
     const { t } = ui.useUiText()
     const can = useAccess()
     const [loading, setLoading] = useState(true)
+    const [refreshing, setRefreshing] = useState(false)
     const [overview, setOverview] = useState(null)
     const [jobs, setJobs] = useState([])
     const [total, setTotal] = useState(0)
@@ -92,8 +93,10 @@ export default function (runtime) {
     const [queueFilter, setQueueFilter] = useState('')
     const [statusFilter, setStatusFilter] = useState('')
     const [keyword, setKeyword] = useState('')
+    const [debouncedKeyword, setDebouncedKeyword] = useState('')
     const [detail, setDetail] = useState(null)
     const [purging, setPurging] = useState(false)
+    const [purgeBusy, setPurgeBusy] = useState(false)
     const [retryingId, setRetryingId] = useState(0)
 
     const allow = {
@@ -102,7 +105,16 @@ export default function (runtime) {
       purge: can('system.queue.purge'),
     }
 
-    const load = useCallback(async () => {
+    useEffect(() => {
+      const timer = setTimeout(() => {
+        setDebouncedKeyword(keyword)
+        setPage(cur => (cur === 1 ? cur : 1))
+      }, 250)
+      return () => clearTimeout(timer)
+    }, [keyword])
+
+    const load = useCallback(async (manual = false) => {
+      if (manual) setRefreshing(true)
       try {
         const qs = new URLSearchParams({
           page: String(page),
@@ -110,7 +122,7 @@ export default function (runtime) {
         })
         if (queueFilter) qs.set('queue', queueFilter)
         if (statusFilter) qs.set('status', statusFilter)
-        if (keyword.trim()) qs.set('keyword', keyword.trim())
+        if (debouncedKeyword.trim()) qs.set('keyword', debouncedKeyword.trim())
         const [ovRes, jobsRes] = await Promise.all([
           lumi.getDataProvider().custom({ url: 'system/queues/overview', method: 'GET' }),
           lumi.getDataProvider().custom({ url: `system/queues?${qs.toString()}`, method: 'GET' }),
@@ -124,8 +136,9 @@ export default function (runtime) {
       }
       finally {
         setLoading(false)
+        if (manual) setRefreshing(false)
       }
-    }, [lumi, toast, page, pageSize, queueFilter, statusFilter, keyword])
+    }, [lumi, toast, page, pageSize, queueFilter, statusFilter, debouncedKeyword])
 
     useEffect(() => { void load() }, [load])
     useEffect(() => {
@@ -163,6 +176,8 @@ export default function (runtime) {
     }
 
     async function purgeCompleted() {
+      if (purgeBusy) return
+      setPurgeBusy(true)
       try {
         const res = await lumi.getDataProvider().custom({ url: 'system/queues/purge', method: 'POST', payload: { status: 'completed', older_than_days: 0 } })
         toast.open({ tone: 'success', message: t('system.queue.purged', 'Cleared {count} finished records', { count: res?.data?.deleted ?? 0 }) })
@@ -171,6 +186,9 @@ export default function (runtime) {
       }
       catch (err) {
         toast.open({ tone: 'danger', message: err?.message || t('system.queue.purgeFailed', 'Purge failed') })
+      }
+      finally {
+        setPurgeBusy(false)
       }
     }
 
@@ -197,6 +215,7 @@ export default function (runtime) {
     const statusOptions = useMemo(() => [
       { value: '', label: t('system.queue.status.all', 'All') },
       { value: 'pending', label: t('system.queue.status.pending', 'Pending') },
+      { value: 'delayed', label: t('system.queue.status.delayed', 'Delayed') },
       { value: 'running', label: t('system.queue.status.running', 'Running') },
       { value: 'succeeded', label: t('system.queue.status.succeeded', 'Succeeded') },
       { value: 'retried', label: t('system.queue.status.retried', 'Retried') },
@@ -206,7 +225,7 @@ export default function (runtime) {
     const displayJobs = useMemo(() => jobs.map(row => ({
       ...row,
       display_name: row.task_name || row.job_name,
-      queue_worker: row.worker ? `${row.queue || 'default'} · ${row.worker}` : (row.queue || 'default'),
+      queue_worker: row.worker ? `${row.queue || 'default'} / ${row.worker}` : (row.queue || 'default'),
       attempt_label: `${row.attempt ?? 0} / ${Math.max(1, (row.max_attempt ?? 0) + 1)}`,
       duration_label: formatDuration(row.duration_ms),
     })), [jobs])
@@ -241,7 +260,7 @@ export default function (runtime) {
         description: t('system.queue.pageDesc', 'Monitor multi-worker queue throughput, live backlog, and job execution records'),
         actions: h('div', { className: 'flex items-center gap-2 flex-wrap' },
           h(ui.LumiTooltip, { content: t('system.queue.refresh', 'Refresh') },
-            h(ui.LumiButton, { icon: 'refresh', label: t('system.queue.refresh', 'Refresh'), appearance: 'outline', shape: 'square', onClick: () => void load() })),
+            h(ui.LumiButton, { icon: 'refresh', label: t('system.queue.refresh', 'Refresh'), appearance: 'outline', shape: 'square', loading: refreshing, onClick: () => void load(true) })),
           allow.purge
             ? h(ui.LumiTooltip, { content: t('system.action.queuePurge', 'Purge history') },
                 h(ui.LumiButton, { icon: 'delete-02', label: t('system.action.queuePurge', 'Purge history'), appearance: 'outline', shape: 'square', onClick: () => setPurging(true) }))
@@ -254,14 +273,21 @@ export default function (runtime) {
               h(admin.LumiMetricCard, {
                 label: t('system.queue.metric24h', 'Last 24h processed'),
                 value: formatCompact(total24h),
-                description: `${t('system.queue.okShort', 'Succeeded')} ${formatCompact(ok24h)} · ${t('system.queue.failedShort', 'Failed')} ${formatCompact(fail24h)} · ${t('system.queue.last1hShort', '1h')} ${formatCompact(last1h)}`,
+                description: h('span', { className: 'inline-flex items-center gap-3 flex-wrap' },
+                  h('span', null, `${t('system.queue.okShort', 'Succeeded')} ${formatCompact(ok24h)}`),
+                  h('span', null, `${t('system.queue.failedShort', 'Failed')} ${formatCompact(fail24h)}`),
+                  h('span', null, `${t('system.queue.last1hShort', '1h')} ${formatCompact(last1h)}`)),
                 series: Array.isArray(summary.hourly_processed) ? summary.hourly_processed : [],
                 tone: 'primary',
               }),
               h(admin.LumiMetricCard, {
                 label: t('system.queue.metricBacklog', 'Live backlog'),
                 value: formatCompact(backlog),
-                description: `${t('system.queue.pendingShort', 'Pending')} ${summary.total_pending ?? 0} · ${t('system.queue.delayedShort', 'Delayed')} ${summary.total_delayed ?? 0} · ${t('system.queue.reservedShort', 'Active')} ${summary.total_reserved ?? 0} · ${t('system.queue.driverFailed', 'In queue')} ${summary.total_failed ?? 0}`,
+                description: h('span', { className: 'inline-flex items-center gap-3 flex-wrap' },
+                  h('span', null, `${t('system.queue.pendingShort', 'Pending')} ${summary.total_pending ?? 0}`),
+                  h('span', null, `${t('system.queue.delayedShort', 'Delayed')} ${summary.total_delayed ?? 0}`),
+                  h('span', null, `${t('system.queue.reservedShort', 'Active')} ${summary.total_reserved ?? 0}`),
+                  h('span', null, `${t('system.queue.driverFailed', 'In queue')} ${summary.total_failed ?? 0}`)),
                 series: Array.isArray(summary.hourly_failed) ? summary.hourly_failed : [],
                 tone: 'brand',
               }),
@@ -286,7 +312,9 @@ export default function (runtime) {
                       tone: successTone === 'neutral' ? 'success' : successTone,
                       'aria-label': t('system.queue.successRate', 'Success rate'),
                     }),
-                    h('span', { className: 'sys-q__gauge-sub' }, `${formatCompact(ok24h)} ${t('system.queue.okShort', 'Succeeded')} · ${formatCompact(fail24h)} ${t('system.queue.failedShort', 'Failed')}`)),
+                    h('div', { className: 'sys-q__gauge-sub flex items-center gap-3 flex-wrap' },
+                      h('span', null, `${formatCompact(ok24h)} ${t('system.queue.okShort', 'Succeeded')}`),
+                      h('span', null, `${formatCompact(fail24h)} ${t('system.queue.failedShort', 'Failed')}`))),
                   h('div', { className: 'sys-q__gauge' },
                     h('div', { className: 'sys-q__gauge-top' },
                       h('span', { className: 'sys-q__gauge-label' }, t('system.queue.workerReadiness', 'Worker readiness')),
@@ -297,7 +325,9 @@ export default function (runtime) {
                       tone: 'brand',
                       'aria-label': t('system.queue.workerReadiness', 'Worker readiness'),
                     }),
-                    h('span', { className: 'sys-q__gauge-sub' }, `${onlineWorkers} / ${workerGroups} ${t('system.queue.onlineWorkersSub', 'online')} · ${t('system.queue.concurrency', 'Concurrency')} ${summary.total_concurrency ?? 0}`))),
+                    h('div', { className: 'sys-q__gauge-sub flex items-center gap-3 flex-wrap' },
+                      h('span', null, `${onlineWorkers} / ${workerGroups} ${t('system.queue.onlineWorkersSub', 'online')}`),
+                      h('span', null, `${t('system.queue.concurrency', 'Concurrency')} ${summary.total_concurrency ?? 0}`)))),
                 h('div', { className: 'sys-q__latencies' },
                   h('div', { className: 'sys-q__latency' },
                     h('span', { className: 'sys-q__latency-label' }, t('system.queue.throughput', 'Throughput')),
@@ -317,7 +347,7 @@ export default function (runtime) {
                 action: h(ui.LumiBadge, { label: String(workers.length), tone: 'neutral', appearance: 'soft' }),
               },
                 h('div', { className: 'flex flex-col gap-2' },
-                  ...workers.map(w => h('div', { key: w.name, className: 'sys-q__card' },
+                  ...workers.map(w => h('div', { key: w.name, className: 'sys-q__card rounded-panel bg-subtle' },
                     h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
                       h('div', { className: 'flex items-center gap-2 flex-wrap' },
                         h('strong', null, w.label || w.name),
@@ -338,7 +368,7 @@ export default function (runtime) {
                 action: h(ui.LumiBadge, { label: String(queues.length), tone: 'neutral', appearance: 'soft' }),
               },
                 h('div', { className: 'flex flex-col gap-2' },
-                  ...queues.map(q => h('div', { key: q.name, className: 'sys-q__card' },
+                  ...queues.map(q => h('div', { key: q.name, className: 'sys-q__card rounded-panel bg-subtle' },
                     h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
                       h('div', { className: 'flex items-center gap-2 flex-wrap' },
                         h('strong', null, q.label || q.name),
@@ -367,7 +397,7 @@ export default function (runtime) {
                   h(ui.LumiInput, {
                     value: keyword,
                     placeholder: t('system.queue.searchPlaceholder', 'Search job ID, task, error...'),
-                    onChange: val => { setKeyword(val); setPage(1) },
+                    onChange: val => setKeyword(val),
                   })))),
             jobs.length === 0
               ? h(admin.LumiEmptyState, {
@@ -394,15 +424,27 @@ export default function (runtime) {
                     allow.retry && (row.status === 'failed' || row.status === 'retried')
                       ? h(ui.LumiButton, { key: 'retry', icon: 'refresh', label: t('system.action.queueRetry', 'Retry'), appearance: 'ghost', size: 'sm', shape: 'square', loading: retryingId === row.id, disabled: Boolean(retryingId), onClick: () => void retryJob(row) })
                       : null,
-                    allow.delete ? h(ui.LumiButton, { key: 'del', icon: 'delete-02', label: t('system.action.delete', 'Delete'), appearance: 'ghost', size: 'sm', shape: 'square', onClick: () => void deleteJob(row) }) : null,
+                    allow.delete
+                      ? h(ui.LumiPopconfirm, {
+                          key: 'del',
+                          title: t('system.queue.deleteTitle', 'Delete this job record?'),
+                          description: row.display_name || row.job_id,
+                          confirmText: t('system.action.delete', 'Delete'),
+                          cancelText: t('system.action.cancel', 'Cancel'),
+                          tone: 'danger',
+                          onConfirm: () => deleteJob(row),
+                        }, h(ui.LumiButton, { icon: 'delete-02', label: t('system.action.delete', 'Delete'), appearance: 'ghost', size: 'sm', shape: 'square' }))
+                      : null,
                   ],
                 }),
           ],
       detail
         ? h(ui.LumiDrawer, {
+            id: 'system-queue-detail',
             open: true,
             size: 'lg',
-            title: `${t('system.queue.detailTitle', 'Queue job detail')} · ${detail.task_name || detail.job_name}`,
+            title: detail.task_name || detail.job_name,
+            description: t('system.queue.detailTitle', 'Queue job detail'),
             onOpenChange: next => { if (!next) setDetail(null) },
             footerEnd: [
               h(ui.LumiButton, { key: 'close', label: t('system.action.close', 'Close'), appearance: 'outline', onClick: () => setDetail(null) }),
@@ -432,7 +474,8 @@ export default function (runtime) {
         description: t('system.queue.purgeDesc', 'Delete all succeeded and failed queue job history records'),
         confirmText: t('system.action.queuePurge', 'Purge history'),
         cancelText: t('system.action.cancel', 'Cancel'),
-        onOpenChange: next => { if (!next) setPurging(false) },
+        loading: purgeBusy,
+        onOpenChange: next => { if (!next && !purgeBusy) setPurging(false) },
         onConfirm: () => { void purgeCompleted() },
       }))
   }

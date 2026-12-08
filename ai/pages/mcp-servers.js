@@ -93,6 +93,7 @@ export default function (runtime) {
     }
 
     return h(ui.LumiDrawer, {
+      id: 'ai-mcp-drawer',
       open: true,
       size: 'xl',
       title: initial ? t('ai.mcp.editTitle', 'Edit MCP server') : t('ai.mcp.createTitle', 'New MCP server'),
@@ -156,8 +157,8 @@ export default function (runtime) {
                     setTools(cur => cur.map(item => item.id === row.id ? { ...item, [field]: value } : item))
                   },
                 })
-              : h('div', { className: 'border border-border rounded-control' },
-                  h(ui.LumiEmpty, { size: 'xs', title: t('ai.mcp.noTools', 'Click "Sync tools" to fetch available tools from this server.') })))
+              : h('div', { className: 'rounded-panel bg-subtle' },
+                  h(ui.LumiEmpty, { size: 'sm', title: t('ai.mcp.noTools', 'Click "Sync tools" to fetch available tools from this server.') })))
         : null))
   }
 

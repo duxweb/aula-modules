@@ -418,7 +418,7 @@ export default function (runtime) {
           onClick: () => onPick(f),
         }, token(f), h('b', null, fieldLabel(f, p.t)), active ? h('span', { className: 'rpt-ck' }, icon('tick-02')) : h('code', null, f.name))
       })
-      : [h(ui.LumiEmpty, { key: 'empty', size: 'xs', surface: 'plain', title: text('noFields') })]
+      : [h(ui.LumiEmpty, { key: 'empty', size: 'sm', surface: 'plain', title: text('noFields') })]
     const plusMenu = (menuKey, menuLabel, disabled, items) => disabled
       ? plus(undefined, true)
       : h(ui.LumiPopover, {
@@ -469,7 +469,7 @@ export default function (runtime) {
     const shelves = [
       isSummary && [text('groups'), [
         ...groups.map(g => {
-          const suffix = isDate(spec(g)) && summary.time_bucket ? ' · ' + text(summary.time_bucket) : ''
+          const suffix = isDate(spec(g)) && summary.time_bucket ? ' / ' + text(summary.time_bucket) : ''
           return tag({ kind: 'group', key: g }, label(g) + suffix, fieldIcon(spec(g)), () => patchSummary({ group_by: groups.filter(x => x !== g) }))
         }),
         groupDropdown,
@@ -477,7 +477,7 @@ export default function (runtime) {
       isSummary && [text('metricsShort'), [
         ...metrics.map(m => tag(
           { kind: 'metric', key: m.alias },
-          (m.label || (m.field === '*' ? text('countAll') : label(m.field))) + ' · ' + text(m.op),
+          (m.label || (m.field === '*' ? text('countAll') : label(m.field))) + ' / ' + text(m.op),
           'chart-column',
           metrics.length > 1 ? () => patchSummary({ metrics: metrics.filter(x => x.alias !== m.alias) }) : undefined,
         )),

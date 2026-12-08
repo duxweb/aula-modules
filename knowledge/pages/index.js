@@ -123,6 +123,7 @@ export default function (runtime) {
     }
 
     return h(ui.LumiDrawer, {
+      id: 'knowledge-base-drawer',
       open: true,
       size: 'md',
       title: initial?.id ? t('knowledge.editTitle', 'Edit knowledge base') : t('knowledge.createTitle', 'New knowledge base'),
@@ -201,6 +202,7 @@ export default function (runtime) {
     const [drawer, setDrawer] = useState(null)
     const [removing, setRemoving] = useState(null)
     const [rebuildingId, setRebuildingId] = useState(0)
+    const [toggling, setToggling] = useState({})
 
     const allow = {
       create: can('knowledge.base.create'),
@@ -232,6 +234,8 @@ export default function (runtime) {
     }, [load])
 
     async function toggleEnabled(base, enabled) {
+      if (toggling[base.id]) return
+      setToggling(cur => ({ ...cur, [base.id]: true }))
       try {
         await lumi.getDataProvider().custom({
           url: 'knowledge-bases/' + base.id,
@@ -242,6 +246,13 @@ export default function (runtime) {
       }
       catch (err) {
         toast.open({ tone: 'danger', message: err?.message || 'Update failed' })
+      }
+      finally {
+        setToggling(cur => {
+          const next = { ...cur }
+          delete next[base.id]
+          return next
+        })
       }
     }
 
@@ -298,12 +309,25 @@ export default function (runtime) {
     const resultsBody = loading
       ? h(admin.LumiLoadingState, null)
       : visibleBases.length === 0
-        ? h(admin.LumiEmptyState, {
-            kind: 'empty',
-            surface: 'plain',
-            title: t('knowledge.emptyBases', 'No knowledge bases yet'),
-            reason: t('knowledge.emptyBasesHint', 'Create a knowledge base to import documents for full-text search and AI agents'),
-          })
+        ? ((scopeFilter || search.trim() !== '') && bases.length > 0
+            ? h(admin.LumiEmptyState, {
+                kind: 'empty',
+                surface: 'plain',
+                title: t('knowledge.emptyFiltered', 'No matching knowledge bases'),
+                reason: t('knowledge.emptyFilteredHint', 'Try adjusting or resetting your filters'),
+                actions: h(ui.LumiButton, {
+                  label: t('knowledge.resetFilters', 'Reset filters'),
+                  appearance: 'outline',
+                  size: 'sm',
+                  onClick: () => { setScopeFilter(''); setSearch('') },
+                }),
+              })
+            : h(admin.LumiEmptyState, {
+                kind: 'empty',
+                surface: 'plain',
+                title: t('knowledge.emptyBases', 'No knowledge bases yet'),
+                reason: t('knowledge.emptyBasesHint', 'Create a knowledge base to import documents for full-text search and AI agents'),
+              }))
         : h(ShelfList, {
             items: visibleBases,
             getKey: base => base.id,
@@ -332,7 +356,13 @@ export default function (runtime) {
                 h('strong', null, formatCompact(base.char_count)),
                 t('knowledge.statChars', 'Chars')),
             ],
-            renderStatus: base => h(ui.LumiSwitch, { value: Boolean(base.enabled), disabled: !allow.edit, onChange: next => void toggleEnabled(base, next) }),
+            renderStatus: base => h(ui.LumiSwitch, {
+              value: Boolean(base.enabled),
+              disabled: !allow.edit || Boolean(toggling[base.id]),
+              loading: Boolean(toggling[base.id]),
+              ariaLabel: base.name || t('knowledge.enabled', 'Enabled'),
+              onChange: next => void toggleEnabled(base, next),
+            }),
             renderActions: base => [
               allow.edit
                 ? h(ui.LumiButton, {
@@ -376,7 +406,7 @@ export default function (runtime) {
       h('style', { href: 'knowledge-bases', precedence: 'default' }, SHELF_LIST_STYLE),
       h(admin.LumiListPage, {
         title: t('knowledge.bases', 'Knowledge bases'),
-        description: t('knowledge.pageDesc', 'Manage documents, web pages, and Q&A pairs with Bleve full-text search and TOC indexing without embedding models'),
+        description: t('knowledge.pageDesc', 'Organize documents, web pages, and Q&A pairs for instant full-text search and AI agents'),
         columnsMenu: false,
         actions: allow.create
           ? h(ui.LumiButton, {

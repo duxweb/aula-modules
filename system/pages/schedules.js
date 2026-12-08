@@ -135,6 +135,7 @@ export default function (runtime) {
     }
 
     return h(ui.LumiDrawer, {
+      id: 'system-schedule-form',
       open: true,
       size: 'lg',
       title: initial?.id ? t('system.schedule.editTitle', 'Edit scheduled task') : t('system.schedule.createTitle', 'New scheduled task'),
@@ -175,7 +176,7 @@ export default function (runtime) {
           onChange: v => set('name', v),
         })),
       taskMeta
-        ? h('div', { className: 'flex flex-col gap-1 p-3 border border-border rounded-control bg-muted text-sm text-muted-foreground' },
+        ? h('div', { className: 'flex flex-col gap-1 p-3 rounded-panel bg-subtle text-sm text-muted-foreground' },
             h('div', { className: 'flex items-center gap-2 flex-wrap' },
               h('strong', { className: 'text-foreground' }, taskMeta.label || taskMeta.key),
               h(ui.LumiBadge, { label: taskMeta.key, tone: 'neutral', appearance: 'soft' }),
@@ -204,14 +205,14 @@ export default function (runtime) {
         ? h('div', { className: 'flex items-center gap-1 flex-wrap mt-1' },
             ...CRON_PRESETS.map(p => h(ui.LumiButton, {
               key: p.key,
-              size: 'xs',
+              size: 'sm',
               appearance: values.cron_expr.trim() === p.expr ? 'solid' : 'outline',
               label: t('system.schedule.preset.' + p.key, p.expr),
               onClick: () => set('cron_expr', p.expr),
             })))
         : null,
       preview.runs.length > 0
-        ? h('div', { className: 'flex flex-col gap-1 p-3 border border-border rounded-control bg-card text-sm' },
+        ? h('div', { className: 'flex flex-col gap-2 p-3 rounded-panel bg-subtle text-sm' },
             h('span', { className: 'text-caption text-muted-foreground' }, t('system.schedule.nextRuns', 'Upcoming runs')),
             h('div', { className: 'flex flex-wrap gap-2' },
               ...preview.runs.map((run, idx) => h(ui.LumiBadge, { key: idx, label: formatDateTime(run), tone: 'neutral', appearance: 'soft' }))))
@@ -267,9 +268,11 @@ export default function (runtime) {
     }, [job.id, lumi])
 
     return h(ui.LumiDrawer, {
+      id: 'system-schedule-logs',
       open: true,
       size: 'lg',
-      title: `${t('system.schedule.logsTitle', 'Run history')} · ${job.name}`,
+      title: job.name,
+      description: t('system.schedule.logsTitle', 'Run history'),
       onOpenChange: next => { if (!next) onClose() },
     },
     loading
@@ -282,13 +285,15 @@ export default function (runtime) {
             reason: t('system.schedule.logsEmptyHint', 'Trigger this job manually or wait for its next scheduled run'),
           })
         : h('div', { className: 'flex flex-col gap-2' },
-            ...logs.map(log => h('div', { key: log.id, className: 'flex flex-col gap-2 p-3 border border-border rounded-panel bg-card' },
+            ...logs.map(log => h('div', { key: log.id, className: 'flex flex-col gap-2 p-3 rounded-panel bg-subtle' },
               h('div', { className: 'flex items-center justify-between gap-2 flex-wrap' },
                 h('div', { className: 'flex items-center gap-2 flex-wrap' },
                   h(ui.LumiBadge, { label: t('system.schedule.status.' + (log.status || 'unknown'), log.status || '-'), tone: statusTone(log.status), appearance: 'soft' }),
                   h(ui.LumiBadge, { label: log.trigger || 'cron', tone: 'neutral', appearance: 'soft' }),
                   h(ui.LumiBadge, { label: log.mode === 'queue' ? `${log.queue || 'default'}` : 'direct', tone: 'neutral', appearance: 'soft' })),
-                h('span', { className: 'text-caption text-muted-foreground' }, `${formatDateTime(log.started_at)} · ${formatDuration(log.duration_ms)}`)),
+                h('div', { className: 'flex items-center gap-3 text-caption text-muted-foreground tabular-nums' },
+                  h('span', null, formatDateTime(log.started_at)),
+                  h('span', null, formatDuration(log.duration_ms)))),
               log.queue_job_id ? h('span', { className: 'text-caption text-muted-foreground font-mono' }, `Job ID: ${log.queue_job_id}`) : null,
               log.error ? h('div', { className: 'p-2 rounded-control bg-error/10 text-error text-caption whitespace-pre-wrap break-words' }, log.error) : null))))
   }
@@ -304,7 +309,7 @@ export default function (runtime) {
     const [queues, setQueues] = useState([])
     const [drawer, setDrawer] = useState(null)
     const [logsJob, setLogsJob] = useState(null)
-    const [removing, setRemoving] = useState(null)
+    const [togglingIds, setTogglingIds] = useState({})
     const [runningId, setRunningId] = useState(0)
 
     const allow = {
@@ -341,6 +346,10 @@ export default function (runtime) {
     }, [load])
 
     async function toggleEnabled(row, next) {
+      if (togglingIds[row.id]) return
+      const prev = Boolean(row.enabled)
+      setTogglingIds(cur => ({ ...cur, [row.id]: true }))
+      setRows(cur => cur.map(item => item.id === row.id ? { ...item, enabled: Boolean(next) } : item))
       try {
         await lumi.getDataProvider().custom({
           url: 'system/schedules/' + row.id,
@@ -361,7 +370,15 @@ export default function (runtime) {
         await load()
       }
       catch (err) {
+        setRows(cur => cur.map(item => item.id === row.id ? { ...item, enabled: prev } : item))
         toast.open({ tone: 'danger', message: err?.message || t('system.schedule.saveFailed', 'Failed to update scheduled task') })
+      }
+      finally {
+        setTogglingIds(cur => {
+          const copy = { ...cur }
+          delete copy[row.id]
+          return copy
+        })
       }
     }
 
@@ -389,7 +406,6 @@ export default function (runtime) {
       try {
         await lumi.getDataProvider().custom({ url: 'system/schedules/' + row.id, method: 'DELETE' })
         toast.open({ tone: 'success', message: t('system.schedule.deleted', 'Scheduled task deleted') })
-        setRemoving(null)
         await load()
       }
       catch (err) {
@@ -437,6 +453,7 @@ export default function (runtime) {
         },
         toneMap: { running: 'info', queued: 'info', succeeded: 'success', failed: 'danger', skipped: 'warning' },
       },
+      { field: 'last_run_text', label: t('system.schedule.lastRunTime', 'Last executed') },
       { field: 'enabled', label: t('system.schedule.enabled', 'Enabled'), kind: 'switch', editable: allow.edit },
       { field: 'actions', kind: 'actions', label: t('system.label.actions', 'Actions') },
     ]
@@ -470,7 +487,17 @@ export default function (runtime) {
                 allow.run ? h(ui.LumiButton, { key: 'run', icon: 'play', label: t('system.action.scheduleRun', 'Run now'), appearance: 'ghost', size: 'sm', shape: 'square', loading: runningId === row.id, disabled: Boolean(runningId), onClick: () => void runNow(row) }) : null,
                 h(ui.LumiButton, { key: 'logs', icon: 'clock-01', label: t('system.schedule.logs', 'Run history'), appearance: 'ghost', size: 'sm', shape: 'square', onClick: () => setLogsJob(row) }),
                 h(ui.LumiButton, { key: 'edit', icon: 'edit', label: allow.edit ? t('system.action.edit', 'Edit') : t('system.action.view', 'View'), appearance: 'ghost', size: 'sm', shape: 'square', onClick: () => setDrawer(row) }),
-                allow.delete ? h(ui.LumiButton, { key: 'del', icon: 'delete-02', label: t('system.action.delete', 'Delete'), appearance: 'ghost', size: 'sm', shape: 'square', onClick: () => setRemoving(row) }) : null,
+                allow.delete
+                  ? h(ui.LumiPopconfirm, {
+                      key: 'del',
+                      title: t('system.schedule.deleteTitle', 'Delete this scheduled task?'),
+                      description: row.display_name || row.name,
+                      confirmText: t('system.action.delete', 'Delete'),
+                      cancelText: t('system.action.cancel', 'Cancel'),
+                      tone: 'danger',
+                      onConfirm: () => remove(row),
+                    }, h(ui.LumiButton, { icon: 'delete-02', label: t('system.action.delete', 'Delete'), appearance: 'ghost', size: 'sm', shape: 'square' }))
+                  : null,
               ],
             }),
       drawer !== null
@@ -483,16 +510,6 @@ export default function (runtime) {
             onSaved: () => void load(),
           })
         : null,
-      logsJob ? h(LogsDrawer, { job: logsJob, onClose: () => setLogsJob(null) }) : null,
-      h(ui.LumiDialog, {
-        open: Boolean(removing),
-        tone: 'danger',
-        title: removing ? t('system.schedule.deleteTitle', 'Delete this scheduled task?') : '',
-        description: removing ? removing.name : '',
-        confirmText: t('system.action.delete', 'Delete'),
-        cancelText: t('system.action.cancel', 'Cancel'),
-        onOpenChange: next => { if (!next) setRemoving(null) },
-        onConfirm: () => { const target = removing; setRemoving(null); if (target) void remove(target) },
-      }))
+      logsJob ? h(LogsDrawer, { job: logsJob, onClose: () => setLogsJob(null) }) : null)
   }
 }

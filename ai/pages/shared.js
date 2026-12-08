@@ -1,6 +1,8 @@
 // Shared UI helpers for AI admin pages: access hook resolution, API error
 // mapping, key/value option serialization, and usage/date/duration formatting.
 
+export const SWATCHES = ['#3b82f6', '#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#10b981', '#14b8a6', '#06b6d4']
+
 export function getUseAccess(runtime) {
   return runtime.lumi.useAccess ?? (() => () => true)
 }

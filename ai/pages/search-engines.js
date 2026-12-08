@@ -113,6 +113,7 @@ export default function (runtime) {
     })), [drivers, t])
 
     return h(ui.LumiDrawer, {
+      id: 'ai-search-engine-drawer',
       open: true,
       size: 'lg',
       title: initial?.id ? t('ai.search.editTitle', 'Edit search engine') : t('ai.search.createTitle', 'New search engine'),
@@ -149,7 +150,7 @@ export default function (runtime) {
           onChange: v => set('name', v),
         })),
       driverMeta
-        ? h('div', { className: 'flex flex-col gap-1 p-3 border border-border rounded-control bg-muted text-sm text-muted-foreground' },
+        ? h('div', { className: 'flex flex-col gap-1 p-3 rounded-panel bg-subtle text-sm text-muted-foreground' },
             h('div', { className: 'flex items-center gap-2 flex-wrap' },
               h('strong', { className: 'text-foreground' }, driverMeta.label),
               driverMeta.free ? h(ui.LumiBadge, { label: t('ai.search.freeNoKey', 'Free / No API key'), tone: 'success', appearance: 'soft' }) : null,
@@ -221,7 +222,7 @@ export default function (runtime) {
       h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiSwitch, { variant: 'card', label: t('ai.search.isDefault', 'Default engine'), disabled: !editable, value: Boolean(values.is_default), onChange: v => set('is_default', Boolean(v)) }),
         h(ui.LumiSwitch, { variant: 'card', label: t('ai.provider.enabled', 'Enabled'), disabled: !editable, value: Boolean(values.enabled), onChange: v => set('enabled', Boolean(v)) })),
-      h('div', { className: 'flex flex-col gap-3 p-3 border border-border rounded-panel bg-card' },
+      h('div', { className: 'flex flex-col gap-3 p-3 rounded-panel bg-subtle' },
         h('div', { className: 'flex items-center gap-2' },
           h('div', { className: 'flex-1 min-w-0' },
             h(ui.LumiInput, {
@@ -241,7 +242,7 @@ export default function (runtime) {
                 h(ui.LumiBadge, { label: `${testResult.results?.length ?? 0} ${t('ai.search.hits', 'hits')}`, tone: 'success', appearance: 'soft' }),
                 h('span', { className: 'text-caption text-muted-foreground' }, `${testResult.duration_ms ?? 0} ms`)),
               ...(testResult.results || []).map((hit, idx) =>
-                h('div', { key: idx, className: 'flex flex-col gap-1 py-2 px-3 border border-border rounded-control' },
+                h('div', { key: idx, className: 'flex flex-col gap-1 py-2 px-3 rounded-control bg-card' },
                   h('a', { className: 'font-medium text-foreground hover:underline', href: hit.url, target: '_blank', rel: 'noreferrer' }, hit.title || hit.url),
                   h('span', { className: 'text-caption text-muted-foreground truncate' }, hit.url),
                   hit.snippet ? h('span', { className: 'text-label text-muted-foreground line-clamp-2' }, hit.snippet) : null)))

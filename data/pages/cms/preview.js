@@ -168,6 +168,7 @@ export function preview(runtime) {
         h(
           ui.LumiDrawer,
           {
+            id: 'cms-preview-drawer',
             open: true,
             title: p.t('formPreview'),
             size: 'lg',
