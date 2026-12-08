@@ -116,6 +116,6 @@ cd ../install && go test -race -count=1 ./...
 - [安装凭证与安全说明](./install/README.md) — 首次部署时配置 `AULA_INSTALL_TOKEN` 的安全规范
 - [核心性能与安全复核](./docs/core-review.zh-CN.md) — 本机基准测试、RBAC 缓存、SQL 下推与知识库治理记录
 - [Aula 开发指南](https://github.com/duxweb/aula/blob/main/docs/development.md) — 跨仓库联调与模块测试说明
-- AI Agent Skills：运行 `npx skills add duxweb/aula` 一键安装完整 Aula Skills 链路（`aula`、`aula-ui`、`oro`、`runa`）
+- AI Agent Skills：运行 `npx skills add duxweb/aula` 一键安装完整 Aula Skills 链路（`aula`、`aula-ui`、`lumi`、`oro`、`runa`）
 
 MIT 许可证 · DuxWeb
