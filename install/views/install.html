@@ -1,196 +1,460 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-US" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
 <title>Setup · Aula</title>
+<script>
+(()=>{try{const s=localStorage.getItem('aula.theme');const d=s==='dark'||(s!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light')}catch{}})()
+</script>
 <style>
-:root{--bg:#f5f5f5;--panel:#fafafa;--field:#fff;--ink:#16161a;--soft:#52525b;--faint:#a1a1aa;--line:#e4e4e7;--accent:#16161a;--ok:#1f9d63;--bad:#d4382c;--grid:#16161a0d;--ring:color-mix(in srgb,var(--accent) 14%,transparent)}
-@media(prefers-color-scheme:dark){:root{--bg:#0d0d0f;--panel:#141417;--field:#0f0f12;--ink:#ededef;--soft:#a1a1aa;--faint:#64646d;--line:#26262b;--accent:#ededef;--ok:#3ccf8e;--bad:#ff6b5e;--grid:#ffffff0a}}
-*{box-sizing:border-box}html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.shell{min-height:100%;display:grid;grid-template-columns:minmax(300px,380px) 1fr}
-aside{position:relative;padding:32px 36px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:40px;overflow:hidden}
-aside:before{content:"";position:absolute;inset:0;z-index:-1;background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:40px 40px;-webkit-mask-image:linear-gradient(180deg,#000,transparent 85%);mask-image:linear-gradient(180deg,#000,transparent 85%)}
-.top{display:flex;align-items:center;justify-content:space-between}
-.brand{display:flex;align-items:center;gap:10px;font-weight:600}
-.lang{display:flex;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--panel)}
-.lang button{all:unset;cursor:pointer;font-size:12px;padding:3px 8px;border-radius:6px;color:var(--faint)}
-.lang button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-.lang button:focus-visible{outline:2px solid var(--accent)}
-.intro h1{margin:0 0 8px;font-size:28px;line-height:1.15;letter-spacing:-.03em;font-weight:650}
-.intro p{margin:0;color:var(--soft)}
-.steps{list-style:none;margin:0;padding:0;display:grid;gap:4px}
-.steps li{display:grid;grid-template-columns:28px 1fr;gap:14px;align-items:start;position:relative;padding-bottom:22px}
-.steps li:not(:last-child):after{content:"";position:absolute;left:13px;top:30px;bottom:2px;width:2px;background:var(--line);border-radius:2px}
-.steps li.done:not(:last-child):after{background:var(--ink)}
-.bullet{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--line);background:var(--panel);font:600 12px/1 ui-monospace,Menlo,monospace;color:var(--faint)}
-.steps li.now .bullet{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 4px var(--ring)}
-.steps li.done .bullet{background:var(--ink);border-color:var(--ink);color:var(--bg)}
-.steps b{display:block;font-weight:600;padding-top:3px}
-.steps div>span{display:block;font-size:13px;color:var(--faint)}
-.steps li.now b{color:var(--ink)}.steps li:not(.now):not(.done) b{color:var(--soft)}
-.env{margin-top:auto;border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:14px 16px}
-.env h2{margin:0 0 10px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);font-weight:600}
-.env ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.env li{display:flex;align-items:center;gap:10px;font-size:13px}
-.env li .v{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:auto;color:var(--faint);font-size:12px;text-align:right}
+:root,[data-theme="light"]{
+  --bg:#FAFAFA;
+  --bg-glow:radial-gradient(ellipse 80% 48% at 50% -12%,rgba(15,23,42,.045),transparent 72%);
+  --grid:rgba(15,23,42,.042);
+  --surface:#FFFFFF;
+  --surface-subtle:#F4F5F7;
+  --surface-hover:#F8FAFC;
+  --field:#FFFFFF;
+  --ink:#0F172A;
+  --ink-2:#475569;
+  --ink-3:#64748B;
+  --border:rgba(15,23,42,.085);
+  --border-strong:rgba(15,23,42,.16);
+  --shadow-card:0 1px 2px rgba(15,23,42,.04),0 14px 34px -14px rgba(15,23,42,.08),0 32px 64px -28px rgba(15,23,42,.06);
+  --shadow-sm:0 1px 2px rgba(15,23,42,.05);
+  --ok:#10B981;
+  --ok-text:#059669;
+  --ok-soft:rgba(16,185,129,.12);
+  --bad:#DC2626;
+  --bad-soft:rgba(220,38,38,.09);
+  --bad-border:rgba(220,38,38,.22);
+  --focus:#2563EB;
+  --focus-ring:rgba(37,99,235,.16);
+  --btn-bg:#0F172A;
+  --btn-fg:#FFFFFF;
+  --btn-hover:#1E293B;
+  --pill:rgba(255,255,255,.84);
+}
+[data-theme="dark"]{
+  --bg:#090A0D;
+  --bg-glow:radial-gradient(ellipse 75% 45% at 50% -14%,rgba(255,255,255,.055),transparent 72%);
+  --grid:rgba(255,255,255,.036);
+  --surface:#111318;
+  --surface-subtle:#181B22;
+  --surface-hover:#1A1E26;
+  --field:#0D0F14;
+  --ink:#F8FAFC;
+  --ink-2:#94A3B8;
+  --ink-3:#7E8B9F;
+  --border:rgba(255,255,255,.085);
+  --border-strong:rgba(255,255,255,.16);
+  --shadow-card:0 1px 0 rgba(255,255,255,.04) inset,0 24px 64px -24px rgba(0,0,0,.72);
+  --shadow-sm:0 1px 2px rgba(0,0,0,.35);
+  --ok:#34D399;
+  --ok-text:#34D399;
+  --ok-soft:rgba(52,211,153,.14);
+  --bad:#F87171;
+  --bad-soft:rgba(248,113,113,.12);
+  --bad-border:rgba(248,113,113,.28);
+  --focus:#60A5FA;
+  --focus-ring:rgba(96,165,250,.22);
+  --btn-bg:#F8FAFC;
+  --btn-fg:#090A0D;
+  --btn-hover:#E2E8F0;
+  --pill:rgba(17,19,24,.84);
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  background:var(--bg);
+  color:var(--ink);
+  font:14px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  caret-color:var(--focus);
+}
+::selection{background:color-mix(in srgb,var(--focus) 20%,transparent);color:var(--ink)}
+.mono{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.backdrop{position:fixed;inset:0;pointer-events:none;z-index:0;background-image:var(--bg-glow)}
+.backdrop::after{
+  content:"";position:absolute;inset:0;
+  background-image:linear-gradient(to right,var(--grid) 1px,transparent 1px),linear-gradient(to bottom,var(--grid) 1px,transparent 1px);
+  background-size:48px 48px;
+  -webkit-mask-image:radial-gradient(ellipse 74% 62% at 50% 24%,#000 18%,transparent 82%);
+  mask-image:radial-gradient(ellipse 74% 62% at 50% 24%,#000 18%,transparent 82%);
+}
+.shell{position:relative;z-index:1;min-height:100%;display:flex;flex-direction:column}
+
+/* Top bar */
+.topbar{
+  width:100%;max-width:1120px;margin:0 auto;min-height:72px;
+  padding:16px clamp(20px,5vw,40px);
+  display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;
+}
+.brand{display:inline-flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none}
+.brand-mark{width:30px;height:30px;border-radius:8px;background:var(--btn-bg);color:var(--btn-fg);display:grid;place-items:center;flex:none;box-shadow:var(--shadow-sm)}
+.brand-name{font-size:15px;font-weight:600;letter-spacing:-.02em}
+.brand-sep{width:1px;height:14px;background:var(--border-strong);margin:0 2px}
+.brand-sub{font-size:13px;font-weight:400;color:var(--ink-2)}
+.controls{justify-self:end;display:inline-flex;align-items:center;gap:8px}
+.lang-wrap{position:relative;display:inline-flex;align-items:center}
+.lang-icon{position:absolute;left:10px;color:var(--ink-3);pointer-events:none;display:flex}
+.lang-chevron{position:absolute;right:9px;color:var(--ink-3);pointer-events:none;display:flex}
+.lang-select{
+  appearance:none;-webkit-appearance:none;
+  height:32px;padding:0 28px 0 30px;border-radius:9px;
+  border:1px solid var(--border-strong);background:var(--pill);
+  color:var(--ink);font:400 12.5px/1 inherit;cursor:pointer;
+  transition:border-color .15s,background .15s;
+}
+.lang-select:hover{background:var(--surface-hover);border-color:var(--ink-3)}
+.lang-select:focus-visible{outline:none;border-color:var(--focus);box-shadow:0 0 0 3px var(--focus-ring)}
+.theme-btn{
+  width:32px;height:32px;padding:0;border-radius:9px;
+  border:1px solid var(--border-strong);background:var(--pill);color:var(--ink-2);
+  display:grid;place-items:center;cursor:pointer;
+  transition:border-color .15s,background .15s,color .15s;
+}
+.theme-btn:hover{background:var(--surface-hover);border-color:var(--ink-3);color:var(--ink)}
+.theme-btn:focus-visible{outline:none;border-color:var(--focus);box-shadow:0 0 0 3px var(--focus-ring)}
+.theme-btn .icon-sun{display:none}
+[data-theme="dark"] .theme-btn .icon-sun{display:block}
+[data-theme="dark"] .theme-btn .icon-moon{display:none}
+
+/* Horizontal 3-step stepper */
+.steps{list-style:none;margin:0;padding:0;display:inline-flex;align-items:center;gap:10px}
+.steps li{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-3)}
+.steps li.now{color:var(--ink)}
+.steps li.done{color:var(--ink-2)}
+.steps li:not(:last-child)::after{content:"";display:inline-block;width:32px;height:1px;background:var(--border-strong);margin-left:2px}
+.steps li.done:not(:last-child)::after{background:var(--ok);opacity:.45}
+.bullet{
+  width:24px;height:24px;border-radius:50%;
+  border:1px solid var(--border-strong);background:var(--surface);
+  display:grid;place-items:center;font-size:11.5px;font-weight:500;color:var(--ink-3);
+}
+.bullet .check-icon{display:none}
+.steps li.now .bullet{background:var(--btn-bg);border-color:var(--btn-bg);color:var(--btn-fg);box-shadow:0 0 0 4px var(--border)}
+.steps li.done .bullet{background:var(--ok-soft);border-color:transparent;color:var(--ok)}
+.steps li.done .bullet .step-num{display:none}
+.steps li.done .bullet .check-icon{display:block}
+
+/* Main centered column */
+main{
+  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:8px 20px 56px;gap:16px;
+}
+
+/* Compact environment pill strip */
+.env{
+  display:inline-flex;align-items:center;flex-wrap:wrap;justify-content:center;gap:16px;
+  padding:8px 18px;border-radius:999px;border:1px solid var(--border);
+  background:var(--pill);font-size:12.5px;color:var(--ink-2);max-width:560px;
+}
+.env-blocked .env{
+  border-radius:12px;border-color:var(--bad-border);background:var(--bad-soft);color:var(--bad);
+  padding:10px 16px;
+}
+.env ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:10px 18px}
+.env li{display:inline-flex;align-items:center;gap:6px}
+.env li.bad{color:var(--bad)}
+.env li .v{color:var(--ink-3);font-size:12px}
 .env li.bad .v{color:var(--bad)}
-.tick{width:16px;height:16px;flex:none;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.tick{width:15px;height:15px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--ok-soft);color:var(--ok)}
 .bad .tick{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
-.tick svg{width:10px;height:10px}
-main{display:flex;align-items:center;justify-content:center;padding:48px clamp(20px,6vw,80px)}
-.card{width:100%;max-width:520px}
-.card h2{margin:0 0 8px;font-size:32px;line-height:1.15;letter-spacing:-.035em;font-weight:650}
-html:lang(zh-CN) .env h2{letter-spacing:.04em}
-.card>p.sub{margin:0 0 32px;color:var(--soft);font-size:15px}
-form{display:grid;gap:20px}
-.field{display:grid;gap:8px}
-.field>span{font-size:13px;font-weight:550}
-.field small{color:var(--faint);font-size:12px}
-.row{display:grid;grid-template-columns:1fr 120px;gap:12px}
+.tick svg{width:9px;height:9px}
+
+/* Floating card */
+.card{
+  width:100%;max-width:560px;background:var(--surface);
+  border:1px solid var(--border);border-radius:20px;
+  padding:36px 40px 38px;box-shadow:var(--shadow-card);
+}
+.card h2{margin:0 0 6px;font-size:24px;line-height:1.25;letter-spacing:-.025em;font-weight:620;color:var(--ink)}
+.card>p.sub{margin:0 0 26px;color:var(--ink-2);font-size:14px}
+form{display:grid;gap:18px}
+.field{display:grid;gap:7px}
+.field>span{font-size:13px;font-weight:400;color:var(--ink)}
+.field small{color:var(--ink-3);font-size:12px}
+.row{display:grid;grid-template-columns:1fr 112px;gap:12px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-input{width:100%;height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:var(--ink);font:inherit;font-size:14px;transition:border-color .15s,box-shadow .15s}
-input::placeholder{color:var(--faint)}
-input:hover{border-color:color-mix(in srgb,var(--faint) 60%,var(--line))}
-input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--ring)}
-.pw{position:relative}.pw input{padding-right:64px}
-.pw button{all:unset;cursor:pointer;position:absolute;right:8px;top:8px;height:28px;padding:0 10px;border-radius:7px;font-size:12px;color:var(--soft)}
-.pw button:hover{background:var(--panel)}.pw button:focus-visible{outline:2px solid var(--accent)}
+.input-wrap{position:relative;display:flex;align-items:center}
+.input-icon{position:absolute;left:13px;color:var(--ink-3);pointer-events:none;display:flex}
+input{
+  width:100%;height:42px;padding:0 13px;border:1px solid var(--border-strong);border-radius:10px;
+  background:var(--field);color:var(--ink);font:inherit;font-size:13.5px;
+  transition:border-color .15s,box-shadow .15s;
+}
+.has-icon input{padding-left:36px}
+.pw input{padding-right:62px}
+input::placeholder{color:var(--ink-3)}
+input:hover{border-color:var(--ink-3)}
+input:focus{outline:none;border-color:var(--focus);box-shadow:0 0 0 3px var(--focus-ring)}
+.pw button{
+  all:unset;cursor:pointer;position:absolute;right:6px;height:28px;padding:0 10px;
+  border-radius:7px;font-size:12px;color:var(--ink-2);
+}
+.pw button:hover{background:var(--surface-subtle);color:var(--ink)}
+.pw button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+
+/* Driver cards */
 .drivers{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.driver{position:relative;cursor:pointer;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--field);transition:border-color .15s,box-shadow .15s}
+.driver{
+  position:relative;cursor:pointer;border:1px solid var(--border-strong);border-radius:12px;
+  padding:13px 14px;background:var(--field);display:flex;flex-direction:column;gap:8px;
+  transition:border-color .15s,background .15s,box-shadow .15s;
+}
 .driver input{position:absolute;opacity:0;pointer-events:none}
-.driver b{display:block;font-size:14px;font-weight:600}
-.driver span{display:block;font-size:12px;color:var(--faint)}
-.driver:hover{border-color:var(--faint)}
-.driver:has(input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
-.driver:has(input:focus-visible){box-shadow:0 0 0 4px var(--ring)}
-.toggle{all:unset;cursor:pointer;justify-self:start;font-size:13px;color:var(--soft);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}
-.toggle:hover{color:var(--ink)}.toggle:focus-visible{outline:2px solid var(--accent)}
-details{border-top:1px solid var(--line);padding-top:16px}
-summary{cursor:pointer;font-size:13px;color:var(--soft);list-style:none}
+.driver-top{display:flex;align-items:center;justify-content:space-between}
+.driver-icon{color:var(--ink-2);display:flex}
+.driver-check{
+  width:16px;height:16px;border-radius:50%;background:var(--btn-bg);color:var(--btn-fg);
+  display:grid;place-items:center;opacity:0;transform:scale(.8);transition:opacity .15s,transform .15s;
+}
+.driver b{display:block;font-size:14px;font-weight:600;color:var(--ink);line-height:1.25}
+.driver .hint{display:block;font-size:11.5px;color:var(--ink-3);line-height:1.35;margin-top:2px}
+.driver:hover{background:var(--surface-hover);border-color:var(--ink-3)}
+.driver:has(input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);background:var(--surface-subtle)}
+.driver:has(input:checked) .driver-icon{color:var(--ink)}
+.driver:has(input:checked) .driver-check{opacity:1;transform:scale(1)}
+.driver:has(input:focus-visible){box-shadow:0 0 0 3px var(--focus-ring)}
+
+.toggle{
+  all:unset;cursor:pointer;justify-self:start;font-size:13px;color:var(--ink-2);
+  text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--border-strong);
+}
+.toggle:hover{color:var(--ink)}
+.toggle:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+
+details{border-top:1px solid var(--border);padding-top:14px}
+summary{cursor:pointer;font-size:13px;color:var(--ink-2);list-style:none;display:inline-flex;align-items:center;gap:6px}
 summary::-webkit-details-marker{display:none}
-summary:before{content:"+";display:inline-block;width:16px;font-family:ui-monospace,Menlo,monospace}
-details[open] summary:before{content:"−"}
+summary:hover{color:var(--ink)}
+summary::before{content:"+";display:inline-block;width:14px;font-family:ui-monospace,Menlo,monospace}
+details[open] summary::before{content:"−"}
 details .field{margin-top:14px}
-.alert{display:flex;gap:10px;padding:12px 14px;border-radius:10px;font-size:13px;background:color-mix(in srgb,var(--bad) 10%,transparent);color:var(--bad);border:1px solid color-mix(in srgb,var(--bad) 25%,transparent);word-break:break-word}
-.submit{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:48px;border:0;border-radius:12px;background:var(--ink);color:var(--bg);font:inherit;font-size:15px;font-weight:600;cursor:pointer;transition:transform .15s,opacity .15s}
-.submit:hover:not(:disabled){transform:translateY(-1px)}
+
+.alert{
+  display:flex;gap:10px;padding:11px 14px;border-radius:10px;font-size:13px;
+  background:var(--bad-soft);color:var(--bad);border:1px solid var(--bad-border);word-break:break-word;
+}
+.submit{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  width:100%;height:46px;margin-top:4px;border:0;border-radius:11px;
+  background:var(--btn-bg);color:var(--btn-fg);font:inherit;font-size:14.5px;font-weight:500;
+  cursor:pointer;text-decoration:none;
+  transition:transform .15s,opacity .15s,background .15s;
+}
+.submit:hover:not(:disabled){background:var(--btn-hover);transform:translateY(-1px)}
 .submit:disabled{opacity:.45;cursor:not-allowed}
-.submit:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-.submit svg{width:16px;height:16px}
+.submit:focus-visible{outline:none;box-shadow:0 0 0 3px var(--focus-ring)}
+.submit svg{width:15px;height:15px;flex:none}
 .spin{width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-.wait{display:grid;justify-items:start;gap:16px}
-.wait .big{width:44px;height:44px;border-width:3px;color:var(--accent)}
-.done-mark{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;background:var(--ink);color:var(--bg);margin-bottom:24px}
-.done-mark svg{width:26px;height:26px}
-a.submit{text-decoration:none;padding:0 24px}
-.hidden{display:none!important}
-@media(max-width:860px){
-.shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
-aside{position:sticky;top:0;z-index:2;gap:14px;padding:14px 20px 0;border-right:0;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 88%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
-aside:before,.intro{display:none}
-.steps{grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
-.steps li{display:block;padding:0 0 12px;border-top:2px solid var(--line)}
-.steps li.done{border-color:var(--faint)}.steps li.now{border-color:var(--ink)}
-.steps li:after,.steps .bullet,.steps div>span{display:none}
-.steps b{padding-top:8px;font-size:12px;font-weight:550;color:var(--faint)}
-.steps li.now b{color:var(--ink)}.steps li.done b{color:var(--soft)}
-.env{display:none}.env-blocked .env:not(.hidden){display:block;margin:0 0 14px}
-main{align-items:flex-start;padding:28px 20px 48px}
-.card h2{font-size:26px}.card>p.sub{margin-bottom:24px}
+
+.wait{text-align:center;display:grid;justify-items:center;gap:14px;padding:52px 40px}
+.wait .big{width:40px;height:40px;border-width:2.5px;color:var(--ink)}
+.done-card{text-align:center;padding:48px 40px 44px}
+.done-mark{
+  width:56px;height:56px;margin:0 auto 22px;border-radius:16px;
+  display:grid;place-items:center;background:var(--ok-soft);color:var(--ok);
 }
-@media(max-width:480px){.driver{padding:12px 10px;text-align:center}.driver span{display:none}.row,.row2{grid-template-columns:1fr}}
+.done-mark svg{width:26px;height:26px}
+.done-card p.sub{max-width:380px;margin:0 auto 28px}
+.done-card a.submit{width:auto;min-width:200px;padding:0 24px}
+.hidden{display:none!important}
+
+@media(max-width:760px){
+  .topbar{grid-template-columns:1fr auto;row-gap:14px;padding:14px 20px}
+  .steps{grid-column:1 / -1;justify-self:center}
+  .steps li:not(:last-child)::after{width:20px}
+  .card{padding:26px 22px 28px;border-radius:16px}
+  .card h2{font-size:21px}
+}
+@media(max-width:480px){
+  .drivers{grid-template-columns:1fr}
+  .row,.row2{grid-template-columns:1fr}
+}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:2s!important}}
 </style>
 </head>
 <body>
+<div class="backdrop" aria-hidden="true"></div>
 <div class="shell">
-<aside>
-<div class="top">
-<span class="brand">Aula</span>
-<div class="lang" role="group" aria-label="Language"><button type="button" data-lang="en-US">EN</button><button type="button" data-lang="zh-CN">中文</button></div>
-</div>
-<div class="intro"><h1 data-t="install.page.title"></h1><p data-t="install.page.description"></p></div>
-<ol class="steps" id="steps">
-<li data-step="database"><span class="bullet">1</span><div><b data-t="install.step.database"></b><span data-t="install.step.databaseHint"></span></div></li>
-<li data-step="admin"><span class="bullet">2</span><div><b data-t="install.step.admin"></b><span data-t="install.step.adminHint"></span></div></li>
-<li data-step="done"><span class="bullet">3</span><div><b data-t="install.step.done"></b><span data-t="install.step.doneHint"></span></div></li>
-</ol>
-<section class="env" id="env" aria-labelledby="env-title"><h2 id="env-title" data-t="install.environment.title"></h2><ul id="env-list"></ul></section>
-</aside>
+  <header class="topbar">
+    <span class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><path d="M10 3.2L16.2 16.5H13.6L12.2 13.3H7.8L6.4 16.5H3.8L10 3.2ZM11.35 11.2L10 8L8.65 11.2H11.35Z" fill="currentColor"/></svg>
+      </span>
+      <span class="brand-name">Aula</span>
+      <span class="brand-sep" aria-hidden="true"></span>
+      <span class="brand-sub" data-t="install.header.subtitle"></span>
+    </span>
 
-<main>
-<!-- Step 1: database -->
-<section class="card hidden" id="view-database" aria-labelledby="db-title">
-<h2 id="db-title" data-t="install.database.title"></h2>
-<p class="sub" data-t="install.database.description"></p>
-<form id="form-database" method="post" novalidate>
-<label class="field"><span data-t="install.credential.label"></span><input type="password" data-credential autocomplete="off" spellcheck="false" required><small data-t="install.credential.hint"></small></label>
-<div class="field"><span data-t="install.database.driver"></span>
-<div class="drivers" role="radiogroup">
-<label class="driver"><input type="radio" name="driver" value="sqlite" checked><b>SQLite</b><span data-t="install.database.sqliteHint"></span></label>
-<label class="driver"><input type="radio" name="driver" value="mysql"><b>MySQL</b><span data-t="install.database.mysqlHint"></span></label>
-<label class="driver"><input type="radio" name="driver" value="postgres"><b>PostgreSQL</b><span data-t="install.database.postgresHint"></span></label>
-</div></div>
+    <ol class="steps" id="steps" aria-label="Installation steps">
+      <li data-step="database">
+        <span class="bullet"><span class="step-num mono">1</span><svg class="check-icon" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2.5 6.2L5 8.7L9.5 3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span data-t="install.step.database"></span>
+      </li>
+      <li data-step="admin">
+        <span class="bullet"><span class="step-num mono">2</span><svg class="check-icon" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2.5 6.2L5 8.7L9.5 3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span data-t="install.step.admin"></span>
+      </li>
+      <li data-step="done">
+        <span class="bullet"><span class="step-num mono">3</span><svg class="check-icon" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2.5 6.2L5 8.7L9.5 3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span data-t="install.step.done"></span>
+      </li>
+    </ol>
 
-<label class="field" data-show="sqlite"><span data-t="install.database.file"></span><input class="mono" name="file" value="storage/aula.sqlite" autocomplete="off" spellcheck="false"><small data-t="install.database.fileHint"></small></label>
+    <div class="controls">
+      <div class="lang-wrap">
+        <span class="lang-icon" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="7.5"/><path d="M2.8 10h14.4M10 2.5c2 2.1 3 4.6 3 7.5s-1 5.4-3 7.5c-2-2.1-3-4.6-3-7.5s1-5.4 3-7.5Z"/></svg>
+        </span>
+        <select class="lang-select" id="lang-select" aria-label="Language"></select>
+        <span class="lang-chevron" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 6.5L8 10l3.5-3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color theme">
+        <svg class="icon-moon" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M16.5 11.8A6.8 6.8 0 0 1 8.2 3.5a6.8 6.8 0 1 0 8.3 8.3Z" stroke-linejoin="round"/></svg>
+        <svg class="icon-sun" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="3.5"/><path d="M10 2.5v2M10 15.5v2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M2.5 10h2M15.5 10h2M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </header>
 
-<div data-show="server" class="hidden" style="display:grid;gap:20px">
-<div data-show="fields" style="display:grid;gap:20px">
-<div class="row"><label class="field"><span data-t="install.database.host"></span><input class="mono" name="host" value="127.0.0.1" autocomplete="off" spellcheck="false"></label><label class="field"><span data-t="install.database.port"></span><input class="mono" name="port" inputmode="numeric" autocomplete="off"></label></div>
-<label class="field"><span data-t="install.database.name"></span><input class="mono" name="database" value="aula" autocomplete="off" spellcheck="false"></label>
-<div class="row2"><label class="field"><span data-t="install.database.user"></span><input class="mono" name="user" autocomplete="off" spellcheck="false"></label><label class="field"><span data-t="install.database.password"></span><span class="pw"><input class="mono" type="password" name="password" autocomplete="new-password"><button type="button" data-reveal data-t="install.common.show"></button></span></label></div>
-</div>
-<label class="field hidden" data-show="dsn"><span data-t="install.database.dsn"></span><input class="mono" name="dsn" autocomplete="off" spellcheck="false"><small id="dsn-hint" class="mono"></small></label>
-<button type="button" class="toggle" id="dsn-toggle"></button>
-</div>
+  <main>
+    <div class="env" id="env" role="status" aria-label="Environment checks">
+      <ul id="env-list"></ul>
+    </div>
 
-<details><summary data-t="install.database.advanced"></summary>
-<label class="field"><span data-t="install.database.prefix"></span><input class="mono" name="prefix" placeholder="aula_" autocomplete="off" spellcheck="false"><small data-t="install.database.prefixHint"></small></label>
-</details>
+    <!-- Step 1: database -->
+    <section class="card hidden" id="view-database" aria-labelledby="db-title">
+      <h2 id="db-title" data-t="install.database.title"></h2>
+      <p class="sub" data-t="install.database.description"></p>
+      <form id="form-database" method="post" novalidate>
+        <div class="field">
+          <span data-t="install.database.driver"></span>
+          <div class="drivers" role="radiogroup">
+            <label class="driver">
+              <input type="radio" name="driver" value="sqlite" checked>
+              <span class="driver-top">
+                <span class="driver-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v13c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-13"/><path d="M4.5 12c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3"/></svg></span>
+                <span class="driver-check" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2.5 6.2L5 8.7L9.5 3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              </span>
+              <span><b>SQLite</b><span class="hint" data-t="install.database.sqliteHint"></span></span>
+            </label>
+            <label class="driver">
+              <input type="radio" name="driver" value="mysql">
+              <span class="driver-top">
+                <span class="driver-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="16" height="6" rx="1.8"/><rect x="4" y="14" width="16" height="6" rx="1.8"/><circle cx="8" cy="7" r="1" fill="currentColor" stroke="none"/><circle cx="8" cy="17" r="1" fill="currentColor" stroke="none"/></svg></span>
+                <span class="driver-check" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2.5 6.2L5 8.7L9.5 3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              </span>
+              <span><b>MySQL</b><span class="hint" data-t="install.database.mysqlHint"></span></span>
+            </label>
+            <label class="driver">
+              <input type="radio" name="driver" value="postgres">
+              <span class="driver-top">
+                <span class="driver-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3Z" stroke-linejoin="round"/><path d="M4 7.5L12 12l8-4.5M12 12v9"/></svg></span>
+                <span class="driver-check" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2.5 6.2L5 8.7L9.5 3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              </span>
+              <span><b>PostgreSQL</b><span class="hint" data-t="install.database.postgresHint"></span></span>
+            </label>
+          </div>
+        </div>
 
-<div class="alert hidden" role="alert" data-error></div>
-<button class="submit" type="submit"><span data-t="install.database.submit"></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
-</form>
-</section>
+        <label class="field">
+          <span data-t="install.credential.label"></span>
+          <span class="input-wrap has-icon pw">
+            <span class="input-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M6.8 9V6.5a3.2 3.2 0 0 1 6.4 0V9"/></svg></span>
+            <input type="password" data-credential autocomplete="off" spellcheck="false" required>
+            <button type="button" data-reveal data-t="install.common.show"></button>
+          </span>
+          <small data-t="install.credential.hint"></small>
+        </label>
 
-<!-- Step 2: administrator -->
-<section class="card hidden" id="view-admin" aria-labelledby="admin-title">
-<h2 id="admin-title" data-t="install.admin.title"></h2>
-<p class="sub" data-t="install.admin.description"></p>
-<form id="form-admin" method="post" novalidate>
-<label class="field"><span data-t="install.credential.label"></span><input type="password" data-credential autocomplete="off" spellcheck="false" required><small data-t="install.credential.hint"></small></label>
-<div class="row2">
-<label class="field"><span data-t="install.admin.username"></span><input name="username" autocomplete="username" spellcheck="false" required></label>
-<label class="field"><span data-t="install.admin.name"></span><input name="name" autocomplete="name"></label>
-</div>
-<label class="field"><span data-t="install.admin.password"></span><span class="pw"><input type="password" name="password" autocomplete="new-password" required minlength="6"><button type="button" data-reveal data-t="install.common.show"></button></span><small data-t="install.admin.passwordHint"></small></label>
-<label class="field"><span data-t="install.admin.confirm"></span><input type="password" name="confirm" autocomplete="new-password" required></label>
-<div class="alert hidden" role="alert" data-error></div>
-<button class="submit" type="submit"><span data-t="install.admin.submit"></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
-</form>
-</section>
+        <label class="field" data-show="sqlite">
+          <span data-t="install.database.file"></span>
+          <input class="mono" name="file" value="storage/aula.sqlite" autocomplete="off" spellcheck="false">
+          <small data-t="install.database.fileHint"></small>
+        </label>
 
-<!-- Restarting -->
-<section class="card wait hidden" id="view-wait" role="status" aria-live="polite">
-<span class="spin big" aria-hidden="true"></span>
-<h2 id="wait-title"></h2>
-<p class="sub" id="wait-text" style="margin:0"></p>
-</section>
+        <div data-show="server" class="hidden" style="display:grid;gap:16px">
+          <div data-show="fields" style="display:grid;gap:16px">
+            <div class="row">
+              <label class="field"><span data-t="install.database.host"></span><input class="mono" name="host" value="127.0.0.1" autocomplete="off" spellcheck="false"></label>
+              <label class="field"><span data-t="install.database.port"></span><input class="mono" name="port" inputmode="numeric" autocomplete="off"></label>
+            </div>
+            <label class="field"><span data-t="install.database.name"></span><input class="mono" name="database" value="aula" autocomplete="off" spellcheck="false"></label>
+            <div class="row2">
+              <label class="field"><span data-t="install.database.user"></span><input class="mono" name="user" autocomplete="off" spellcheck="false"></label>
+              <label class="field"><span data-t="install.database.password"></span><span class="input-wrap pw"><input class="mono" type="password" name="password" autocomplete="new-password"><button type="button" data-reveal data-t="install.common.show"></button></span></label>
+            </div>
+          </div>
+          <label class="field hidden" data-show="dsn"><span data-t="install.database.dsn"></span><input class="mono" name="dsn" autocomplete="off" spellcheck="false"><small id="dsn-hint" class="mono"></small></label>
+          <button type="button" class="toggle" id="dsn-toggle"></button>
+        </div>
 
-<!-- Finished -->
-<section class="card hidden" id="view-done" aria-labelledby="done-title">
-<div class="done-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
-<h2 id="done-title" data-t="install.done.title"></h2>
-<p class="sub" data-t="install.done.description"></p>
-<a class="submit" href="{{.AdminURL}}"><span data-t="install.done.submit"></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
-</section>
-</main>
+        <details>
+          <summary data-t="install.database.advanced"></summary>
+          <label class="field"><span data-t="install.database.prefix"></span><input class="mono" name="prefix" placeholder="aula_" autocomplete="off" spellcheck="false"><small data-t="install.database.prefixHint"></small></label>
+        </details>
+
+        <div class="alert hidden" role="alert" data-error></div>
+        <button class="submit" type="submit"><span data-t="install.database.submit"></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3.5 8h9M9 4.5L12.5 8 9 11.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </form>
+    </section>
+
+    <!-- Step 2: administrator -->
+    <section class="card hidden" id="view-admin" aria-labelledby="admin-title">
+      <h2 id="admin-title" data-t="install.admin.title"></h2>
+      <p class="sub" data-t="install.admin.description"></p>
+      <form id="form-admin" method="post" novalidate>
+        <label class="field">
+          <span data-t="install.credential.label"></span>
+          <span class="input-wrap has-icon pw">
+            <span class="input-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M6.8 9V6.5a3.2 3.2 0 0 1 6.4 0V9"/></svg></span>
+            <input type="password" data-credential autocomplete="off" spellcheck="false" required>
+            <button type="button" data-reveal data-t="install.common.show"></button>
+          </span>
+          <small data-t="install.credential.hint"></small>
+        </label>
+        <div class="row2">
+          <label class="field"><span data-t="install.admin.username"></span><input name="username" autocomplete="username" spellcheck="false" required></label>
+          <label class="field"><span data-t="install.admin.name"></span><input name="name" autocomplete="name"></label>
+        </div>
+        <label class="field">
+          <span data-t="install.admin.password"></span>
+          <span class="input-wrap pw"><input type="password" name="password" autocomplete="new-password" required minlength="6"><button type="button" data-reveal data-t="install.common.show"></button></span>
+          <small data-t="install.admin.passwordHint"></small>
+        </label>
+        <label class="field">
+          <span data-t="install.admin.confirm"></span>
+          <span class="input-wrap pw"><input type="password" name="confirm" autocomplete="new-password" required><button type="button" data-reveal data-t="install.common.show"></button></span>
+        </label>
+        <div class="alert hidden" role="alert" data-error></div>
+        <button class="submit" type="submit"><span data-t="install.admin.submit"></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3.5 8h9M9 4.5L12.5 8 9 11.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </form>
+    </section>
+
+    <!-- Restarting -->
+    <section class="card wait hidden" id="view-wait" role="status" aria-live="polite">
+      <span class="spin big" aria-hidden="true"></span>
+      <h2 id="wait-title"></h2>
+      <p class="sub" id="wait-text" style="margin:0"></p>
+    </section>
+
+    <!-- Finished -->
+    <section class="card done-card hidden" id="view-done" aria-labelledby="done-title">
+      <div class="done-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12.5l4.5 4.5L19 7.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <h2 id="done-title" data-t="install.done.title"></h2>
+      <p class="sub" data-t="install.done.description"></p>
+      <a class="submit" href="{{.AdminURL}}"><span data-t="install.done.submit"></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3.5 8h9M9 4.5L12.5 8 9 11.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    </section>
+  </main>
 </div>
 
 <script>
@@ -198,24 +462,60 @@ main{align-items:flex-start;padding:28px 20px 48px}
   const boot = {{.Boot}}
   const $ = (selector, root = document) => root.querySelector(selector)
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
-  const stored = (() => { try { return localStorage.getItem('aula.install.lang') } catch { return null } })()
-  let lang = boot.messages[stored] ? stored : (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
+
+  const localeNames = { 'zh-CN': '简体中文', 'en-US': 'English' }
+  const locales = Object.keys(boot.messages)
+  const stored = (() => { try { return localStorage.getItem('aula.lang') || localStorage.getItem('aula.install.lang') } catch { return null } })()
+  function detectLocale() {
+    if (stored && boot.messages[stored]) return stored
+    const list = Array.isArray(navigator.languages) && navigator.languages.length ? navigator.languages : [navigator.language || '']
+    for (const item of list) {
+      const low = String(item || '').toLowerCase()
+      if (low.startsWith('zh') && boot.messages['zh-CN']) return 'zh-CN'
+      if (low.startsWith('en') && boot.messages['en-US']) return 'en-US'
+      const exact = locales.find(code => code.toLowerCase() === low)
+      if (exact) return exact
+    }
+    return boot.messages['en-US'] ? 'en-US' : (locales[0] || 'en-US')
+  }
+  let lang = detectLocale()
   const t = (key, fallback) => boot.messages[lang]?.[key] ?? boot.messages['en-US']?.[key] ?? fallback ?? key
+
+  // ---- language dropdown & theme toggle --------------------------------
+  const langSelect = $('#lang-select')
+  locales.forEach(code => {
+    const opt = document.createElement('option')
+    opt.value = code
+    opt.textContent = localeNames[code] || code
+    langSelect.appendChild(opt)
+  })
+  langSelect.addEventListener('change', () => {
+    lang = langSelect.value
+    try { localStorage.setItem('aula.lang', lang) } catch {}
+    translate()
+  })
+
+  const themeBtn = $('#theme-toggle')
+  themeBtn.addEventListener('click', () => {
+    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'
+    document.documentElement.setAttribute('data-theme', next)
+    try { localStorage.setItem('aula.theme', next) } catch {}
+  })
 
   // ---- i18n ------------------------------------------------------------
   function translate() {
     document.documentElement.lang = lang
     document.title = t('install.page.documentTitle')
+    langSelect.value = lang
+    langSelect.setAttribute('aria-label', t('install.language.label'))
+    themeBtn.setAttribute('aria-label', t('install.theme.toggle'))
+    themeBtn.setAttribute('title', t('install.theme.toggle'))
+    $('#steps')?.setAttribute('aria-label', t('install.steps.aria'))
+    $('#env')?.setAttribute('aria-label', t('install.environment.aria'))
     $$('[data-t]').forEach(node => { node.textContent = t(node.dataset.t) })
-    $$('[data-lang]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.lang === lang)))
     renderEnvironment()
     renderDriver()
   }
-  $$('[data-lang]').forEach(button => button.addEventListener('click', () => {
-    lang = button.dataset.lang
-    try { localStorage.setItem('aula.install.lang', lang) } catch {}
-    translate()
-  }))
 
   // ---- steps -----------------------------------------------------------
   const order = ['database', 'admin', 'done']
@@ -235,8 +535,8 @@ main{align-items:flex-start;padding:28px 20px 48px}
   const blocked = () => boot.checks.some(check => !check.ok)
   function renderEnvironment() {
     const icon = ok => ok
-      ? '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.5 6.2l2.2 2.2L9.5 3.6"/></svg>'
-      : '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l6 6M9 3l-6 6"/></svg>'
+      ? '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2.5 6.2l2.2 2.2L9.5 3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+      : '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 3l6 6M9 3l-6 6" stroke-linecap="round"/></svg>'
     const list = $('#env-list')
     list.replaceChildren(...boot.checks.map(check => {
       const item = document.createElement('li')
