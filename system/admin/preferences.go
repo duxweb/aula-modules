@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -22,6 +23,7 @@ func systemSections() []aula.SettingsSection {
 			Icon: "global", Sort: 0, Page: "settings/site.json",
 			Settings: []aula.SettingDefinition{
 				{Key: "site.title", Label: "Site name", Default: "Aula"},
+				{Key: "site.home", Label: "Home page"},
 				{Key: "site.logo", Label: "Logo", Type: aula.SettingImage},
 				{Key: "site.copyright", Label: "Copyright"},
 				{Key: "login.badge", Label: "Sign-in badge"},
@@ -51,10 +53,19 @@ func registerPreferences(kit *aula.Kit) error {
 		}
 	}
 	kit.ValidateSettings("site", func(_ context.Context, values map[string]string) map[string]string {
+		problems := map[string]string{}
 		if title, present := values["site.title"]; present && title == "" {
-			return map[string]string{"title": "Site name is required"}
+			problems["title"] = "Site name is required"
 		}
-		return nil
+		if home, present := values["site.home"]; present && home != "" {
+			if !validHomePage(kit, home) {
+				problems["home"] = "Select an existing admin page"
+			}
+		}
+		if len(problems) == 0 {
+			return nil
+		}
+		return problems
 	})
 	kit.ValidateSettings("notice", func(_ context.Context, values map[string]string) map[string]string {
 		if value, present := values[service.NoticeRetentionKey]; present {
@@ -74,6 +85,12 @@ type preferenceUpdateInput struct {
 }
 
 	admin := kit.Admin()
+	admin.Get("/system/preferences/home-options", func(ctx *route.Context) error {
+		if !aula.Allowed(kit, ctx, "system.preference.show", "system.preference.edit") {
+			return ctx.Error(http.StatusForbidden, "Settings permission is required")
+		}
+		return ctx.JSON(map[string]any{"data": homePageOptions(kit, ctx)})
+	}).Name("system.preference.homeOptions").Summary("List selectable home pages").Meta("module", "system").Schema(route.TypedSchema[struct{}, map[string]any]()).SkipPermission()
 	admin.Get("/system/preferences/{group}", func(ctx *route.Context) error {
 		group := ctx.Param[string]("group")
 		fields, err := preferenceGroup(ctx, kit, group)
@@ -271,4 +288,51 @@ func readPreferences(ctx context.Context, kit *aula.Kit, fields []aula.SettingDe
 		}
 	}
 	return values, nil
+}
+
+func validHomePage(kit *aula.Kit, candidate string) bool {
+	for _, page := range kit.PageRegistry().List() {
+		if !service.Bindable(page) {
+			continue
+		}
+		if page.FrontendPath() == candidate || page.Name == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+func homePageOptions(kit *aula.Kit, ctx *route.Context) []map[string]string {
+	translate := kit.Translator(ctx)
+	seen := map[string]bool{}
+	options := make([]map[string]string, 0)
+	for _, page := range kit.PageRegistry().List() {
+		if !service.Bindable(page) {
+			continue
+		}
+		value := page.FrontendPath()
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		label := strings.TrimSpace(translate(page.TitleKey, page.Title))
+		if label == "" {
+			label = page.Name
+		}
+		options = append(options, map[string]string{
+			"label":       label,
+			"value":       value,
+			"description": value,
+		})
+	}
+	sort.Slice(options, func(i, j int) bool {
+		if options[i]["value"] == "/" {
+			return true
+		}
+		if options[j]["value"] == "/" {
+			return false
+		}
+		return options[i]["value"] < options[j]["value"]
+	})
+	return options
 }

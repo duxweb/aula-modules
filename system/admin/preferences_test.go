@@ -146,3 +146,66 @@ func TestModulesAddSettingsSectionsAndSaveThroughTheSharedEndpoint(t *testing.T)
 	// Only groups a section declares can be read or written.
 	test.expect(test.request(http.MethodGet, "/api/admin/system/preferences/storage", nil, "", "valid"), http.StatusNotFound)
 }
+
+func TestSiteHomeOptionsValidationAndManifestRefresh(t *testing.T) {
+	test := newUploadTest(t)
+
+	// 1. Options endpoint lists bindable pages with "/" first.
+	w := test.request(http.MethodGet, "/api/admin/system/preferences/home-options", nil, "", "valid")
+	test.expect(w, http.StatusOK)
+	var optionsResp struct {
+		Data []struct {
+			Label       string `json:"label"`
+			Value       string `json:"value"`
+			Description string `json:"description"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &optionsResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(optionsResp.Data) < 2 || optionsResp.Data[0].Value != "/" {
+		t.Fatalf("home options = %#v, want '/' first", optionsResp.Data)
+	}
+
+	// 2. Rejects unknown page path.
+	bad := test.json(http.MethodPut, "/system/preferences/site", map[string]any{"home": "/does/not/exist"}, "valid")
+	test.expect(bad, http.StatusUnprocessableEntity)
+
+	// 3. Saves a valid page and refreshes /admin/manifest.json immediately.
+	ok := test.json(http.MethodPut, "/system/preferences/site", map[string]any{"home": "/system/files"}, "valid")
+	test.expect(ok, http.StatusOK)
+	mw := test.request(http.MethodGet, "/admin/manifest.json", nil, "", "valid")
+	test.expect(mw, http.StatusOK)
+	var manifest struct {
+		App    map[string]any   `json:"app"`
+		Routes []map[string]any `json:"routes"`
+	}
+	if err := json.Unmarshal(mw.Body.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.App["home"] != "/system/files" {
+		t.Fatalf("manifest app.home = %v, want /system/files", manifest.App["home"])
+	}
+	if len(manifest.Routes) == 0 || manifest.Routes[0]["path"] != "/" || manifest.Routes[0]["redirect"] != "/system/files" {
+		t.Fatalf("manifest first route = %#v, want redirect to /system/files", manifest.Routes[0])
+	}
+
+	// 4. Clearing home restores default dashboard at "/".
+	clearResp := test.json(http.MethodPut, "/system/preferences/site", map[string]any{"home": ""}, "valid")
+	test.expect(clearResp, http.StatusOK)
+	mw = test.request(http.MethodGet, "/admin/manifest.json", nil, "", "valid")
+	test.expect(mw, http.StatusOK)
+	manifest = struct {
+		App    map[string]any   `json:"app"`
+		Routes []map[string]any `json:"routes"`
+	}{}
+	if err := json.Unmarshal(mw.Body.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasHome := manifest.App["home"]; hasHome {
+		t.Fatalf("expected cleared home to omit app.home, got %v", manifest.App["home"])
+	}
+	if len(manifest.Routes) == 0 || manifest.Routes[0]["path"] != "/" || manifest.Routes[0]["name"] != "system.dashboard" {
+		t.Fatalf("expected restored dashboard at '/', got %#v", manifest.Routes[0])
+	}
+}

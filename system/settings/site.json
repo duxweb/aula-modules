@@ -1,6 +1,20 @@
 {
-  "state": {},
+  "state": {
+    "homeOptions": {
+      "data": []
+    }
+  },
   "elements": {
+    "home-options": {
+      "type": "Query",
+      "props": {
+        "resource": "system/preferences",
+        "operation": "custom",
+        "url": "system/preferences/home-options",
+        "resultPath": "/homeOptions"
+      },
+      "children": []
+    },
     "site": {
       "type": "SettingsForm",
       "props": {
@@ -17,6 +31,7 @@
       },
       "children": [
         "site-title",
+        "site-home",
         "site-logo",
         "site-copyright"
       ]
@@ -42,6 +57,31 @@
             }
           }
         ]
+      },
+      "children": []
+    },
+    "site-home": {
+      "type": "FormField",
+      "props": {
+        "name": "home",
+        "label": {
+          "$t": "system.preferences.home"
+        },
+        "value": {
+          "$bindState": "/site/home"
+        },
+        "widget": "Select",
+        "clearable": true,
+        "filterable": true,
+        "placeholder": {
+          "$t": "system.preferences.homePlaceholder"
+        },
+        "help": {
+          "$t": "system.preferences.homeHelp"
+        },
+        "options": {
+          "$state": "/homeOptions/data"
+        }
       },
       "children": []
     },
@@ -170,6 +210,7 @@
     }
   },
   "children": [
+    "home-options",
     "site",
     "login"
   ]
