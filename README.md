@@ -116,5 +116,6 @@ cd ../install && go test -race -count=1 ./...
 - [Installation Credential & Security Guide](./install/README.md) — configuring `AULA_INSTALL_TOKEN` for fresh deployments
 - [Core Performance & Security Review (中文)](./docs/core-review.zh-CN.md) — benchmarks, RBAC caching, SQL pushdown, and knowledge governance notes
 - [Aula Development Guide](https://github.com/duxweb/aula/blob/main/docs/development.md) — cross-repo workflows and module testing
+- AI Agent Skills: install the full Aula stack skills chain (`aula`, `aula-ui`, `oro`, `runa`) via `npx skills add duxweb/aula`
 
 Licensed under MIT · DuxWeb
