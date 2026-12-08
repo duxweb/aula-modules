@@ -5,14 +5,14 @@ go 1.27.3
 require (
 	github.com/blevesearch/bleve/v2 v2.6.4
 	github.com/duxweb/aula v0.1.0
-	github.com/duxweb/oro v0.1.3
-	github.com/duxweb/runa/ai/rag v0.1.4
-	github.com/duxweb/runa/ai/tool v0.1.4
-	github.com/duxweb/runa/auth v0.1.4
-	github.com/duxweb/runa/event v0.1.4
-	github.com/duxweb/runa/lock v0.1.4
-	github.com/duxweb/runa/route v0.1.4
-	github.com/duxweb/runa/storage v0.1.4
+	github.com/duxweb/oro v0.1.4
+	github.com/duxweb/runa/ai/rag v0.1.5
+	github.com/duxweb/runa/ai/tool v0.1.5
+	github.com/duxweb/runa/auth v0.1.5
+	github.com/duxweb/runa/event v0.1.5
+	github.com/duxweb/runa/lock v0.1.5
+	github.com/duxweb/runa/route v0.1.5
+	github.com/duxweb/runa/storage v0.1.5
 	github.com/go-ego/gse v1.3.3
 	golang.org/x/net v0.60.0
 )
@@ -49,14 +49,14 @@ require (
 	github.com/cloudwego/base64x v0.1.6 // indirect
 	github.com/dslipak/pdf v0.0.2
 	github.com/dustin/go-humanize v1.0.1 // indirect
-	github.com/duxweb/runa v0.1.4 // indirect
-	github.com/duxweb/runa/cache v0.1.4 // indirect
-	github.com/duxweb/runa/log v0.1.4 // indirect
-	github.com/duxweb/runa/openapi v0.1.4 // indirect
-	github.com/duxweb/runa/scope v0.1.4 // indirect
-	github.com/duxweb/runa/session v0.1.4 // indirect
-	github.com/duxweb/runa/task v0.1.4 // indirect
-	github.com/duxweb/runa/validate v0.1.4 // indirect
+	github.com/duxweb/runa v0.1.5 // indirect
+	github.com/duxweb/runa/cache v0.1.5 // indirect
+	github.com/duxweb/runa/log v0.1.5 // indirect
+	github.com/duxweb/runa/openapi v0.1.5 // indirect
+	github.com/duxweb/runa/scope v0.1.5 // indirect
+	github.com/duxweb/runa/session v0.1.5 // indirect
+	github.com/duxweb/runa/task v0.1.5 // indirect
+	github.com/duxweb/runa/validate v0.1.5 // indirect
 	github.com/eino-contrib/jsonschema v1.0.3 // indirect
 	github.com/fatih/color v1.13.0 // indirect
 	github.com/go-sql-driver/mysql v1.10.0 // indirect

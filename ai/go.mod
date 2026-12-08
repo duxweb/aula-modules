@@ -7,29 +7,29 @@ require (
 	github.com/duxweb/aula v0.1.0
 	github.com/duxweb/aula-modules/knowledge v0.1.0
 	github.com/duxweb/aula-modules/system v0.1.0
-	github.com/duxweb/oro v0.1.3
-	github.com/duxweb/runa v0.1.4
-	github.com/duxweb/runa/ai v0.1.4
-	github.com/duxweb/runa/ai/agent v0.1.4
-	github.com/duxweb/runa/ai/mcp v0.1.4
-	github.com/duxweb/runa/ai/model/ark v0.1.4
-	github.com/duxweb/runa/ai/model/claude v0.1.4
-	github.com/duxweb/runa/ai/model/deepseek v0.1.4
-	github.com/duxweb/runa/ai/model/gemini v0.1.4
-	github.com/duxweb/runa/ai/model/ollama v0.1.4
-	github.com/duxweb/runa/ai/model/openai v0.1.4
-	github.com/duxweb/runa/ai/model/qwen v0.1.4
-	github.com/duxweb/runa/ai/session v0.1.4
-	github.com/duxweb/runa/ai/session/orostore v0.1.4
-	github.com/duxweb/runa/ai/tool v0.1.4
-	github.com/duxweb/runa/ai/uistream v0.1.4
-	github.com/duxweb/runa/auth v0.1.4
-	github.com/duxweb/runa/crud v0.1.4
-	github.com/duxweb/runa/crud/orostore v0.1.4
-	github.com/duxweb/runa/event v0.1.4
-	github.com/duxweb/runa/lock v0.1.4
-	github.com/duxweb/runa/resource v0.1.4
-	github.com/duxweb/runa/route v0.1.4
+	github.com/duxweb/oro v0.1.4
+	github.com/duxweb/runa v0.1.5
+	github.com/duxweb/runa/ai v0.1.5
+	github.com/duxweb/runa/ai/agent v0.1.5
+	github.com/duxweb/runa/ai/mcp v0.1.5
+	github.com/duxweb/runa/ai/model/ark v0.1.5
+	github.com/duxweb/runa/ai/model/claude v0.1.5
+	github.com/duxweb/runa/ai/model/deepseek v0.1.5
+	github.com/duxweb/runa/ai/model/gemini v0.1.5
+	github.com/duxweb/runa/ai/model/ollama v0.1.5
+	github.com/duxweb/runa/ai/model/openai v0.1.5
+	github.com/duxweb/runa/ai/model/qwen v0.1.5
+	github.com/duxweb/runa/ai/session v0.1.5
+	github.com/duxweb/runa/ai/session/orostore v0.1.5
+	github.com/duxweb/runa/ai/tool v0.1.5
+	github.com/duxweb/runa/ai/uistream v0.1.5
+	github.com/duxweb/runa/auth v0.1.5
+	github.com/duxweb/runa/crud v0.1.5
+	github.com/duxweb/runa/crud/orostore v0.1.5
+	github.com/duxweb/runa/event v0.1.5
+	github.com/duxweb/runa/lock v0.1.5
+	github.com/duxweb/runa/resource v0.1.5
+	github.com/duxweb/runa/route v0.1.5
 	github.com/eino-contrib/jsonschema v1.0.3
 	golang.org/x/sync v0.23.0
 )
@@ -86,14 +86,14 @@ require (
 	github.com/volcengine/volcengine-go-sdk v1.2.46 // indirect
 	github.com/cloudwego/eino-ext/libs/acl/openai v0.1.17 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
-	github.com/duxweb/runa/cache v0.1.4 // indirect
-	github.com/duxweb/runa/log v0.1.4 // indirect
-	github.com/duxweb/runa/openapi v0.1.4 // indirect
-	github.com/duxweb/runa/scope v0.1.4 // indirect
-	github.com/duxweb/runa/session v0.1.4 // indirect
-	github.com/duxweb/runa/storage v0.1.4 // indirect
-	github.com/duxweb/runa/task v0.1.4 // indirect
-	github.com/duxweb/runa/validate v0.1.4 // indirect
+	github.com/duxweb/runa/cache v0.1.5 // indirect
+	github.com/duxweb/runa/log v0.1.5 // indirect
+	github.com/duxweb/runa/openapi v0.1.5 // indirect
+	github.com/duxweb/runa/scope v0.1.5 // indirect
+	github.com/duxweb/runa/session v0.1.5 // indirect
+	github.com/duxweb/runa/storage v0.1.5 // indirect
+	github.com/duxweb/runa/task v0.1.5 // indirect
+	github.com/duxweb/runa/validate v0.1.5 // indirect
 	github.com/evanphx/json-patch v0.5.2 // indirect
 	github.com/fatih/color v1.13.0 // indirect
 	github.com/felixge/httpsnoop v1.0.4 // indirect

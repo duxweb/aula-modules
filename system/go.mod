@@ -4,22 +4,22 @@ go 1.27.3
 
 require (
 	github.com/duxweb/aula v0.1.0
-	github.com/duxweb/oro v0.1.3
-	github.com/duxweb/runa v0.1.4
-	github.com/duxweb/runa/ai/tool v0.1.4
-	github.com/duxweb/runa/audit v0.1.4
-	github.com/duxweb/runa/auth v0.1.4
-	github.com/duxweb/runa/core v0.1.4
-	github.com/duxweb/runa/crud v0.1.4
-	github.com/duxweb/runa/crud/orostore v0.1.4
-	github.com/duxweb/runa/lock v0.1.4
-	github.com/duxweb/runa/queue v0.1.4
-	github.com/duxweb/runa/resource v0.1.4
-	github.com/duxweb/runa/route v0.1.4
-	github.com/duxweb/runa/storage v0.1.4
-	github.com/duxweb/runa/storage/s3 v0.1.4
-	github.com/duxweb/runa/task v0.1.4
-	github.com/duxweb/runa/validate v0.1.4
+	github.com/duxweb/oro v0.1.4
+	github.com/duxweb/runa v0.1.5
+	github.com/duxweb/runa/ai/tool v0.1.5
+	github.com/duxweb/runa/audit v0.1.5
+	github.com/duxweb/runa/auth v0.1.5
+	github.com/duxweb/runa/core v0.1.5
+	github.com/duxweb/runa/crud v0.1.5
+	github.com/duxweb/runa/crud/orostore v0.1.5
+	github.com/duxweb/runa/lock v0.1.5
+	github.com/duxweb/runa/queue v0.1.5
+	github.com/duxweb/runa/resource v0.1.5
+	github.com/duxweb/runa/route v0.1.5
+	github.com/duxweb/runa/storage v0.1.5
+	github.com/duxweb/runa/storage/s3 v0.1.5
+	github.com/duxweb/runa/task v0.1.5
+	github.com/duxweb/runa/validate v0.1.5
 	github.com/robfig/cron/v3 v3.0.1
 	golang.org/x/crypto v0.57.0
 )
@@ -50,12 +50,12 @@ require (
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
-	github.com/duxweb/runa/cache v0.1.4 // indirect
-	github.com/duxweb/runa/event v0.1.4 // indirect
-	github.com/duxweb/runa/log v0.1.4 // indirect
-	github.com/duxweb/runa/openapi v0.1.4 // indirect
-	github.com/duxweb/runa/scope v0.1.4 // indirect
-	github.com/duxweb/runa/session v0.1.4 // indirect
+	github.com/duxweb/runa/cache v0.1.5 // indirect
+	github.com/duxweb/runa/event v0.1.5 // indirect
+	github.com/duxweb/runa/log v0.1.5 // indirect
+	github.com/duxweb/runa/openapi v0.1.5 // indirect
+	github.com/duxweb/runa/scope v0.1.5 // indirect
+	github.com/duxweb/runa/session v0.1.5 // indirect
 	github.com/fatih/color v1.13.0 // indirect
 	github.com/go-sql-driver/mysql v1.10.0 // indirect
 	github.com/golang/protobuf v1.5.4 // indirect
