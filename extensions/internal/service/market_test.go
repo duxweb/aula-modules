@@ -159,3 +159,28 @@ func TestMarketIndexCacheHitCoalescingAndInvalidation(t *testing.T) {
 		t.Fatalf("expected source mutation to invalidate cache (3 total hits), got %d", got)
 	}
 }
+
+func TestMarketCacheConcurrentInit(t *testing.T) {
+	svc := &Service{}
+	const goroutines = 32
+	results := make([]*marketIndexCache, goroutines)
+	var wg sync.WaitGroup
+	wg.Add(goroutines)
+	for i := range goroutines {
+		go func(idx int) {
+			defer wg.Done()
+			results[idx] = svc.marketCache()
+		}(i)
+	}
+	wg.Wait()
+
+	first := results[0]
+	if first == nil {
+		t.Fatal("expected non-nil marketIndexCache")
+	}
+	for i, c := range results {
+		if c != first {
+			t.Fatalf("goroutine %d got different cache pointer", i)
+		}
+	}
+}

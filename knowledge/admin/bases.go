@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -12,7 +11,6 @@ import (
 	"github.com/duxweb/aula-modules/knowledge/internal/model"
 	"github.com/duxweb/aula-modules/knowledge/internal/service"
 	"github.com/duxweb/aula/menu"
-	"github.com/duxweb/runa/lock"
 	"github.com/duxweb/runa/route"
 )
 
@@ -74,10 +72,10 @@ type baseView struct {
 }
 
 func (state *controller) baseLock(ctx *route.Context, id uint64, fn func() error) error {
-	return state.Kit.Locker().With(ctx.Context(), fmt.Sprintf("aula:knowledge:base:%d", id), func(callCtx context.Context) error {
+	return state.WithBaseLock(ctx.Context(), id, func(callCtx context.Context) error {
 		ctx.SetContext(callCtx)
 		return fn()
-	}, lock.AutoRenew(true))
+	})
 }
 
 func (state *controller) listBases(ctx *route.Context) error {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -351,6 +352,86 @@ func (e *BleveEngine) DeleteByField(field, value string) error {
 			return nil
 		}
 	}
+}
+
+func (e *BleveEngine) DeleteRawIDs(ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.index == nil {
+		return nil
+	}
+	const deleteBatchSize = 500
+	batch := e.index.NewBatch()
+	for _, id := range ids {
+		batch.Delete(id)
+		if batch.Size() >= deleteBatchSize {
+			if err := e.index.Batch(batch); err != nil {
+				return err
+			}
+			batch = e.index.NewBatch()
+		}
+	}
+	if batch.Size() == 0 {
+		return nil
+	}
+	return e.index.Batch(batch)
+}
+
+func (e *BleveEngine) ClearAll() error {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.index == nil {
+		return nil
+	}
+	q := bleve.NewMatchAllQuery()
+	req := bleve.NewSearchRequestOptions(q, 10000, 0, false)
+	for {
+		res, err := e.index.Search(req)
+		if err != nil {
+			return err
+		}
+		if len(res.Hits) == 0 {
+			return nil
+		}
+		batch := e.index.NewBatch()
+		for _, hit := range res.Hits {
+			batch.Delete(hit.ID)
+		}
+		if err := e.index.Batch(batch); err != nil {
+			return err
+		}
+		if len(res.Hits) < 10000 {
+			return nil
+		}
+	}
+}
+
+func (e *BleveEngine) AllDocIDs() (map[string]struct{}, error) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.index == nil {
+		return nil, nil
+	}
+	const pageSize = 10000
+	q := bleve.NewMatchAllQuery()
+	ids := make(map[string]struct{})
+	for offset := 0; ; offset += pageSize {
+		req := bleve.NewSearchRequestOptions(q, pageSize, offset, false)
+		res, err := e.index.Search(req)
+		if err != nil {
+			return nil, err
+		}
+		for _, hit := range res.Hits {
+			ids[hit.ID] = struct{}{}
+		}
+		if len(res.Hits) < pageSize {
+			break
+		}
+	}
+	return ids, nil
 }
 
 func (e *BleveEngine) DocCount() (uint64, error) {
@@ -823,30 +904,55 @@ func (state *Service) persistTelemetryBatch(batch []searchTelemetryEvent) {
 			byDelta[delta] = append(byDelta[delta], cid)
 		}
 		table := db.TableName("knowledge_chunks")
+		dialectName := ""
+		if d, err := db.Dialect(); err == nil && d != nil {
+			dialectName = d.Name()
+		}
 		for delta, ids := range byDelta {
-			placeholders := make([]string, len(ids))
-			args := make([]any, 0, len(ids)+1)
-			args = append(args, delta)
-			for i, id := range ids {
-				placeholders[i] = "?"
-				args = append(args, id)
+			querySQL, args := buildChunkHitUpdateSQL(table, dialectName, delta, ids)
+			if _, err := db.Raw(querySQL, args...).Exec(ctx); err != nil {
+				slog.Warn("knowledge: failed to persist chunk hit counts", "delta", delta, "count", len(ids), "error", err)
 			}
-			_, _ = db.Raw("UPDATE "+table+" SET hit_count = hit_count + ? WHERE id IN ("+strings.Join(placeholders, ",")+")", args...).Exec(ctx)
 		}
 	}
 
 	if len(logs) == 1 {
-		_, _ = db.Use[model.SearchLog]().Create(ctx, logs[0])
+		if _, err := db.Use[model.SearchLog]().Create(ctx, logs[0]); err != nil {
+			slog.Warn("knowledge: failed to persist search log", "error", err)
+		}
 	} else if len(logs) > 1 {
-		_ = db.Transaction(ctx, func(tx *oro.DB) error {
+		if err := db.Transaction(ctx, func(tx *oro.DB) error {
 			for _, entry := range logs {
 				if _, err := tx.Use[model.SearchLog]().Create(ctx, entry); err != nil {
 					return err
 				}
 			}
 			return nil
-		})
+		}); err != nil {
+			slog.Warn("knowledge: failed to persist search logs batch", "count", len(logs), "error", err)
+		}
 	}
+}
+
+func buildChunkHitUpdateSQL(table, dialectName string, delta int64, ids []uint64) (string, []any) {
+	placeholders := make([]string, len(ids))
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, delta)
+	isPostgres := dialectName == "pgsql" || dialectName == "postgres" || dialectName == "postgresql"
+	deltaPlaceholder := "?"
+	if isPostgres {
+		deltaPlaceholder = "$1"
+	}
+	for i, id := range ids {
+		if isPostgres {
+			placeholders[i] = "$" + strconv.Itoa(i+2)
+		} else {
+			placeholders[i] = "?"
+		}
+		args = append(args, id)
+	}
+	querySQL := "UPDATE " + table + " SET hit_count = hit_count + " + deltaPlaceholder + " WHERE id IN (" + strings.Join(placeholders, ",") + ")"
+	return querySQL, args
 }
 
 func (state *Service) resolveSearchBaseIDs(ctx context.Context, single uint64, multi []uint64, scope, scopeID string) ([]uint64, error) {
@@ -903,7 +1009,7 @@ func (state *Service) SyncFromDB(ctx context.Context) error {
 		return err
 	}
 	if len(bases) == 0 {
-		return nil
+		return state.Index.ClearAll()
 	}
 	baseMap := make(map[uint64]*model.KnowledgeBase, len(bases))
 	baseIDs := make([]any, 0, len(bases))
@@ -916,26 +1022,69 @@ func (state *Service) SyncFromDB(ctx context.Context) error {
 		return err
 	}
 	if len(docs) == 0 {
-		return nil
+		return state.Index.ClearAll()
 	}
-	docMap := make(map[uint64]*model.Document, len(docs))
 	docIDs := make([]any, 0, len(docs))
 	for _, d := range docs {
-		docMap[d.ID] = d
 		docIDs = append(docIDs, d.ID)
 	}
-	sqlCount, err := state.Kit.DB().Use[model.Chunk]().Where("Enabled", true).Where(oro.Field("DocumentID").In(docIDs...)).Count(ctx)
+	sqlChunks, err := state.Kit.DB().Use[model.Chunk]().Select("ID", "DocumentID").Where("Enabled", true).Where(oro.Field("DocumentID").In(docIDs...)).Get(ctx)
 	if err != nil {
 		return err
 	}
-	bleveCount, _ := state.Index.DocCount()
-	if int64(bleveCount) == sqlCount && sqlCount > 0 {
+	if len(sqlChunks) == 0 {
+		return state.Index.ClearAll()
+	}
+
+	bleveIDs, err := state.Index.AllDocIDs()
+	if err != nil {
+		return err
+	}
+	expectedIDs := make(map[string]struct{}, len(sqlChunks))
+	missingByDoc := make(map[uint64]map[uint64]struct{})
+	for _, ch := range sqlChunks {
+		bid := chunkBleveID(ch.ID)
+		expectedIDs[bid] = struct{}{}
+		if _, exists := bleveIDs[bid]; !exists {
+			if missingByDoc[ch.DocumentID] == nil {
+				missingByDoc[ch.DocumentID] = make(map[uint64]struct{})
+			}
+			missingByDoc[ch.DocumentID][ch.ID] = struct{}{}
+		}
+	}
+
+	orphans := make([]string, 0)
+	for bid := range bleveIDs {
+		if _, expected := expectedIDs[bid]; !expected {
+			orphans = append(orphans, bid)
+		}
+	}
+	if len(orphans) > 0 {
+		if err := state.Index.DeleteRawIDs(orphans); err != nil {
+			return fmt.Errorf("delete orphaned index docs: %w", err)
+		}
+	}
+
+	if len(missingByDoc) == 0 {
 		return nil
 	}
 	for _, d := range docs {
+		missingSet := missingByDoc[d.ID]
+		if len(missingSet) == 0 {
+			continue
+		}
 		chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", d.ID).Where("Enabled", true).OrderBy("Seq").Get(ctx)
 		if err != nil {
 			return err
+		}
+		toIndex := make([]*model.Chunk, 0, len(missingSet))
+		for _, ch := range chunks {
+			if _, missing := missingSet[ch.ID]; missing {
+				toIndex = append(toIndex, ch)
+			}
+		}
+		if len(toIndex) == 0 {
+			continue
 		}
 		title := d.Title
 		if title == "" {
@@ -946,7 +1095,7 @@ func (state *Service) SyncFromDB(ctx context.Context) error {
 		if b != nil {
 			scope, scopeID = b.Scope, b.ScopeID
 		}
-		if err := state.Index.IndexChunks(chunks, scope, scopeID, title, d.SourceType, ParseDocumentTags(d.Tags)...); err != nil {
+		if err := state.Index.IndexChunks(toIndex, scope, scopeID, title, d.SourceType, ParseDocumentTags(d.Tags)...); err != nil {
 			return fmt.Errorf("index doc %d: %w", d.ID, err)
 		}
 	}
@@ -958,34 +1107,37 @@ func (state *Service) RebuildBaseIndex(ctx context.Context, baseID uint64) (int,
 	if state.Index == nil {
 		return 0, nil
 	}
-	if err := state.Index.DeleteByField("base_id", strconv.FormatUint(baseID, 10)); err != nil {
-		return 0, err
-	}
-	base, err := state.Kit.DB().Use[model.KnowledgeBase]().Where("ID", baseID).First(ctx)
-	if err != nil || base == nil {
-		return 0, err
-	}
-	if !base.Enabled {
-		return 0, nil
-	}
-	docs, err := state.Kit.DB().Use[model.Document]().Where("KnowledgeBaseID", baseID).Where("Enabled", true).Where("Status", "ready").Get(ctx)
-	if err != nil {
-		return 0, err
-	}
 	total := 0
-	for _, d := range docs {
-		chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", d.ID).Where("Enabled", true).OrderBy("Seq").Get(ctx)
+	err := state.withBaseLock(ctx, baseID, func(callCtx context.Context) error {
+		if err := state.Index.DeleteByField("base_id", strconv.FormatUint(baseID, 10)); err != nil {
+			return err
+		}
+		base, err := state.Kit.DB().Use[model.KnowledgeBase]().Where("ID", baseID).First(callCtx)
+		if err != nil || base == nil {
+			return err
+		}
+		if !base.Enabled {
+			return nil
+		}
+		docs, err := state.Kit.DB().Use[model.Document]().Where("KnowledgeBaseID", baseID).Where("Enabled", true).Where("Status", "ready").Get(callCtx)
 		if err != nil {
-			return total, err
+			return err
 		}
-		title := d.Title
-		if title == "" {
-			title = d.Filename
+		for _, d := range docs {
+			chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", d.ID).Where("Enabled", true).OrderBy("Seq").Get(callCtx)
+			if err != nil {
+				return err
+			}
+			title := d.Title
+			if title == "" {
+				title = d.Filename
+			}
+			if err := state.Index.IndexChunks(chunks, base.Scope, base.ScopeID, title, d.SourceType, ParseDocumentTags(d.Tags)...); err != nil {
+				return err
+			}
+			total += len(chunks)
 		}
-		if err := state.Index.IndexChunks(chunks, base.Scope, base.ScopeID, title, d.SourceType, ParseDocumentTags(d.Tags)...); err != nil {
-			return total, err
-		}
-		total += len(chunks)
-	}
-	return total, nil
+		return nil
+	})
+	return total, err
 }

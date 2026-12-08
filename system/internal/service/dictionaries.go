@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -39,9 +40,27 @@ func dictionaryMissing(code, message string) error {
 // they add to or change in any dictionary. Declared dictionaries and their
 // entries stay in code (aula.Kit.Dictionaries); a stored entry with a
 // declared value changes that entry.
-type Dictionaries struct{ kit *aula.Kit }
+type Dictionaries struct {
+	kit       *aula.Kit
+	cacheOnce sync.Once
+	cache     *aula.Cache[string, []aula.DictionaryEntry]
+}
 
-func NewDictionaries(kit *aula.Kit) *Dictionaries { return &Dictionaries{kit: kit} }
+func NewDictionaries(kit *aula.Kit) *Dictionaries {
+	return &Dictionaries{
+		kit:   kit,
+		cache: aula.NewCache[string, []aula.DictionaryEntry](dictCacheMaxEntries, dictCacheTTL),
+	}
+}
+
+func (dicts *Dictionaries) entriesCache() *aula.Cache[string, []aula.DictionaryEntry] {
+	dicts.cacheOnce.Do(func() {
+		if dicts.cache == nil {
+			dicts.cache = aula.NewCache[string, []aula.DictionaryEntry](dictCacheMaxEntries, dictCacheTTL)
+		}
+	})
+	return dicts.cache
+}
 
 // DictionaryInput is what the dictionary form sends.
 type DictionaryInput struct {
@@ -177,13 +196,6 @@ const (
 	dictCacheMaxEntries = 512
 )
 
-type dictCacheKey struct {
-	db   *oro.DB
-	code string
-}
-
-var sharedDictCache = aula.NewCache[dictCacheKey, []aula.DictionaryEntry](dictCacheMaxEntries, dictCacheTTL)
-
 func cloneDictEntries(src []aula.DictionaryEntry) []aula.DictionaryEntry {
 	if len(src) == 0 {
 		return nil
@@ -203,12 +215,10 @@ func cloneDictEntries(src []aula.DictionaryEntry) []aula.DictionaryEntry {
 }
 
 func (dicts *Dictionaries) invalidate(code string) {
-	if dicts == nil || dicts.kit == nil || code == "" {
+	if dicts == nil || code == "" {
 		return
 	}
-	if db := dicts.kit.DB(); db != nil {
-		sharedDictCache.Delete(dictCacheKey{db: db, code: code})
-	}
+	dicts.entriesCache().Delete(code)
 }
 
 // Stored answers aula.DictionariesGet with a bounded TTL in-memory cache.
@@ -221,7 +231,7 @@ func (dicts *Dictionaries) Stored(ctx context.Context, code string) ([]aula.Dict
 		}
 		return Entries(rows), nil
 	}
-	entries, err := sharedDictCache.GetOrLoad(ctx, dictCacheKey{db: db, code: code}, func(ctx context.Context) ([]aula.DictionaryEntry, error) {
+	entries, err := dicts.entriesCache().GetOrLoad(ctx, code, func(ctx context.Context) ([]aula.DictionaryEntry, error) {
 		rows, err := dicts.Items(ctx, code)
 		if err != nil {
 			return nil, err

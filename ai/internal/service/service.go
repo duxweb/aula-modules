@@ -3,6 +3,8 @@ package service
 import (
 	"errors"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/duxweb/aula"
@@ -35,7 +37,8 @@ type Service struct {
 	catalog       catalogCache
 	router          *modelRouterState
 	rpm             *rpmLimiter
-	metaCache       *assistantMetaCache
+	metaCacheOnce   sync.Once
+	metaCache       atomic.Pointer[assistantMetaCache]
 }
 
 func New(kit *aula.Kit) (*Service, error) {
@@ -47,7 +50,7 @@ func New(kit *aula.Kit) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{
+	svc := &Service{
 		Kit:         kit,
 		Models:      runaai.NewRegistry(),
 		Search:      aisearch.NewRegistry(),
@@ -56,8 +59,9 @@ func New(kit *aula.Kit) (*Service, error) {
 		Secrets:     secrets,
 		router:      newModelRouterState(),
 		rpm:         newRPMLimiter(),
-		metaCache:   newAssistantMetaCache(defaultAssistantMetaCacheTTL),
-	}, nil
+	}
+	svc.metaCache.Store(newAssistantMetaCache(defaultAssistantMetaCacheTTL))
+	return svc, nil
 }
 func FromKit(kit *aula.Kit) (*Service, error) {
 	state, ok := kit.RouteRegistry().Services()["aula.ai"].(*Service)

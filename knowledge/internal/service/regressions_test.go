@@ -298,3 +298,113 @@ func TestReconcileDocumentIndexFromSQL(t *testing.T) {
 		t.Fatalf("expected 0 hits after reconciling disabled doc, got %d", afterDisable.Total)
 	}
 }
+
+func TestBuildChunkHitUpdateSQLDialects(t *testing.T) {
+	pgSQL, pgArgs := buildChunkHitUpdateSQL("knowledge_chunks", "postgres", 3, []uint64{10, 20})
+	wantPG := "UPDATE knowledge_chunks SET hit_count = hit_count + $1 WHERE id IN ($2,$3)"
+	if pgSQL != wantPG {
+		t.Fatalf("postgres SQL = %q, want %q", pgSQL, wantPG)
+	}
+	if len(pgArgs) != 3 || pgArgs[0] != int64(3) || pgArgs[1] != uint64(10) || pgArgs[2] != uint64(20) {
+		t.Fatalf("postgres args = %#v", pgArgs)
+	}
+
+	mySQL, myArgs := buildChunkHitUpdateSQL("knowledge_chunks", "mysql", 2, []uint64{5, 6})
+	wantMy := "UPDATE knowledge_chunks SET hit_count = hit_count + ? WHERE id IN (?,?)"
+	if mySQL != wantMy {
+		t.Fatalf("mysql SQL = %q, want %q", mySQL, wantMy)
+	}
+	if len(myArgs) != 3 || myArgs[0] != int64(2) || myArgs[1] != uint64(5) || myArgs[2] != uint64(6) {
+		t.Fatalf("mysql args = %#v", myArgs)
+	}
+
+	sqliteSQL, _ := buildChunkHitUpdateSQL("knowledge_chunks", "sqlite", 1, []uint64{7})
+	if sqliteSQL != "UPDATE knowledge_chunks SET hit_count = hit_count + ? WHERE id IN (?)" {
+		t.Fatalf("sqlite SQL = %q", sqliteSQL)
+	}
+}
+
+func TestSyncFromDBOrphanCleanupAndEmptyPurge(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	db, err := aula.OpenDatabase(ctx, root, setup.DatabaseConfig{
+		Driver: "sqlite",
+		DSN:    filepath.Join(root, "sync_test.sqlite"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close(ctx) })
+	if err := db.Register(&model.KnowledgeBase{}, &model.Document{}, &model.Chunk{}, &model.SearchLog{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	app := aula.New().Database(db)
+	if err := app.Freeze(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Runa().Shutdown(ctx) })
+
+	idx, err := OpenBleveEngine(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{Kit: app.Kit(), Index: idx}
+	t.Cleanup(func() { _ = svc.Close() })
+
+	base, err := db.Use[model.KnowledgeBase]().Create(ctx, &model.KnowledgeBase{Name: "Sync KB", Scope: "general", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc1, err := svc.IngestText(ctx, base, "Doc One", "Unique token zeta111 for first doc.", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc2, err := svc.IngestText(ctx, base, "Doc Two", "Unique token omega222 for second doc.", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 1: Equal counts (1 SQL enabled chunk vs 1 Bleve doc), but Bleve holds an orphan ID and lacks doc2.
+	if _, err := db.Use[model.Document]().Where("ID", doc1.ID).Update(ctx, map[string]any{"Enabled": false}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Index.DeleteByField("doc_id", fmt.Sprintf("%d", doc2.ID)); err != nil {
+		t.Fatal(err)
+	}
+	// Now Bleve has only doc1's chunk (count=1) while SQL has only doc2's chunk enabled (count=1).
+	if err := svc.SyncFromDB(ctx); err != nil {
+		t.Fatalf("SyncFromDB equal-count drift failed: %v", err)
+	}
+	resOld, err := svc.Search(ctx, SearchInput{KnowledgeBaseID: base.ID, Query: "zeta111"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resOld.Total != 0 {
+		t.Fatalf("expected disabled doc1 orphan to be purged by SyncFromDB, got %d hits", resOld.Total)
+	}
+	resNew, err := svc.Search(ctx, SearchInput{KnowledgeBaseID: base.ID, Query: "omega222"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resNew.Total == 0 {
+		t.Fatal("expected missing enabled doc2 to be indexed by SyncFromDB")
+	}
+
+	// Case 2: 0 enabled bases/docs in SQL must purge all existing Bleve docs.
+	if _, err := db.Use[model.KnowledgeBase]().Where("ID", base.ID).Update(ctx, map[string]any{"Enabled": false}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SyncFromDB(ctx); err != nil {
+		t.Fatalf("SyncFromDB empty purge failed: %v", err)
+	}
+	count, err := svc.Index.DocCount()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("expected Bleve index to be empty after disabling all bases, got %d docs", count)
+	}
+}

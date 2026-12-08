@@ -108,11 +108,23 @@ func jobParamChunkOptions(params map[string]any) *ChunkOptions {
 	}
 }
 
+type heldBaseLockKey struct{ baseID uint64 }
+
+// WithBaseLock serializes index mutations for baseID and is reentrant within the same call context.
+func (state *Service) WithBaseLock(ctx context.Context, baseID uint64, fn func(context.Context) error) error {
+	return state.withBaseLock(ctx, baseID, fn)
+}
+
 func (state *Service) withBaseLock(ctx context.Context, baseID uint64, fn func(context.Context) error) error {
 	if state.Kit == nil || state.Kit.Locker() == nil || baseID == 0 {
 		return fn(ctx)
 	}
-	return state.Kit.Locker().With(ctx, fmt.Sprintf("aula:knowledge:base:%d", baseID), fn, lock.AutoRenew(true))
+	if ctx.Value(heldBaseLockKey{baseID: baseID}) != nil {
+		return fn(ctx)
+	}
+	return state.Kit.Locker().With(ctx, fmt.Sprintf("aula:knowledge:base:%d", baseID), func(callCtx context.Context) error {
+		return fn(context.WithValue(callCtx, heldBaseLockKey{baseID: baseID}, struct{}{}))
+	}, lock.AutoRenew(true))
 }
 
 // RegisterJobs registers durable internal queue tasks for heavy knowledge operations.

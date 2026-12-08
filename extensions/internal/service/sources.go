@@ -38,9 +38,6 @@ func New(kit *aula.Kit) *Service {
 }
 
 func (s *Service) marketCache() *marketIndexCache {
-	if s.cache != nil {
-		return s.cache
-	}
 	s.cacheOnce.Do(func() {
 		if s.cache == nil {
 			s.cache = newMarketIndexCache(defaultMarketCacheTTL)

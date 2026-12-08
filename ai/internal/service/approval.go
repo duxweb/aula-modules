@@ -23,13 +23,13 @@ type requiredToolApproval struct {
 
 func (m *requiredToolApproval) WrapInvokableToolCall(_ context.Context, next adk.InvokableToolCallEndpoint, call *adk.ToolContext) (adk.InvokableToolCallEndpoint, error) {
 	def, err := m.tools.Get(call.Name)
-	if err != nil || def.Risk != tool.Write {
+	if err != nil || def.Risk == tool.Destructive {
 		return next, nil
 	}
 	return func(ctx context.Context, arguments string, opts ...einotool.Option) (string, error) {
 		interrupted, saved, info := einotool.GetInterruptState[aiagent.ApprovalInfo](ctx)
 		if !saved {
-			if !m.kit.ToolRequiresApproval(call.Name, json.RawMessage(arguments)) {
+			if m.kit == nil || !m.kit.ToolRequiresApproval(call.Name, json.RawMessage(arguments)) {
 				return next(ctx, arguments, opts...)
 			}
 			info = aiagent.ApprovalInfo{Name: def.Name, ToolCallID: call.CallID, Arguments: arguments, Risk: def.Risk}
@@ -39,7 +39,10 @@ func (m *requiredToolApproval) WrapInvokableToolCall(_ context.Context, next adk
 			return "", einotool.StatefulInterrupt(ctx, info, info)
 		}
 		if !hasDecision || !decision.Approved {
-			err := m.audit(ctx, aiagent.AuditRecord{Name: def.Name, Permission: def.Permission, Risk: def.Risk, Arguments: json.RawMessage(info.Arguments), StartedAt: time.Now(), Error: "tool call was rejected"})
+			var err error
+			if m.audit != nil {
+				err = m.audit(ctx, aiagent.AuditRecord{Name: def.Name, Permission: def.Permission, Risk: def.Risk, Arguments: json.RawMessage(info.Arguments), StartedAt: time.Now(), Error: "tool call was rejected"})
+			}
 			return `{"error":"Tool call was rejected by the reader"}`, err
 		}
 		return next(ctx, info.Arguments, opts...)

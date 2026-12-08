@@ -13,7 +13,7 @@ import (
 	"github.com/duxweb/runa/event"
 )
 
-func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages, notices *service.Notices, ops *service.OpsService) error {
+func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages, dicts *service.Dictionaries, notices *service.Notices, ops *service.OpsService) error {
 	if ops != nil {
 		if err := aula.Handle(kit, aula.ScheduleUpsert, func(ctx context.Context, job aula.ManagedScheduledJob) (bool, error) {
 			_, err := ops.UpsertManagedJob(ctx, job)
@@ -92,7 +92,9 @@ func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages,
 	}); err != nil {
 		return err
 	}
-	dicts := service.NewDictionaries(kit)
+	if dicts == nil {
+		dicts = service.NewDictionaries(kit)
+	}
 	if err := aula.Handle(kit, aula.DictionariesGet, dicts.Stored); err != nil {
 		return err
 	}

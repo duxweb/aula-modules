@@ -977,6 +977,9 @@ export function fileBrowser(runtime) {
         }
         const deletedSet = new Set(deletedIds)
         setDialog(null)
+        if (deletedIds.length && selectedRef.current.some(id => deletedSet.has(id))) {
+          changeSelection(selectedRef.current.filter(id => !deletedSet.has(id)))
+        }
         setPageSelected(previous => previous.filter(id => !deletedSet.has(id)))
         setActive(previous => previous && deletedSet.has(String(previous.id)) ? null : previous)
         setOpened(previous => previous && deletedSet.has(String(previous.id)) ? null : previous)
@@ -1338,6 +1341,7 @@ export function fileBrowser(runtime) {
             currentCategory.current = 'all'
             setCategory('all')
             setPage(1)
+            setPageSelected([])
           }
           setDialog(null)
           refreshCategories()

@@ -8,7 +8,10 @@ import (
 // Register mounts the system module's admin controllers. menus is the
 // navigation store the module also serves the manifest from; languages is
 // the store the asset registry takes added languages and changed texts from.
-func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages, notices *service.Notices, ops *service.OpsService) error {
+func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages, dictionaries *service.Dictionaries, notices *service.Notices, ops *service.OpsService) error {
+	if dictionaries == nil {
+		dictionaries = service.NewDictionaries(kit)
+	}
 	authSvc := &service.Service{DB: kit.DB()}
 	for _, register := range []func(*aula.Kit) error{
 		func(kit *aula.Kit) error { return registerAuthentication(kit, authSvc) },
@@ -16,7 +19,7 @@ func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages,
 		func(kit *aula.Kit) error { return registerRoles(kit, authSvc) },
 		func(kit *aula.Kit) error { return registerDepartments(kit, authSvc) },
 		registerStorages, registerUploads, registerFiles,
-		func(kit *aula.Kit) error { return registerDictionaries(kit, service.NewDictionaries(kit)) },
+		func(kit *aula.Kit) error { return registerDictionaries(kit, dictionaries) },
 		func(kit *aula.Kit) error { return registerMenus(kit, menus) },
 		func(kit *aula.Kit) error { return registerLanguages(kit, languages) },
 		func(kit *aula.Kit) error { return registerTranslations(kit, languages) },

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -351,5 +352,115 @@ func TestAuthCacheSessionCapacityAndInvalidDataScopes(t *testing.T) {
 	// Corrupt role DataScopes must surface an error instead of being silently swallowed.
 	if _, err := svc.ResolveDataScope(authCtx, "cms.entry"); err == nil {
 		t.Fatal("expected ResolveDataScope to return error for invalid role data scopes")
+	}
+}
+
+func TestAuthCacheStaleFillPreventedByGeneration(t *testing.T) {
+	ctx := context.Background()
+	db := setupAuthCacheDB(t)
+	svc := &Service{DB: db}
+
+	dept, err := db.Use[model.Department]().Create(ctx, &model.Department{Name: "Root"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	role, err := db.Use[model.Role]().Create(ctx, &model.Role{
+		Name:        "Ops",
+		Permissions: `["system.ops.read"]`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := db.Use[model.Administrator]().Create(ctx, &model.Administrator{
+		Username:     "race-admin",
+		Name:         "Race Admin",
+		Enabled:      true,
+		RoleID:       role.ID,
+		DepartmentID: dept.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawToken := "race-session-token"
+	tokenHash := TokenHash(rawToken)
+	if _, err := db.Use[model.Session]().Create(ctx, &model.Session{
+		TokenHash: tokenHash,
+		AdminID:   admin.ID,
+		Expires:   time.Now().Add(time.Hour).Unix(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Ensure cache is initialized and verify monotonic generation increments.
+	c := svc.getCache()
+	svc.InvalidateSession(tokenHash)
+	svc.InvalidateAdmin(admin.ID)
+	svc.InvalidateRole(role.ID)
+	svc.InvalidateDepartments()
+	c.mu.RLock()
+	sGen, aGen, rGen, dGen := c.sessionsGen, c.adminsGen, c.rolesGen, c.departmentsGen
+	c.mu.RUnlock()
+	if sGen == 0 || aGen == 0 || rGen == 0 || dGen == 0 {
+		t.Fatalf("expected non-zero generations after invalidate, got s=%d a=%d r=%d d=%d", sGen, aGen, rGen, dGen)
+	}
+
+	// Deterministic stale-fill check: bump generation inside an oro AfterQuery-equivalent
+	// race window by running concurrent loads against concurrent invalidation + revocation.
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_, _ = svc.loadSession(ctx, tokenHash)
+					_, _ = svc.loadAdmin(ctx, admin.ID)
+					_, _ = svc.loadRole(ctx, role.ID)
+					_, _, _ = svc.loadDepartmentTree(ctx)
+				}
+			}
+		}()
+	}
+
+	// Revoke session, disable admin, and strip role permissions while readers are in flight.
+	time.Sleep(10 * time.Millisecond)
+	if _, err := db.Use[model.Session]().Where("TokenHash", tokenHash).Delete(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Use[model.Administrator]().Where("ID", admin.ID).Update(ctx, oro.Map{"Enabled": false}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Use[model.Role]().Where("ID", role.ID).Update(ctx, oro.Map{"Permissions": `[]`}); err != nil {
+		t.Fatal(err)
+	}
+	svc.InvalidateAuthCache()
+	close(stop)
+	wg.Wait()
+
+	// After all concurrent loads settle, stale entries must NEVER have been resurrected into cache.
+	sess, err := svc.loadSession(ctx, tokenHash)
+	if err != nil {
+		t.Fatalf("loadSession after revoke failed: %v", err)
+	}
+	if sess != nil {
+		t.Fatalf("stale session resurrected into cache: %+v", sess)
+	}
+	loadedAdmin, err := svc.loadAdmin(ctx, admin.ID)
+	if err != nil {
+		t.Fatalf("loadAdmin after disable failed: %v", err)
+	}
+	if loadedAdmin == nil || loadedAdmin.Enabled {
+		t.Fatalf("stale enabled admin resurrected into cache: %+v", loadedAdmin)
+	}
+	loadedRole, err := svc.loadRole(ctx, role.ID)
+	if err != nil {
+		t.Fatalf("loadRole after permission strip failed: %v", err)
+	}
+	if loadedRole == nil || len(loadedRole.permissions) != 0 {
+		t.Fatalf("stale role permissions resurrected into cache: %+v", loadedRole)
 	}
 }

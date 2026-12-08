@@ -55,6 +55,7 @@ func (Module) Register(_ context.Context, kit *aula.Kit) error {
 		return err
 	}
 	languages := service.NewLanguages(kit)
+	dictionaries := service.NewDictionaries(kit)
 	notices := service.NewNotices(kit)
 	ops := service.NewOps(kit)
 	ops.InstallQueueObserver()
@@ -65,10 +66,10 @@ func (Module) Register(_ context.Context, kit *aula.Kit) error {
 		return err
 	}
 	kit.Host(ops.HostUnit())
-	if err := admin.Register(kit, menus, languages, notices, ops); err != nil {
+	if err := admin.Register(kit, menus, languages, dictionaries, notices, ops); err != nil {
 		return err
 	}
-	if err := moduleevent.Register(kit, menus, languages, notices, ops); err != nil {
+	if err := moduleevent.Register(kit, menus, languages, dictionaries, notices, ops); err != nil {
 		return err
 	}
 	return kit.Assets(assets)

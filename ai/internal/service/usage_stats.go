@@ -729,18 +729,20 @@ func sqlUsageDurationMsExpr(dialectName string) string {
 	return "(duration / 1000000)"
 }
 
+const mysqlUTCCreatedAt = "IFNULL(CONVERT_TZ(created_at, @@session.time_zone, '+00:00'), created_at)"
+
 func sqlUsageBucketExpr(dialectName, granularity string) string {
 	switch dialectName {
 	case "mysql":
 		switch granularity {
 		case "hour":
-			return "DATE_FORMAT(created_at, '%Y-%m-%d %H')"
+			return "DATE_FORMAT(" + mysqlUTCCreatedAt + ", '%Y-%m-%d %H')"
 		case "month":
-			return "DATE_FORMAT(created_at, '%Y-%m')"
+			return "DATE_FORMAT(" + mysqlUTCCreatedAt + ", '%Y-%m')"
 		default:
-			return "DATE_FORMAT(created_at, '%Y-%m-%d')"
+			return "DATE_FORMAT(" + mysqlUTCCreatedAt + ", '%Y-%m-%d')"
 		}
-	case "postgres":
+	case "pgsql", "postgres", "postgresql":
 		switch granularity {
 		case "hour":
 			return "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24')"
@@ -764,8 +766,8 @@ func sqlUsageBucketExpr(dialectName, granularity string) string {
 func sqlUsageHourlyExpr(dialectName string) (string, string) {
 	switch dialectName {
 	case "mysql":
-		return "(DAYOFWEEK(created_at) - 1)", "HOUR(created_at)"
-	case "postgres":
+		return "(DAYOFWEEK(" + mysqlUTCCreatedAt + ") - 1)", "HOUR(" + mysqlUTCCreatedAt + ")"
+	case "pgsql", "postgres", "postgresql":
 		return "CAST(EXTRACT(DOW FROM (created_at AT TIME ZONE 'UTC')) AS INTEGER)", "CAST(EXTRACT(HOUR FROM (created_at AT TIME ZONE 'UTC')) AS INTEGER)"
 	default:
 		return "CAST(COALESCE(strftime('%w', created_at), strftime('%w', substr(created_at, 1, 19))) AS INTEGER)", "CAST(COALESCE(strftime('%H', created_at), strftime('%H', substr(created_at, 1, 19))) AS INTEGER)"

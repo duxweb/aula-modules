@@ -855,21 +855,26 @@ func (state *Service) commitDocumentChunks(ctx context.Context, base *model.Know
 	}
 
 	if state.Index != nil {
-		if replaceExisting {
-			if err := state.Index.DeleteByField("doc_id", strconv.FormatUint(record.ID, 10)); err != nil {
-				slog.Error("knowledge: failed to clear Bleve chunks before reindex", "doc_id", record.ID, "error", err)
-				return nil, state.failDocument(ctx, record, fmt.Errorf("clear search index: %w", err))
+		if err := state.withBaseLock(ctx, base.ID, func(_ context.Context) error {
+			if replaceExisting {
+				if err := state.Index.DeleteByField("doc_id", strconv.FormatUint(record.ID, 10)); err != nil {
+					slog.Error("knowledge: failed to clear Bleve chunks before reindex", "doc_id", record.ID, "error", err)
+					return fmt.Errorf("clear search index: %w", err)
+				}
 			}
-		}
-		if base.Enabled && record.Enabled {
-			title := record.Title
-			if title == "" {
-				title = record.Filename
+			if base.Enabled && record.Enabled {
+				title := record.Title
+				if title == "" {
+					title = record.Filename
+				}
+				if err := state.Index.IndexChunks(createdChunks, base.Scope, base.ScopeID, title, record.SourceType, ParseDocumentTags(record.Tags)...); err != nil {
+					slog.Error("knowledge: failed to index chunks into Bleve", "doc_id", record.ID, "error", err)
+					return err
+				}
 			}
-			if err := state.Index.IndexChunks(createdChunks, base.Scope, base.ScopeID, title, record.SourceType, ParseDocumentTags(record.Tags)...); err != nil {
-				slog.Error("knowledge: failed to index chunks into Bleve", "doc_id", record.ID, "error", err)
-				return nil, state.failDocument(ctx, record, err)
-			}
+			return nil
+		}); err != nil {
+			return nil, state.failDocument(ctx, record, err)
 		}
 	}
 
@@ -956,22 +961,24 @@ func (state *Service) UpdateDocumentFields(ctx context.Context, id uint64, input
 		return nil, err
 	}
 	if reindexNeeded && state.Index != nil {
-		if !doc.Enabled || doc.Status != "ready" {
-			if err := state.Index.DeleteByField("doc_id", strconv.FormatUint(doc.ID, 10)); err != nil {
-				slog.Error("knowledge: failed to delete document chunks from Bleve", "doc_id", doc.ID, "error", err)
-				return nil, fmt.Errorf("sync search index: %w", err)
+		if err := state.withBaseLock(ctx, doc.KnowledgeBaseID, func(callCtx context.Context) error {
+			if !doc.Enabled || doc.Status != "ready" {
+				if err := state.Index.DeleteByField("doc_id", strconv.FormatUint(doc.ID, 10)); err != nil {
+					slog.Error("knowledge: failed to delete document chunks from Bleve", "doc_id", doc.ID, "error", err)
+					return fmt.Errorf("sync search index: %w", err)
+				}
+				return nil
 			}
-		} else {
-			base, err := state.KnowledgeBaseAny(ctx, doc.KnowledgeBaseID)
+			base, err := state.KnowledgeBaseAny(callCtx, doc.KnowledgeBaseID)
 			if err != nil {
 				slog.Error("knowledge: failed to load knowledge base for Bleve sync", "doc_id", doc.ID, "base_id", doc.KnowledgeBaseID, "error", err)
-				return nil, fmt.Errorf("sync search index: %w", err)
+				return fmt.Errorf("sync search index: %w", err)
 			}
 			if base != nil && base.Enabled {
-				chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).Where("Enabled", true).OrderBy("Seq").Get(ctx)
+				chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).Where("Enabled", true).OrderBy("Seq").Get(callCtx)
 				if err != nil {
 					slog.Error("knowledge: failed to load chunks for Bleve sync", "doc_id", doc.ID, "error", err)
-					return nil, fmt.Errorf("sync search index: %w", err)
+					return fmt.Errorf("sync search index: %w", err)
 				}
 				t := doc.Title
 				if t == "" {
@@ -979,9 +986,12 @@ func (state *Service) UpdateDocumentFields(ctx context.Context, id uint64, input
 				}
 				if err := state.Index.IndexChunks(chunks, base.Scope, base.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...); err != nil {
 					slog.Error("knowledge: failed to reindex document chunks in Bleve", "doc_id", doc.ID, "error", err)
-					return nil, fmt.Errorf("sync search index: %w", err)
+					return fmt.Errorf("sync search index: %w", err)
 				}
 			}
+			return nil
+		}); err != nil {
+			return nil, err
 		}
 	}
 	return doc, nil
@@ -1010,42 +1020,47 @@ func (state *Service) ReconcileDocumentIndex(ctx context.Context, docID uint64) 
 	if state.Index == nil {
 		return 0, nil
 	}
-	if err := state.Index.DeleteByField("doc_id", strconv.FormatUint(doc.ID, 10)); err != nil {
-		return 0, fmt.Errorf("clear search index for doc %d: %w", doc.ID, err)
-	}
-	base, err := state.Kit.DB().Use[model.KnowledgeBase]().Where("ID", doc.KnowledgeBaseID).First(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if base == nil || !base.Enabled || !doc.Enabled {
-		return 0, nil
-	}
-	if doc.Status != "ready" && doc.Status != "failed" {
-		return 0, nil
-	}
-	chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).Where("Enabled", true).OrderBy("Seq").Get(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if doc.Status == "failed" && len(chunks) == 0 {
-		return 0, nil
-	}
-	title := doc.Title
-	if title == "" {
-		title = doc.Filename
-	}
-	if err := state.Index.IndexChunks(chunks, base.Scope, base.ScopeID, title, doc.SourceType, ParseDocumentTags(doc.Tags)...); err != nil {
-		return 0, fmt.Errorf("reindex doc %d: %w", doc.ID, err)
-	}
-	if doc.Status == "failed" {
-		if _, err := state.Kit.DB().Use[model.Document]().Where("ID", doc.ID).Update(ctx, oro.Map{
-			"Status": "ready",
-			"Error":  "",
-		}); err != nil {
-			return len(chunks), err
+	reindexed := 0
+	err = state.withBaseLock(ctx, doc.KnowledgeBaseID, func(callCtx context.Context) error {
+		if err := state.Index.DeleteByField("doc_id", strconv.FormatUint(doc.ID, 10)); err != nil {
+			return fmt.Errorf("clear search index for doc %d: %w", doc.ID, err)
 		}
-	}
-	return len(chunks), nil
+		base, err := state.Kit.DB().Use[model.KnowledgeBase]().Where("ID", doc.KnowledgeBaseID).First(callCtx)
+		if err != nil {
+			return err
+		}
+		if base == nil || !base.Enabled || !doc.Enabled {
+			return nil
+		}
+		if doc.Status != "ready" && doc.Status != "failed" {
+			return nil
+		}
+		chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).Where("Enabled", true).OrderBy("Seq").Get(callCtx)
+		if err != nil {
+			return err
+		}
+		if doc.Status == "failed" && len(chunks) == 0 {
+			return nil
+		}
+		title := doc.Title
+		if title == "" {
+			title = doc.Filename
+		}
+		if err := state.Index.IndexChunks(chunks, base.Scope, base.ScopeID, title, doc.SourceType, ParseDocumentTags(doc.Tags)...); err != nil {
+			return fmt.Errorf("reindex doc %d: %w", doc.ID, err)
+		}
+		reindexed = len(chunks)
+		if doc.Status == "failed" {
+			if _, err := state.Kit.DB().Use[model.Document]().Where("ID", doc.ID).Update(callCtx, oro.Map{
+				"Status": "ready",
+				"Error":  "",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return reindexed, err
 }
 
 // BatchDocuments executes enable, disable, delete, or move on a batch of documents with SQL + Bleve consistency.
@@ -1130,17 +1145,26 @@ func (state *Service) BatchDocuments(ctx context.Context, action string, ids []u
 				return affected, err
 			}
 			if state.Index != nil {
-				_ = state.Index.DeleteByField("doc_id", strconv.FormatUint(doc.ID, 10))
-				if targetBase.Enabled && doc.Enabled && doc.Status == "ready" {
-					chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).Where("Enabled", true).OrderBy("Seq").Get(ctx)
-					if err == nil {
-						t := doc.Title
-						if t == "" {
-							t = doc.Filename
-						}
-						_ = state.Index.IndexChunks(chunks, targetBase.Scope, targetBase.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...)
-					}
+				firstBase, secondBase := doc.KnowledgeBaseID, targetBase.ID
+				if firstBase > secondBase {
+					firstBase, secondBase = secondBase, firstBase
 				}
+				_ = state.withBaseLock(ctx, firstBase, func(callCtx context.Context) error {
+					return state.withBaseLock(callCtx, secondBase, func(innerCtx context.Context) error {
+						_ = state.Index.DeleteByField("doc_id", strconv.FormatUint(doc.ID, 10))
+						if targetBase.Enabled && doc.Enabled && doc.Status == "ready" {
+							chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).Where("Enabled", true).OrderBy("Seq").Get(innerCtx)
+							if err == nil {
+								t := doc.Title
+								if t == "" {
+									t = doc.Filename
+								}
+								_ = state.Index.IndexChunks(chunks, targetBase.Scope, targetBase.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...)
+							}
+						}
+						return nil
+					})
+				})
 			}
 			affected++
 		}
@@ -1260,7 +1284,10 @@ func (state *Service) RemoveDocument(ctx context.Context, document *model.Docume
 		return err
 	}
 	if state.Index != nil {
-		_ = state.Index.DeleteByField("doc_id", strconv.FormatUint(document.ID, 10))
+		_ = state.withBaseLock(ctx, document.KnowledgeBaseID, func(_ context.Context) error {
+			_ = state.Index.DeleteByField("doc_id", strconv.FormatUint(document.ID, 10))
+			return nil
+		})
 	}
 	state.deletePrivateFile(ctx, document.StoragePath)
 	return nil
@@ -1301,13 +1328,16 @@ func (state *Service) CreateChunk(ctx context.Context, docID uint64, headingPath
 	}
 	_ = state.refreshDocumentStats(ctx, doc.ID)
 	if state.Index != nil && doc.Enabled && doc.Status == "ready" {
-		if base, err := state.KnowledgeBaseAny(ctx, doc.KnowledgeBaseID); err == nil && base.Enabled {
-			t := doc.Title
-			if t == "" {
-				t = doc.Filename
+		_ = state.withBaseLock(ctx, doc.KnowledgeBaseID, func(callCtx context.Context) error {
+			if base, err := state.KnowledgeBaseAny(callCtx, doc.KnowledgeBaseID); err == nil && base.Enabled {
+				t := doc.Title
+				if t == "" {
+					t = doc.Filename
+				}
+				_ = state.Index.IndexChunks([]*model.Chunk{created}, base.Scope, base.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...)
 			}
-			_ = state.Index.IndexChunks([]*model.Chunk{created}, base.Scope, base.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...)
-		}
+			return nil
+		})
 	}
 	return created, nil
 }
@@ -1349,17 +1379,20 @@ func (state *Service) UpdateChunk(ctx context.Context, chunkID uint64, headingPa
 	}
 	_ = state.refreshDocumentStats(ctx, ch.DocumentID)
 	if state.Index != nil {
-		if !ch.Enabled {
-			_ = state.Index.DeleteChunk(ch.ID)
-		} else if doc, err := state.Kit.DB().Use[model.Document]().Where("ID", ch.DocumentID).First(ctx); err == nil && doc != nil && doc.Enabled && doc.Status == "ready" {
-			if base, err := state.KnowledgeBaseAny(ctx, ch.KnowledgeBaseID); err == nil && base.Enabled {
-				t := doc.Title
-				if t == "" {
-					t = doc.Filename
+		_ = state.withBaseLock(ctx, ch.KnowledgeBaseID, func(callCtx context.Context) error {
+			if !ch.Enabled {
+				_ = state.Index.DeleteChunk(ch.ID)
+			} else if doc, err := state.Kit.DB().Use[model.Document]().Where("ID", ch.DocumentID).First(callCtx); err == nil && doc != nil && doc.Enabled && doc.Status == "ready" {
+				if base, err := state.KnowledgeBaseAny(callCtx, ch.KnowledgeBaseID); err == nil && base.Enabled {
+					t := doc.Title
+					if t == "" {
+						t = doc.Filename
+					}
+					_ = state.Index.IndexChunks([]*model.Chunk{ch}, base.Scope, base.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...)
 				}
-				_ = state.Index.IndexChunks([]*model.Chunk{ch}, base.Scope, base.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...)
 			}
-		}
+			return nil
+		})
 	}
 	return ch, nil
 }
@@ -1374,7 +1407,10 @@ func (state *Service) DeleteChunk(ctx context.Context, chunkID uint64) error {
 		return ErrChunkNotFound
 	}
 	if state.Index != nil {
-		_ = state.Index.DeleteChunk(ch.ID)
+		_ = state.withBaseLock(ctx, ch.KnowledgeBaseID, func(_ context.Context) error {
+			_ = state.Index.DeleteChunk(ch.ID)
+			return nil
+		})
 	}
 	if _, err := state.Kit.DB().Use[model.Chunk]().Where("ID", ch.ID).Delete(ctx); err != nil {
 		return err

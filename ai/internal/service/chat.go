@@ -69,18 +69,25 @@ func (c *assistantMetaCache) invalidate() {
 }
 
 func (state *Service) assistantMeta() *assistantMetaCache {
-	if state.metaCache == nil {
-		state.metaCache = newAssistantMetaCache(defaultAssistantMetaCacheTTL)
+	if c := state.metaCache.Load(); c != nil {
+		return c
 	}
-	return state.metaCache
+	state.metaCacheOnce.Do(func() {
+		if state.metaCache.Load() == nil {
+			state.metaCache.Store(newAssistantMetaCache(defaultAssistantMetaCacheTTL))
+		}
+	})
+	return state.metaCache.Load()
 }
 
 // InvalidateAssistantMetaCache synchronously clears the short-TTL assistant KB/Skill/MCP metadata cache.
 func (state *Service) InvalidateAssistantMetaCache() {
-	if state == nil || state.metaCache == nil {
+	if state == nil {
 		return
 	}
-	state.metaCache.invalidate()
+	if c := state.metaCache.Load(); c != nil {
+		c.invalidate()
+	}
 }
 
 func (state *Service) loadAssistantSkillsCached(ctx context.Context, assistant *model.Assistant) ([]model.Skill, error) {

@@ -45,13 +45,17 @@ type cachedDeptTree struct {
 }
 
 type authCache struct {
-	mu          sync.RWMutex
-	ttl         time.Duration
-	maxSessions int
-	sessions    map[string]cachedSession
-	admins      map[uint64]cachedAdmin
-	roles       map[uint64]cachedRole
-	departments cachedDeptTree
+	mu             sync.RWMutex
+	ttl            time.Duration
+	maxSessions    int
+	sessions       map[string]cachedSession
+	sessionsGen    uint64
+	admins         map[uint64]cachedAdmin
+	adminsGen      uint64
+	roles          map[uint64]cachedRole
+	rolesGen       uint64
+	departments    cachedDeptTree
+	departmentsGen uint64
 }
 
 func newAuthCache(ttl time.Duration) *authCache {
@@ -156,6 +160,7 @@ func (svc *Service) InvalidateAdmin(id uint64) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.adminsGen++
 	if id == 0 {
 		clear(c.admins)
 		return
@@ -171,6 +176,7 @@ func (svc *Service) InvalidateRole(id uint64) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.rolesGen++
 	if id == 0 {
 		clear(c.roles)
 		return
@@ -186,6 +192,7 @@ func (svc *Service) InvalidateDepartments() {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.departmentsGen++
 	c.departments = cachedDeptTree{}
 }
 
@@ -197,6 +204,7 @@ func (svc *Service) InvalidateSession(tokenHash string) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.sessionsGen++
 	if tokenHash == "" {
 		clear(c.sessions)
 		return
@@ -212,6 +220,7 @@ func (svc *Service) InvalidateAdminSessions(adminID uint64) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.sessionsGen++
 	if adminID == 0 {
 		clear(c.sessions)
 		return
@@ -231,6 +240,10 @@ func (svc *Service) InvalidateAuthCache() {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.sessionsGen++
+	c.adminsGen++
+	c.rolesGen++
+	c.departmentsGen++
 	clear(c.sessions)
 	clear(c.admins)
 	clear(c.roles)
@@ -239,10 +252,13 @@ func (svc *Service) InvalidateAuthCache() {
 
 func (svc *Service) loadSession(ctx context.Context, tokenHash string) (*model.Session, error) {
 	now := time.Now()
-	if c := svc.getCache(); c != nil {
+	c := svc.getCache()
+	var startGen uint64
+	if c != nil {
 		c.mu.RLock()
 		entry, ok := c.sessions[tokenHash]
 		ttl := c.ttl
+		startGen = c.sessionsGen
 		c.mu.RUnlock()
 		if ok && now.Sub(entry.cachedAt) < ttl {
 			if entry.session.Expires <= now.Unix() {
@@ -258,15 +274,15 @@ func (svc *Service) loadSession(ctx context.Context, tokenHash string) (*model.S
 	if err != nil || session == nil {
 		return session, err
 	}
-	if session.Expires > now.Unix() {
-		if c := svc.getCache(); c != nil {
-			c.mu.Lock()
+	if session.Expires > now.Unix() && c != nil {
+		c.mu.Lock()
+		if c.sessionsGen == startGen {
 			if _, exists := c.sessions[tokenHash]; !exists {
 				c.evictSessionsLocked(now)
 			}
 			c.sessions[tokenHash] = cachedSession{session: *session, cachedAt: now}
-			c.mu.Unlock()
 		}
+		c.mu.Unlock()
 	}
 	return session, nil
 }
@@ -276,10 +292,13 @@ func (svc *Service) loadAdmin(ctx context.Context, id uint64) (*model.Administra
 		return nil, nil
 	}
 	now := time.Now()
-	if c := svc.getCache(); c != nil {
+	c := svc.getCache()
+	var startGen uint64
+	if c != nil {
 		c.mu.RLock()
 		entry, ok := c.admins[id]
 		ttl := c.ttl
+		startGen = c.adminsGen
 		c.mu.RUnlock()
 		if ok && now.Sub(entry.cachedAt) < ttl {
 			a := entry.admin
@@ -291,11 +310,13 @@ func (svc *Service) loadAdmin(ctx context.Context, id uint64) (*model.Administra
 	if err != nil || admin == nil {
 		return admin, err
 	}
-	if c := svc.getCache(); c != nil {
+	if c != nil {
 		snapshot := *admin
 		snapshot.PasswordHash = ""
 		c.mu.Lock()
-		c.admins[id] = cachedAdmin{admin: snapshot, cachedAt: now}
+		if c.adminsGen == startGen {
+			c.admins[id] = cachedAdmin{admin: snapshot, cachedAt: now}
+		}
 		c.mu.Unlock()
 	}
 	return admin, nil
@@ -306,10 +327,13 @@ func (svc *Service) loadRole(ctx context.Context, roleID uint64) (*cachedRole, e
 		return nil, nil
 	}
 	now := time.Now()
-	if c := svc.getCache(); c != nil {
+	c := svc.getCache()
+	var startGen uint64
+	if c != nil {
 		c.mu.RLock()
 		entry, ok := c.roles[roleID]
 		ttl := c.ttl
+		startGen = c.rolesGen
 		c.mu.RUnlock()
 		if ok && now.Sub(entry.cachedAt) < ttl {
 			return &entry, nil
@@ -348,9 +372,11 @@ func (svc *Service) loadRole(ctx context.Context, roleID uint64) (*cachedRole, e
 		scopeErr:    scopeErr,
 		cachedAt:    now,
 	}
-	if c := svc.getCache(); c != nil {
+	if c != nil {
 		c.mu.Lock()
-		c.roles[roleID] = entry
+		if c.rolesGen == startGen {
+			c.roles[roleID] = entry
+		}
 		c.mu.Unlock()
 	}
 	return &entry, nil
@@ -358,10 +384,13 @@ func (svc *Service) loadRole(ctx context.Context, roleID uint64) (*cachedRole, e
 
 func (svc *Service) loadDepartmentTree(ctx context.Context) (map[uint64]uint64, map[uint64][]uint64, error) {
 	now := time.Now()
-	if c := svc.getCache(); c != nil {
+	c := svc.getCache()
+	var startGen uint64
+	if c != nil {
 		c.mu.RLock()
 		tree := c.departments
 		ttl := c.ttl
+		startGen = c.departmentsGen
 		c.mu.RUnlock()
 		if tree.loaded && now.Sub(tree.cachedAt) < ttl {
 			return tree.parents, tree.children, nil
@@ -378,13 +407,15 @@ func (svc *Service) loadDepartmentTree(ctx context.Context) (map[uint64]uint64, 
 		parents[department.ID] = department.ParentID
 		children[department.ParentID] = append(children[department.ParentID], department.ID)
 	}
-	if c := svc.getCache(); c != nil {
+	if c != nil {
 		c.mu.Lock()
-		c.departments = cachedDeptTree{
-			loaded:   true,
-			cachedAt: now,
-			parents:  parents,
-			children: children,
+		if c.departmentsGen == startGen {
+			c.departments = cachedDeptTree{
+				loaded:   true,
+				cachedAt: now,
+				parents:  parents,
+				children: children,
+			}
 		}
 		c.mu.Unlock()
 	}
