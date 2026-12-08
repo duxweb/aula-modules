@@ -463,5 +463,12 @@
   "ai.dataset.usage.totalTokens": "Total tokens",
   "ai.dataset.usage.ttftMs": "TTFT (ms)",
   "ai.assistant.knowledgeBases": "Knowledge bases",
-  "ai.assistant.noKnowledgeBases": "No enabled knowledge bases yet"
+  "ai.assistant.noKnowledgeBases": "No enabled knowledge bases yet",
+  "ai.dashboard.title": "AI Overview",
+  "ai.dashboard.description": "Model calls and token consumption in the selected window",
+  "ai.dashboard.viewUsage": "View usage",
+  "ai.dashboard.requests": "Requests",
+  "ai.dashboard.tokens": "Tokens",
+  "ai.dashboard.agents": "Active agents",
+  "ai.dashboard.errors": "Failed calls"
 }

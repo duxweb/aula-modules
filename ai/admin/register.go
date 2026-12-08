@@ -27,6 +27,7 @@ func Register(kit *aula.Kit) error {
 		registerUsage,
 		registerToolAudits,
 		registerAPIKeys,
+		registerDashboard,
 	} {
 		if err := register(kit); err != nil {
 			return err

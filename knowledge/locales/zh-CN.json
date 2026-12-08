@@ -173,5 +173,12 @@
   "knowledge.collapse": "收起",
   "knowledge.resetFilters": "重置筛选",
   "knowledge.reuseQuery": "填入查询",
-  "knowledge.searchParams": "检索参数"
+  "knowledge.searchParams": "检索参数",
+  "knowledge.dashboard.title": "知识库概览",
+  "knowledge.dashboard.description": "知识库、文档与向量切片规模",
+  "knowledge.dashboard.viewBases": "进入知识库",
+  "knowledge.dashboard.bases": "知识库数",
+  "knowledge.dashboard.documents": "文档总数",
+  "knowledge.dashboard.chunks": "索引切片",
+  "knowledge.dashboard.failed": "异常文档"
 }

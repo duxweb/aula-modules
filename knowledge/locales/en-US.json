@@ -173,5 +173,12 @@
   "knowledge.collapse": "Collapse",
   "knowledge.resetFilters": "Reset filters",
   "knowledge.reuseQuery": "Use query",
-  "knowledge.searchParams": "Parameters"
+  "knowledge.searchParams": "Parameters",
+  "knowledge.dashboard.title": "Knowledge Overview",
+  "knowledge.dashboard.description": "Knowledge bases, documents and indexed chunks",
+  "knowledge.dashboard.viewBases": "Open bases",
+  "knowledge.dashboard.bases": "Bases",
+  "knowledge.dashboard.documents": "Documents",
+  "knowledge.dashboard.chunks": "Indexed chunks",
+  "knowledge.dashboard.failed": "Failed docs"
 }

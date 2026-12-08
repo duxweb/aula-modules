@@ -463,5 +463,12 @@
   "ai.dataset.usage.totalTokens": "总 Token",
   "ai.dataset.usage.ttftMs": "首字延迟（毫秒）",
   "ai.assistant.knowledgeBases": "知识库",
-  "ai.assistant.noKnowledgeBases": "暂无可用知识库"
+  "ai.assistant.noKnowledgeBases": "暂无可用知识库",
+  "ai.dashboard.title": "AI 智能体概览",
+  "ai.dashboard.description": "所选周期内的模型调用与令牌消耗",
+  "ai.dashboard.viewUsage": "查看用量",
+  "ai.dashboard.requests": "调用次数",
+  "ai.dashboard.tokens": "令牌消耗",
+  "ai.dashboard.agents": "启用智能体",
+  "ai.dashboard.errors": "失败请求"
 }

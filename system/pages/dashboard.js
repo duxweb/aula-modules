@@ -1,0 +1,524 @@
+const STYLE = `
+.aula-dashboard__header-actions{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
+.aula-dashboard__alerts{display:flex;flex-direction:column;gap:var(--lumi-space-2)}
+.aula-dashboard__metric-link{cursor:pointer;border-radius:var(--lumi-radius-card);transition:border-color 140ms ease,background-color 140ms ease}
+.aula-dashboard__metric-link:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.aula-dashboard__primary{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:stretch;gap:var(--lumi-space-4);width:100%}
+@container dashboard (width < 900px){.aula-dashboard__primary{grid-template-columns:minmax(0,1fr)}}
+@media (width < 960px){.aula-dashboard__primary{grid-template-columns:minmax(0,1fr)}}
+.aula-dashboard__summary{display:flex;flex-wrap:wrap;gap:var(--lumi-space-6);padding-bottom:var(--lumi-space-4);margin-bottom:var(--lumi-space-3);border-bottom:1px solid var(--border)}
+.aula-dashboard__summary-item{display:flex;flex-direction:column;gap:2px}
+.aula-dashboard__summary-label{font-size:var(--lumi-fs-caption);color:var(--muted-foreground)}
+.aula-dashboard__summary-value{font-size:var(--lumi-fs-section);font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground)}
+.aula-dashboard__summary-value[data-tone="warning"]{color:var(--lumi-warning-fg,var(--foreground))}
+.aula-dashboard__widget-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-2)}
+.aula-dashboard__stat-tile{display:flex;flex-direction:column;gap:4px;padding:var(--lumi-space-3);border-radius:var(--lumi-radius-panel);background:var(--lumi-subtle-bg,var(--muted));min-width:0}
+.aula-dashboard__stat-tile[data-clickable="true"]{cursor:pointer;transition:background-color 140ms ease}
+.aula-dashboard__stat-tile[data-clickable="true"]:hover{background:var(--lumi-hover-bg,var(--accent))}
+.aula-dashboard__stat-label{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aula-dashboard__stat-value{font-size:var(--lumi-fs-section);font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground)}
+.aula-dashboard__stat-value[data-tone="warning"]{color:var(--lumi-warning-fg,var(--foreground))}
+.aula-dashboard__stat-value[data-tone="danger"]{color:var(--destructive)}
+.aula-dashboard__ops-band{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-2);margin-bottom:var(--lumi-space-4)}
+.aula-dashboard__section-title{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);margin:0 0 var(--lumi-space-2)}
+.aula-dashboard__shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-2)}
+.aula-dashboard__shortcut{display:flex;align-items:center;gap:var(--lumi-space-2);width:100%;padding:var(--lumi-space-2) var(--lumi-space-3);border:0;border-radius:var(--lumi-radius-control);background:var(--lumi-subtle-bg,var(--muted));color:var(--foreground);font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal);text-align:start;cursor:pointer;transition:background-color 140ms ease}
+.aula-dashboard__shortcut:hover{background:var(--lumi-hover-bg,var(--accent))}
+.aula-dashboard__shortcut:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
+.aula-dashboard__shortcut-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aula-dashboard__env{display:flex;flex-wrap:wrap;align-items:center;gap:var(--lumi-space-4);width:100%}
+.aula-dashboard__env-item{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.aula-dashboard__empty-wrap{display:flex;flex:1;align-items:center;justify-content:center;padding:var(--lumi-space-6) var(--lumi-space-3)}
+`
+
+function formatBytes(bytes) {
+  const value = Number(bytes) || 0
+  if (value <= 0)
+    return { value: '0', unit: 'B' }
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let idx = 0
+  let num = value
+  while (num >= 1024 && idx < units.length - 1) {
+    num /= 1024
+    idx += 1
+  }
+  const formatted = idx === 0 ? String(Math.round(num)) : (num >= 100 ? num.toFixed(0) : num.toFixed(1))
+  return { value: formatted, unit: units[idx] }
+}
+
+export default function (runtime) {
+  const { createElement: h, useCallback, useEffect, useMemo, useState } = runtime.React
+  const ui = runtime.ui
+  const admin = runtime.admin
+
+  return function DashboardPage() {
+    const lumi = runtime.lumi.useLumi()
+    const { t, translate, locale } = ui.useUiText()
+    const [days, setDays] = useState('14')
+    const [chartMode, setChartMode] = useState('bar')
+    const [data, setData] = useState(null)
+    const [loading, setLoading] = useState(true)
+    const [refreshing, setRefreshing] = useState(false)
+    const [error, setError] = useState(null)
+
+    const load = useCallback(async (windowDays, silent = false) => {
+      if (silent)
+        setRefreshing(true)
+      else
+        setLoading(true)
+      setError(null)
+      try {
+        const result = await lumi.getDataProvider().custom({
+          url: 'system/dashboard',
+          method: 'GET',
+          query: { days: Number(windowDays) || 14 },
+        })
+        setData(result?.data ?? null)
+      }
+      catch (err) {
+        setError(err instanceof Error ? err.message : t('system.dashboard.loadFailed', 'Failed to load dashboard'))
+      }
+      finally {
+        setLoading(false)
+        setRefreshing(false)
+      }
+    }, [lumi, t])
+
+    useEffect(() => {
+      void load(days, Boolean(data))
+    }, [days, load])
+
+    const go = useCallback((href) => {
+      if (!href)
+        return
+      lumi.routerProvider?.go({ to: href })
+    }, [lumi])
+
+    const dayNumber = Number(days) || 14
+
+    const formatTime = useCallback((iso) => {
+      if (!iso)
+        return ''
+      try {
+        return new Date(iso).toLocaleString(locale, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      }
+      catch {
+        return iso
+      }
+    }, [locale])
+
+    const periodOptions = useMemo(() => [
+      { value: '7', label: t('system.dashboard.range.7', '7d') },
+      { value: '14', label: t('system.dashboard.range.14', '14d') },
+      { value: '30', label: t('system.dashboard.range.30', '30d') },
+    ], [t])
+
+    const chartModeOptions = useMemo(() => [
+      { value: 'bar', label: t('system.dashboard.chart.bar', 'Bar') },
+      { value: 'matrix', label: t('system.dashboard.chart.matrix', 'Matrix') },
+    ], [t])
+
+    const metricCards = useMemo(() => {
+      const items = data?.metrics ?? []
+      return items.map((item) => {
+        const key = item.key
+        const label = item.labelKey ? translate(item.labelKey, undefined, item.labelKey) : key
+        if (key === 'sessions') {
+          return {
+            key,
+            label,
+            icon: item.icon || 'users',
+            value: item.value ?? 0,
+            description: translate('system.dashboard.metric.sessionsDesc', { enabled: item.enabled ?? 0, total: item.total ?? 0 }, `${item.enabled ?? 0} / ${item.total ?? 0} enabled`),
+            href: item.href,
+          }
+        }
+        if (key === 'operations') {
+          const desc = item.failed > 0
+            ? translate('system.dashboard.metric.operationsFailedDesc', { days: dayNumber, failed: item.failed }, `Last ${dayNumber}d, ${item.failed} failed`)
+            : translate('system.dashboard.metric.operationsDesc', { days: dayNumber }, `Last ${dayNumber} days`)
+          return {
+            key,
+            label,
+            icon: item.icon || 'activity-01',
+            value: item.value ?? 0,
+            change: item.change || undefined,
+            series: Array.isArray(item.series) ? item.series : undefined,
+            description: desc,
+            href: item.href,
+          }
+        }
+        if (key === 'jobs') {
+          const desc = item.failed > 0
+            ? translate('system.dashboard.metric.jobsFailedDesc', { enabled: item.enabled ?? 0, failed: item.failed }, `${item.enabled ?? 0} schedules, ${item.failed} failed`)
+            : translate('system.dashboard.metric.jobsDesc', { enabled: item.enabled ?? 0, pending: item.pending ?? 0 }, `${item.enabled ?? 0} schedules, ${item.pending ?? 0} queued`)
+          return {
+            key,
+            label,
+            icon: item.icon || 'clock',
+            value: item.value ?? 100,
+            unit: item.unit || '%',
+            tone: item.tone || undefined,
+            description: desc,
+            href: item.href,
+          }
+        }
+        if (key === 'storage') {
+          const size = formatBytes(item.bytes)
+          const desc = item.storage
+            ? translate('system.dashboard.metric.storageDescNamed', { count: item.count ?? 0, storage: item.storage }, `${item.count ?? 0} files (${item.storage})`)
+            : translate('system.dashboard.metric.storageDesc', { count: item.count ?? 0 }, `${item.count ?? 0} files`)
+          return {
+            key,
+            label,
+            icon: item.icon || 'hard-drive',
+            value: size.value,
+            unit: size.unit,
+            description: desc,
+            href: item.href,
+          }
+        }
+        return { key, label, value: item.value ?? 0, icon: item.icon, href: item.href }
+      })
+    }, [data, translate, dayNumber])
+
+    const trendPoints = useMemo(() => {
+      return (data?.operationPoints ?? []).map((pt) => {
+        const failed = Number(pt.failed) || 0
+        const note = failed > 0
+          ? translate('system.dashboard.trendFailedNote', { count: failed }, `${failed} failed`)
+          : undefined
+        return {
+          key: pt.key,
+          label: pt.label,
+          value: Number(pt.value) || 0,
+          ...(pt.tone ? { tone: pt.tone } : {}),
+          ...(note ? { note } : {}),
+        }
+      })
+    }, [data, translate])
+
+    const breakdownItems = useMemo(() => {
+      return (data?.breakdown ?? []).map(item => ({
+        key: item.key,
+        label: item.labelKey ? translate(item.labelKey, undefined, item.label || item.key) : (item.label || item.key),
+        value: Number(item.value) || 0,
+        ...(item.other ? { other: true } : {}),
+      }))
+    }, [data, translate])
+
+    const activityItems = useMemo(() => {
+      return (data?.activity ?? []).map(item => ({
+        key: item.key,
+        title: item.titleKey ? translate(item.titleKey, item.titleParams, item.titleKey) : item.key,
+        description: item.description,
+        status: item.status
+          ? {
+              tone: item.status.tone,
+              label: item.status.labelKey ? translate(item.status.labelKey, undefined, item.status.labelKey) : '',
+            }
+          : undefined,
+        meta: formatTime(item.timestamp),
+      }))
+    }, [data, translate, formatTime])
+
+    const alerts = data?.alerts ?? []
+    const widgets = data?.widgets ?? []
+    const shortcuts = data?.shortcuts ?? []
+    const ops = data?.ops ?? {}
+    const summary = data?.trendSummary ?? {}
+    const sys = data?.system ?? {}
+
+    const headerActions = h('div', { className: 'aula-dashboard__header-actions' },
+      h(admin.LumiSegmented, {
+        options: periodOptions,
+        value: days,
+        size: 'sm',
+        ariaLabel: t('system.dashboard.range.label', 'Time window'),
+        onChange: next => setDays(String(next)),
+      }),
+      h(ui.LumiButton, {
+        size: 'sm',
+        appearance: 'outline',
+        icon: 'refresh',
+        label: t('system.dashboard.refresh', 'Refresh'),
+        loading: refreshing,
+        onClick: () => void load(days, true),
+      }),
+    )
+
+    if (loading && !data) {
+      return h(admin.LumiPage, { className: 'lumi-dashboard-page aula-dashboard', ariaLabel: t('system.dashboard.title', 'Dashboard') },
+        h('style', { href: 'aula-dashboard', precedence: 'default' }, STYLE),
+        h(admin.LumiPageHeader, {
+          title: t('system.dashboard.title', 'Dashboard'),
+          description: t('system.dashboard.description', 'Operational health, audit trends and module overview'),
+          actions: headerActions,
+        }),
+        h(admin.LumiLoadingState, null),
+      )
+    }
+
+    if (error && !data) {
+      return h(admin.LumiPage, {
+        className: 'lumi-dashboard-page aula-dashboard',
+        ariaLabel: t('system.dashboard.title', 'Dashboard'),
+        state: {
+          kind: 'error',
+          title: t('system.dashboard.loadFailed', 'Failed to load dashboard'),
+          reason: error,
+          nextStep: t('system.dashboard.tryRefresh', 'Refresh the page to try again'),
+        },
+      })
+    }
+
+    const uptimeText = translate('system.dashboard.duration', {
+      days: sys.uptimeDays ?? 0,
+      hours: sys.uptimeHours ?? 0,
+      minutes: sys.uptimeMinutes ?? 0,
+    }, `${sys.uptimeDays ?? 0}d ${sys.uptimeHours ?? 0}h ${sys.uptimeMinutes ?? 0}m`)
+
+    const envFooter = h('div', { className: 'aula-dashboard__env' },
+      sys.runtime ? h('span', { className: 'aula-dashboard__env-item' }, `Go ${sys.runtime}`) : null,
+      sys.platform ? h('span', { className: 'aula-dashboard__env-item' }, sys.platform) : null,
+      sys.database ? h('span', { className: 'aula-dashboard__env-item' }, sys.database) : null,
+      h('span', { className: 'aula-dashboard__env-item' }, `${t('system.dashboard.uptime', 'Uptime')} ${uptimeText}`),
+      sys.serverTime ? h('span', { className: 'aula-dashboard__env-item' }, formatTime(sys.serverTime)) : null,
+    )
+
+    return h(admin.LumiPage, { className: 'lumi-dashboard-page aula-dashboard', ariaLabel: t('system.dashboard.title', 'Dashboard') },
+      h('style', { href: 'aula-dashboard', precedence: 'default' }, STYLE),
+      h(admin.LumiPageHeader, {
+        title: t('system.dashboard.title', 'Dashboard'),
+        description: t('system.dashboard.description', 'Operational health, audit trends and module overview'),
+        actions: headerActions,
+      }),
+      h('div', { className: 'lumi-dashboard-body' },
+        // Layer 1: Conditional anomaly alerts (omitted when system is healthy)
+        alerts.length > 0
+          ? h('div', { className: 'aula-dashboard__alerts' },
+              alerts.map(alert => h(ui.LumiAlert, {
+                key: alert.key,
+                tone: alert.tone || 'warning',
+                title: translate(alert.titleKey, alert.params, alert.titleKey),
+                description: translate(alert.descriptionKey, alert.params, alert.descriptionKey),
+                action: alert.href
+                  ? h(ui.LumiButton, {
+                      size: 'sm',
+                      appearance: 'ghost',
+                      label: translate(alert.actionKey, undefined, t('system.dashboard.viewDetails', 'View')),
+                      onClick: () => go(alert.href),
+                    })
+                  : undefined,
+              })))
+          : null,
+
+        // Layer 2: 4 Operational KPI Metric Cards
+        metricCards.length > 0
+          ? h('div', { className: 'lumi-metric-cards', 'aria-label': t('lumi.dashboard.metrics', 'Key metrics') },
+              metricCards.map(({ key, href, ...metric }) =>
+                h('div', {
+                  key,
+                  className: href ? 'aula-dashboard__metric-link' : undefined,
+                  role: href ? 'link' : undefined,
+                  tabIndex: href ? 0 : undefined,
+                  onClick: href ? () => go(href) : undefined,
+                  onKeyDown: href
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          go(href)
+                        }
+                      }
+                    : undefined,
+                }, h(admin.LumiMetricCard, { ...metric, scale: 'md' }))))
+          : null,
+
+        // Layer 3: 2:1 Primary Visual Row (Activity Trend + Action Breakdown)
+        h('div', { className: 'aula-dashboard__primary' },
+          h(admin.LumiDashboardCard, {
+            title: t('system.dashboard.trend', 'Activity trend'),
+            description: translate('system.dashboard.trendWindow', { days: dayNumber }, `Daily admin operations in the last ${dayNumber} days`),
+            action: h(admin.LumiSegmented, {
+              options: chartModeOptions,
+              value: chartMode,
+              size: 'sm',
+              ariaLabel: t('system.dashboard.chart.mode', 'Chart view'),
+              onChange: next => setChartMode(String(next)),
+            }),
+          },
+            h('div', { className: 'aula-dashboard__summary' },
+              h('div', { className: 'aula-dashboard__summary-item' },
+                h('span', { className: 'aula-dashboard__summary-label' }, t('system.dashboard.summary.total', 'Operations')),
+                h('span', { className: 'aula-dashboard__summary-value' }, String(summary.total ?? 0)),
+              ),
+              h('div', { className: 'aula-dashboard__summary-item' },
+                h('span', { className: 'aula-dashboard__summary-label' }, t('system.dashboard.summary.dailyAvg', 'Daily avg')),
+                h('span', { className: 'aula-dashboard__summary-value' }, String(summary.dailyAvg ?? 0)),
+              ),
+              h('div', { className: 'aula-dashboard__summary-item' },
+                h('span', { className: 'aula-dashboard__summary-label' }, t('system.dashboard.summary.logins', 'Sign-ins')),
+                h('span', { className: 'aula-dashboard__summary-value' }, String(summary.logins ?? 0)),
+              ),
+              h('div', { className: 'aula-dashboard__summary-item' },
+                h('span', { className: 'aula-dashboard__summary-label' }, t('system.dashboard.summary.failed', 'Failures')),
+                h('span', { className: 'aula-dashboard__summary-value', 'data-tone': (summary.failed ?? 0) > 0 ? 'warning' : undefined }, String(summary.failed ?? 0)),
+              ),
+            ),
+            chartMode === 'matrix'
+              ? h(admin.LumiMatrixChart, {
+                  points: trendPoints,
+                  ariaLabel: t('system.dashboard.trend', 'Activity trend'),
+                  rows: 10,
+                  labelEvery: dayNumber <= 7 ? 1 : dayNumber <= 14 ? 2 : 5,
+                })
+              : h(admin.LumiBarChart, {
+                  points: trendPoints,
+                  ariaLabel: t('system.dashboard.trend', 'Activity trend'),
+                  tone: 'neutral',
+                  highlight: 'peak',
+                  axis: true,
+                }),
+          ),
+
+          h(admin.LumiDashboardCard, {
+            title: t('system.dashboard.breakdown.title', 'Activity breakdown'),
+            description: t('system.dashboard.breakdown.description', 'Top action categories in the selected period'),
+          },
+            breakdownItems.length > 0
+              ? h(admin.LumiProportionList, {
+                  items: breakdownItems,
+                  ariaLabel: t('system.dashboard.breakdown.title', 'Activity breakdown'),
+                  showShare: true,
+                  sort: 'desc',
+                })
+              : h('div', { className: 'aula-dashboard__empty-wrap' },
+                  h(ui.LumiEmpty, {
+                    size: 'sm',
+                    title: t('system.dashboard.breakdown.empty', 'No recorded activity in this window'),
+                  })),
+          ),
+        ),
+
+        // Layer 4: Module Extension Widgets (ai, knowledge, plugins)
+        widgets.length > 0
+          ? h('div', { className: 'lumi-dashboard-content' },
+              widgets.map(widget => h(admin.LumiDashboardCard, {
+                key: widget.id,
+                title: widget.titleKey ? translate(widget.titleKey, undefined, widget.title || widget.id) : (widget.title || widget.id),
+                description: widget.descriptionKey ? translate(widget.descriptionKey, undefined, widget.description || '') : widget.description,
+                span: widget.span === 'full' ? 'full' : undefined,
+                action: widget.href
+                  ? h(ui.LumiButton, {
+                      size: 'sm',
+                      appearance: 'ghost',
+                      label: widget.actionLabelKey
+                        ? translate(widget.actionLabelKey, undefined, widget.actionLabel || t('system.dashboard.viewDetails', 'View'))
+                        : (widget.actionLabel || t('system.dashboard.viewDetails', 'View')),
+                      onClick: () => go(widget.href),
+                    })
+                  : undefined,
+              },
+                (widget.items?.length ?? 0) > 0
+                  ? h('div', { className: 'aula-dashboard__widget-grid' },
+                      widget.items.map(item => h('div', {
+                        key: item.key,
+                        className: 'aula-dashboard__stat-tile',
+                        'data-clickable': item.href ? 'true' : undefined,
+                        onClick: item.href ? () => go(item.href) : undefined,
+                      },
+                        h('span', { className: 'aula-dashboard__stat-label' },
+                          item.labelKey ? translate(item.labelKey, undefined, item.label || item.key) : (item.label || item.key)),
+                        h('span', { className: 'aula-dashboard__stat-value', 'data-tone': item.tone || undefined },
+                          item.valueKey ? translate(item.valueKey, item.valueParams, item.value || '') : (item.value ?? '0')),
+                      )))
+                  : h('div', { className: 'aula-dashboard__empty-wrap' },
+                      h(ui.LumiEmpty, { size: 'sm', title: t('system.dashboard.widgetEmpty', 'No data') })),
+              )))
+          : null,
+
+        // Layer 5: Bottom 2-Column Row (Recent Activity + Ops & Quick Shortcuts + Quiet Env Footer)
+        h('div', { className: 'lumi-dashboard-content' },
+          h(admin.LumiDashboardCard, {
+            title: t('system.dashboard.activity', 'Recent activity'),
+            description: t('system.dashboard.activityDescription', 'Latest sign-ins and changes'),
+            flush: true,
+            action: data?.canReadLogs
+              ? h(ui.LumiButton, {
+                  size: 'sm',
+                  appearance: 'ghost',
+                  label: t('system.dashboard.viewLogs', 'View logs'),
+                  onClick: () => go('/system/logs'),
+                })
+              : undefined,
+          },
+            activityItems.length > 0
+              ? h(admin.LumiRecordList, {
+                  ariaLabel: t('system.dashboard.activity', 'Recent activity'),
+                  items: activityItems,
+                })
+              : h('div', { className: 'aula-dashboard__empty-wrap' },
+                  h(ui.LumiEmpty, {
+                    size: 'sm',
+                    title: t('system.dashboard.activityEmpty', 'No activity or no access to logs'),
+                  })),
+          ),
+
+          h(admin.LumiDashboardCard, {
+            title: t('system.dashboard.opsAndShortcuts', 'Operations & shortcuts'),
+            description: t('system.dashboard.opsAndShortcutsDesc', 'Background job status and frequent admin entries'),
+            footer: envFooter,
+          },
+            (ops.canReadSchedules || ops.canReadQueues)
+              ? h('div', { className: 'aula-dashboard__ops-band' },
+                  ops.canReadSchedules
+                    ? h('div', {
+                        className: 'aula-dashboard__stat-tile',
+                        'data-clickable': 'true',
+                        onClick: () => go('/system/schedules'),
+                      },
+                        h('span', { className: 'aula-dashboard__stat-label' }, t('system.dashboard.ops.schedules', 'Schedules')),
+                        h('span', {
+                          className: 'aula-dashboard__stat-value',
+                          'data-tone': (ops.schedulesFailed ?? 0) > 0 ? 'warning' : undefined,
+                        }, `${ops.schedulesEnabled ?? 0} / ${ops.schedulesTotal ?? 0}`),
+                      )
+                    : null,
+                  ops.canReadQueues
+                    ? h('div', {
+                        className: 'aula-dashboard__stat-tile',
+                        'data-clickable': 'true',
+                        onClick: () => go('/system/queues'),
+                      },
+                        h('span', { className: 'aula-dashboard__stat-label' }, t('system.dashboard.ops.queue', 'Queue jobs')),
+                        h('span', {
+                          className: 'aula-dashboard__stat-value',
+                          'data-tone': (ops.queueFailed ?? 0) > 0 ? 'danger' : undefined,
+                        }, (ops.queueFailed ?? 0) > 0
+                          ? translate('system.dashboard.ops.queueFailed', { count: ops.queueFailed }, `${ops.queueFailed} failed`)
+                          : translate('system.dashboard.ops.queuePending', { count: (ops.queuePending ?? 0) + (ops.queueRunning ?? 0) }, `${(ops.queuePending ?? 0) + (ops.queueRunning ?? 0)} active`)),
+                      )
+                    : null,
+                )
+              : null,
+
+            shortcuts.length > 0
+              ? h('div', null,
+                  h('p', { className: 'aula-dashboard__section-title' }, t('system.dashboard.shortcutsTitle', 'Quick access')),
+                  h('div', { className: 'aula-dashboard__shortcuts' },
+                    shortcuts.map(sc => h('button', {
+                      key: sc.key,
+                      type: 'button',
+                      className: 'aula-dashboard__shortcut',
+                      onClick: () => go(sc.href),
+                    },
+                      h(ui.LumiIcon, { name: sc.icon || 'arrow-right-01', size: 15 }),
+                      h('span', { className: 'aula-dashboard__shortcut-label' }, translate(sc.labelKey, undefined, sc.key)),
+                    ))))
+              : null,
+          ),
+        ),
+      ),
+    )
+  }
+}

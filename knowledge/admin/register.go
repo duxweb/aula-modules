@@ -15,7 +15,7 @@ func controllerFor(kit *aula.Kit) (*controller, error) {
 	return &controller{Service: state}, nil
 }
 func Register(kit *aula.Kit) error {
-	for _, register := range []func(*aula.Kit) error{registerBases, registerDocuments, registerSearch} {
+	for _, register := range []func(*aula.Kit) error{registerBases, registerDocuments, registerSearch, registerDashboard} {
 		if err := register(kit); err != nil {
 			return err
 		}
