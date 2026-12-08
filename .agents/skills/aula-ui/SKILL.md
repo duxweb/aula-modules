@@ -39,7 +39,8 @@ Every list, log, or search/retrieval page MUST use `LumiListPage` (`admin.LumiLi
 - Form controls inside modals, drawers, and `FormPage`/`SettingsForm` ALWAYS use default `md` size and `100%` width — never `size="sm"`.
 - `LumiSegmented` inside modals/drawers must set `fullWidth`.
 - Hierarchical choices (menus, departments, categories, folders) MUST use `ui.LumiCascader` with tree `{ value, label, children }` options — never flatten paths with `" / "` in `LumiSelect`.
-- Prefer `ui.LumiRepeater` over raw JSON textareas for structured/key-value lists.
+- Prefer `ui.LumiRepeater` over raw JSON textareas or hand-rolled `.map(...)` lists: use `layout="table"` (default) for inline tabular rows, and `layout="card"` (wrapped in `ui.LumiFormField`, with `span: 2` on full-width inputs/textareas) for repeatable form-card blocks.
+- Place `LumiIconPicker` and `LumiColorSwatches` on two separate full-width rows — never side-by-side in a 2-column grid (which wraps the `+` custom swatch onto a stray second line).
 - Confirm destructive deletes with `ui.LumiPopconfirm`.
 
 ## 3. Visual, Component & Typography Guardrails

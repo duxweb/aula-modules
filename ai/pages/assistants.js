@@ -267,13 +267,13 @@ export default function (runtime) {
           h(ui.LumiIcon, { name: values.icon || 'robotic', size: 20 })),
         h('div', { className: 'min-w-0 flex-1' },
           h('div', { className: 'flex items-center gap-2' },
-            h('span', { className: 'text-body font-semibold truncate' }, values.name || t('ai.assistant.unnamed', 'Unnamed agent')),
+            h('span', { className: 'text-sm font-semibold truncate' }, values.name || t('ai.assistant.unnamed', 'Unnamed agent')),
             h(ui.LumiBadge, {
               label: values.type === 'user' ? t('ai.assistant.typeUser', 'User') : t('ai.assistant.typeAdmin', 'Admin'),
               tone: values.type === 'user' ? 'info' : 'brand',
               appearance: 'soft',
             })),
-          h('p', { className: 'mt-1 mb-0 text-muted-foreground text-body truncate' }, values.description || t('ai.assistant.previewHint', 'Configure icon, color, routing strategy and tools')))),
+          h('p', { className: 'mt-1 mb-0 text-muted-foreground text-sm truncate' }, values.description || t('ai.assistant.previewHint', 'Configure icon, color, routing strategy and tools')))),
       h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, {
           label: t('ai.provider.name', 'Name'), required: true, error: errors.name, disabled: !editable,
@@ -286,6 +286,7 @@ export default function (runtime) {
             : t('ai.assistant.typeAdminHelp', 'For back-office administrators with RBAC and approval controls'),
         },
         h(admin.LumiSegmented, {
+          fullWidth: true,
           value: values.type,
           options: [
             { value: 'admin', label: t('ai.assistant.typeAdmin', 'Admin') },
@@ -293,17 +294,16 @@ export default function (runtime) {
           ],
           onChange: next => { if (editable && next) changeType(next) },
         }))),
-      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
-        h(ui.LumiFormField, { label: t('ai.assistant.icon', 'Icon'), error: errors.icon },
-          h(ui.LumiIconPicker, {
-            value: values.icon, color: values.color, clearable: true, disabled: !editable,
-            onChange: value => set('icon', value || 'robotic'),
-          })),
-        h(ui.LumiFormField, { label: t('ai.assistant.color', 'Color'), error: errors.color },
-          h(ui.LumiColorSwatches, {
-            value: values.color, swatches: SWATCHES, allowCustom: true, disabled: !editable,
-            onChange: value => set('color', value),
-          }))),
+      h(ui.LumiFormField, { label: t('ai.assistant.icon', 'Icon'), error: errors.icon },
+        h(ui.LumiIconPicker, {
+          value: values.icon, color: values.color, clearable: true, disabled: !editable,
+          onChange: value => set('icon', value || 'robotic'),
+        })),
+      h(ui.LumiFormField, { label: t('ai.assistant.color', 'Color'), error: errors.color },
+        h(ui.LumiColorSwatches, {
+          value: values.color, swatches: SWATCHES, allowCustom: true, disabled: !editable,
+          onChange: value => set('color', value),
+        })),
       h(ui.LumiFormField, {
         label: t('ai.label.description', 'Description'), disabled: !editable,
         value: values.description, onChange: value => set('description', value),
@@ -324,6 +324,7 @@ export default function (runtime) {
     const modelsTab = h('div', { className: 'flex flex-col gap-4 pt-4' },
       h(ui.LumiFormField, { label: t('ai.assistant.modelStrategy', 'Model routing strategy'), help: strategyHelp, error: errors.model_strategy },
         h(admin.LumiSegmented, {
+          fullWidth: true,
           value: values.model_strategy,
           options: [
             { value: 'failover', label: t('ai.assistant.strategyFailover', 'Failover') },
@@ -415,7 +416,7 @@ export default function (runtime) {
               { value: 'auto', label: t('ai.label.autoApproveWriteTools', 'Auto approve write tools') },
             ],
           })
-        : h('p', { className: 'm-0 text-muted-foreground text-body' }, t('ai.assistant.userNoApproval', 'User-type agents execute allowed user tools directly without back-office approval.')))
+        : h('p', { className: 'm-0 text-muted-foreground text-sm' }, t('ai.assistant.userNoApproval', 'User-type agents execute allowed user tools directly without back-office approval.')))
 
     const capabilitiesTab = h('div', { className: 'flex flex-col gap-4 pt-4' },
       h('div', null,
@@ -423,7 +424,7 @@ export default function (runtime) {
           h('strong', null, t('ai.assistant.builtinTools', 'Built-in tools')),
           h('span', { className: 'text-muted-foreground text-caption' }, t('ai.assistant.selectedCount', '{count} selected', { count: values.tools.length }))),
         values.type === 'admin'
-          ? h('p', { className: 'm-0 mb-2 text-muted-foreground text-body' }, t('ai.assistant.adminToolsDefaultHint', "Admin agents automatically inherit back-office management capabilities matching the signed-in administrator's permissions. Select additional agent tools (such as knowledge search) below."))
+          ? h('p', { className: 'm-0 mb-2 text-muted-foreground text-sm' }, t('ai.assistant.adminToolsDefaultHint', "Admin agents automatically inherit back-office management capabilities matching the signed-in administrator's permissions. Select additional agent tools (such as knowledge search) below."))
           : null,
         errors.tools ? h('p', { className: 'm-0 mb-2 text-error text-label' }, errors.tools) : null,
         h('div', { className: 'border border-border rounded-control bg-popover p-3 max-h-72 overflow-y-auto' },

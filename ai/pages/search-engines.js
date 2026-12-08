@@ -176,7 +176,7 @@ export default function (runtime) {
           onChange: v => set('name', v),
         })),
       driverMeta
-        ? h('div', { className: 'flex flex-col gap-1 p-3 border border-border rounded-control bg-muted text-body text-muted-foreground' },
+        ? h('div', { className: 'flex flex-col gap-1 p-3 border border-border rounded-control bg-muted text-sm text-muted-foreground' },
             h('div', { className: 'flex items-center gap-2 flex-wrap' },
               h('strong', { className: 'text-foreground' }, driverMeta.label),
               driverMeta.free ? h(ui.LumiBadge, { label: t('ai.search.freeNoKey', 'Free / No API key'), tone: 'success', appearance: 'soft' }) : null,

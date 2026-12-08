@@ -210,7 +210,7 @@ export default function (runtime) {
           onChange: v => set('name', v),
         })),
       taskMeta
-        ? h('div', { className: 'flex flex-col gap-1 p-3 border border-border rounded-control bg-muted text-body text-muted-foreground' },
+        ? h('div', { className: 'flex flex-col gap-1 p-3 border border-border rounded-control bg-muted text-sm text-muted-foreground' },
             h('div', { className: 'flex items-center gap-2 flex-wrap' },
               h('strong', { className: 'text-foreground' }, taskMeta.label || taskMeta.key),
               h(ui.LumiBadge, { label: taskMeta.key, tone: 'neutral', appearance: 'soft' }),
@@ -246,7 +246,7 @@ export default function (runtime) {
             })))
         : null,
       preview.runs.length > 0
-        ? h('div', { className: 'flex flex-col gap-1 p-3 border border-border rounded-control bg-card text-body' },
+        ? h('div', { className: 'flex flex-col gap-1 p-3 border border-border rounded-control bg-card text-sm' },
             h('span', { className: 'text-caption text-muted-foreground' }, t('system.schedule.nextRuns', 'Upcoming runs')),
             h('div', { className: 'flex flex-wrap gap-2' },
               ...preview.runs.map((run, idx) => h(ui.LumiBadge, { key: idx, label: formatDateTime(run), tone: 'neutral', appearance: 'soft' }))))

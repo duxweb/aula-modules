@@ -29,7 +29,9 @@ export default function (runtime) {
       source_ref: initial?.source_ref || '',
       version: initial?.version || '',
       content: initial?.content || '',
-      files: Array.isArray(initial?.files) ? initial.files.map(f => ({ path: f.path || '', content: f.content || '' })) : [],
+      files: Array.isArray(initial?.files)
+        ? initial.files.map((f, idx) => ({ _id: 'ref-' + idx, path: f.path || '', content: f.content || '' }))
+        : [],
       enabled: initial?.enabled ?? true,
     }))
     const skippedScripts = Array.isArray(initial?.skipped_scripts) ? initial.skipped_scripts : []
@@ -38,16 +40,8 @@ export default function (runtime) {
       setErrors(cur => (cur[k] ? { ...cur, [k]: undefined } : cur))
     }
 
-    function addFile() {
-      set('files', [...values.files, { path: 'references/guide.md', content: '' }])
-    }
-
     function editFile(idx, patch) {
       set('files', values.files.map((item, i) => (i === idx ? { ...item, ...patch } : item)))
-    }
-
-    function removeFile(idx) {
-      set('files', values.files.filter((_, i) => i !== idx))
     }
 
     async function save() {
@@ -57,7 +51,9 @@ export default function (runtime) {
       try {
         const payload = {
           ...values,
-          files: values.files.filter(f => f.path.trim() !== ''),
+          files: values.files
+            .filter(f => (f.path || '').trim() !== '')
+            .map(f => ({ path: f.path.trim(), content: f.content || '' })),
         }
         await lumi.getDataProvider().custom(initial?.id
           ? { url: 'ai/skills/' + initial.id, method: 'PUT', payload }
@@ -97,14 +93,14 @@ export default function (runtime) {
       h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, { label: t('ai.provider.name', 'Name'), required: true, error: errors.name, disabled: !editable, value: values.name, onChange: v => set('name', v) }),
         h(ui.LumiFormField, { label: t('ai.skill.slug', 'Slug'), required: true, error: errors.slug, disabled: !editable, placeholder: 'code-review', value: values.slug, onChange: v => set('slug', v) })),
-      h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
-        h(ui.LumiFormField, { label: t('ai.assistant.icon', 'Icon'), error: errors.icon },
-          h(ui.LumiIconPicker, { value: values.icon, color: values.color, clearable: true, disabled: !editable, onChange: v => set('icon', v || 'book-open-01') })),
-        h(ui.LumiFormField, { label: t('ai.assistant.color', 'Color'), error: errors.color },
-          h(ui.LumiColorSwatches, { value: values.color, swatches: SWATCHES, allowCustom: true, disabled: !editable, onChange: v => set('color', v) }))),
+      h(ui.LumiFormField, { label: t('ai.assistant.icon', 'Icon'), error: errors.icon },
+        h(ui.LumiIconPicker, { value: values.icon, color: values.color, clearable: true, disabled: !editable, onChange: v => set('icon', v || 'book-open-01') })),
+      h(ui.LumiFormField, { label: t('ai.assistant.color', 'Color'), error: errors.color },
+        h(ui.LumiColorSwatches, { value: values.color, swatches: SWATCHES, allowCustom: true, disabled: !editable, onChange: v => set('color', v) })),
       h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
         h(ui.LumiFormField, { label: t('ai.skill.injectMode', 'Mode'), error: errors.inject_mode },
           h(admin.LumiSegmented, {
+            fullWidth: true,
             value: values.inject_mode,
             options: [
               { value: 'on_demand', label: t('ai.skill.modeOnDemand', 'On demand') },
@@ -118,18 +114,41 @@ export default function (runtime) {
         label: t('ai.skill.content', 'Instructions (Markdown)'), widget: 'Textarea', required: true, rows: 10, error: errors.content, disabled: !editable,
         value: values.content, onChange: v => set('content', v),
       }),
-      h('div', { className: 'flex flex-col gap-3' },
-        h('div', { className: 'flex items-center justify-between gap-2' },
-          h('h4', { className: 'm-0 text-body font-semibold' }, t('ai.skill.files', 'Reference files')),
-          editable ? h(ui.LumiButton, { label: t('ai.skill.addFile', 'Add file'), icon: 'plus', appearance: 'outline', size: 'sm', onClick: addFile }) : null),
-        values.files.length === 0
-          ? h('p', { className: 'm-0 text-muted-foreground text-body' }, t('ai.skill.noFiles', 'No reference files'))
-          : values.files.map((file, idx) => h('div', { key: idx, className: 'flex flex-col gap-2 p-3 border border-border rounded-control bg-subtle' },
-              h('div', { className: 'flex items-center gap-2' },
-                h('div', { className: 'flex-1 min-w-0' },
-                  h(ui.LumiInput, { value: file.path, disabled: !editable, placeholder: 'references/guide.md', onChange: v => editFile(idx, { path: v }) })),
-                editable ? h(ui.LumiButton, { icon: 'delete-02', label: t('ai.delete', 'Delete'), appearance: 'ghost', size: 'sm', shape: 'square', onClick: () => removeFile(idx) }) : null),
-              h(ui.LumiTextarea, { value: file.content, rows: 4, disabled: !editable, placeholder: t('ai.skill.fileContent', 'Reference content'), onChange: v => editFile(idx, { content: v }) })))),
+      h(ui.LumiFormField, { label: t('ai.skill.files', 'Reference files') },
+        h(ui.LumiRepeater, {
+          layout: 'card',
+          value: values.files,
+          onChange: next => set('files', next),
+          rowKey: '_id',
+          newRow: { path: 'references/guide.md', content: '' },
+          rowLabel: t('ai.skill.fileItem', 'Reference file {index}'),
+          addLabel: t('ai.skill.addFile', 'Add'),
+          emptyText: t('ai.skill.noFiles', 'No reference files'),
+          sortable: editable,
+          addable: editable,
+          removable: editable,
+          duplicable: editable,
+          readonly: !editable,
+          columns: [
+            { key: 'path', label: t('ai.skill.filePath', 'File path'), span: 2, required: true },
+            { key: 'content', label: t('ai.skill.fileContent', 'Content'), span: 2 },
+          ],
+        },
+        values.files.map((file, idx) =>
+          h(ui.LumiRepeaterRow, { key: file._id || String(idx), index: idx },
+            h(ui.LumiInput, {
+              value: file.path,
+              disabled: !editable,
+              placeholder: 'references/guide.md',
+              onChange: v => editFile(idx, { path: v }),
+            }),
+            h(ui.LumiTextarea, {
+              value: file.content,
+              rows: 4,
+              disabled: !editable,
+              placeholder: t('ai.skill.fileContentPlaceholder', 'Enter reference content'),
+              onChange: v => editFile(idx, { content: v }),
+            }))))),
       h(ui.LumiSwitch, { variant: 'card', label: t('ai.provider.enabled', 'Enabled'), disabled: !editable, value: Boolean(values.enabled), onChange: v => set('enabled', Boolean(v)) })))
   }
 
@@ -355,7 +374,7 @@ export default function (runtime) {
                     onChange: setImportToken,
                   }))
               : h('div', { className: 'lumi-box-dashed flex flex-col items-center gap-3 text-center' },
-                  h('p', { className: 'm-0 text-muted-foreground text-body' }, t('ai.skill.zipHint', 'Upload a .zip or .skill archive. Executable scripts are automatically skipped.')),
+                  h('p', { className: 'm-0 text-muted-foreground text-sm' }, t('ai.skill.zipHint', 'Upload a .zip or .skill archive. Executable scripts are automatically skipped.')),
                   h(ui.LumiButton, {
                     label: t('ai.skill.selectZip', 'Choose file'),
                     icon: 'upload',
