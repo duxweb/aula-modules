@@ -198,246 +198,82 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 	rawCalStart := now.AddDate(0, 0, -363)
 	calendarStart := time.Date(rawCalStart.Year(), rawCalStart.Month(), rawCalStart.Day(), 0, 0, 0, 0, time.UTC)
 
-	query := state.Kit.DB().Use[model.Usage]().
-		Select("OwnerID", "AssistantID", "ProviderID", "ModelName", "Source", "Status", "PromptTokens", "CachedTokens", "CompletionTokens", "TotalTokens", "TTFTMs", "Duration", "Error", "CreatedAt").
-		Where(oro.Field("CreatedAt").Gte(prevStart)).
-		Where(oro.Field("CreatedAt").Lte(filter.End))
-	if filter.ProviderID != 0 {
-		query = query.Where("ProviderID", filter.ProviderID)
+	db := state.Kit.DB()
+	dialectName := ""
+	if d, err := db.Dialect(); err == nil && d != nil {
+		dialectName = d.Name()
 	}
-	if filter.ModelID != 0 {
-		query = query.Where("ModelID", filter.ModelID)
+
+	const (
+		totalTokensExpr = "CASE WHEN total_tokens > 0 THEN total_tokens ELSE prompt_tokens + completion_tokens END"
+		errorFlagExpr   = "CASE WHEN status = 'error' OR (error IS NOT NULL AND error <> '') THEN 1 ELSE 0 END"
+	)
+	durMsExpr := sqlUsageDurationMsExpr(dialectName)
+
+	scopedUsage := func(start, end time.Time, inclusiveEnd bool) *oro.TableQuery {
+		q := db.Table("ai_usage").Where(oro.Field("created_at").Gte(start))
+		if inclusiveEnd {
+			q = q.Where(oro.Field("created_at").Lte(end))
+		} else {
+			q = q.Where(oro.Field("created_at").Lt(end))
+		}
+		if filter.ProviderID != 0 {
+			q = q.Where("provider_id", filter.ProviderID)
+		}
+		if filter.ModelID != 0 {
+			q = q.Where("model_id", filter.ModelID)
+		}
+		if filter.AssistantID != 0 {
+			q = q.Where("assistant_id", filter.AssistantID)
+		}
+		if filter.Source != "" {
+			q = q.Where("source", filter.Source)
+		}
+		return q
 	}
-	if filter.AssistantID != 0 {
-		query = query.Where("AssistantID", filter.AssistantID)
+
+	// 1. Previous period totals for delta %.
+	prevRow, err := scopedUsage(prevStart, filter.Start, false).
+		Select(
+			oro.Raw("COUNT(*) AS reqs"),
+			oro.Raw("COALESCE(SUM("+totalTokensExpr+"), 0) AS total_tokens"),
+		).
+		First(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if filter.Source != "" {
-		query = query.Where("Source", filter.Source)
-	}
-	rows, err := query.Get(ctx)
+	prevRequests := parseInt64Any(prevRow["reqs"])
+	prevTotal := parseInt64Any(prevRow["total_tokens"])
+
+	// 2. Current period summary aggregates.
+	sumRow, err := scopedUsage(filter.Start, filter.End, true).
+		Select(
+			oro.Raw("COUNT(*) AS reqs"),
+			oro.Raw("COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens"),
+			oro.Raw("COALESCE(SUM(cached_tokens), 0) AS cached_tokens"),
+			oro.Raw("COALESCE(SUM(completion_tokens), 0) AS completion_tokens"),
+			oro.Raw("COALESCE(SUM("+totalTokensExpr+"), 0) AS total_tokens"),
+			oro.Raw("COALESCE(SUM("+durMsExpr+"), 0) AS duration_ms"),
+			oro.Raw("COALESCE(SUM(CASE WHEN ttft_ms > 0 THEN ttft_ms ELSE 0 END), 0) AS ttft_ms"),
+			oro.Raw("COALESCE(SUM(CASE WHEN ttft_ms > 0 THEN 1 ELSE 0 END), 0) AS ttft_cnt"),
+			oro.Raw("COALESCE(SUM("+errorFlagExpr+"), 0) AS errors"),
+			oro.Raw("COUNT(DISTINCT CASE WHEN owner_id <> '' THEN owner_id ELSE NULL END) AS active_callers"),
+		).
+		First(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	calQuery := state.Kit.DB().Use[model.Usage]().
-		Select("CreatedAt").
-		Where(oro.Field("CreatedAt").Gte(calendarStart)).
-		Where(oro.Field("CreatedAt").Lte(now))
-	if filter.ProviderID != 0 {
-		calQuery = calQuery.Where("ProviderID", filter.ProviderID)
-	}
-	if filter.ModelID != 0 {
-		calQuery = calQuery.Where("ModelID", filter.ModelID)
-	}
-	if filter.AssistantID != 0 {
-		calQuery = calQuery.Where("AssistantID", filter.AssistantID)
-	}
-	if filter.Source != "" {
-		calQuery = calQuery.Where("Source", filter.Source)
-	}
-	calRows, err := calQuery.Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	providerNames := map[uint64]string{}
-	if providers, err := state.Kit.DB().Use[model.Provider]().Select("ID", "Name").Get(ctx); err == nil {
-		for _, p := range providers {
-			providerNames[p.ID] = p.Name
-		}
-	}
-	assistantNames := map[uint64]string{}
-	if assistants, err := state.Kit.DB().Use[model.Assistant]().Select("ID", "Name").Get(ctx); err == nil {
-		for _, a := range assistants {
-			assistantNames[a.ID] = a.Name
-		}
-	}
-
-	type agg struct {
-		label      string
-		requests   int64
-		prompt     int64
-		completion int64
-		total      int64
-		durationMs int64
-		ttftMs     int64
-		ttftCount  int64
-		errors     int64
-	}
-	addAgg := func(m map[string]*agg, key, label string, row *model.Usage, total int64, isErr bool) {
-		item := m[key]
-		if item == nil {
-			item = &agg{label: label}
-			m[key] = item
-		}
-		item.requests++
-		item.prompt += row.PromptTokens
-		item.completion += row.CompletionTokens
-		item.total += total
-		item.durationMs += row.Duration.Milliseconds()
-		if row.TTFTMs > 0 {
-			item.ttftMs += row.TTFTMs
-			item.ttftCount++
-		}
-		if isErr {
-			item.errors++
-		}
-	}
-
-	type seriesBucket struct {
-		requests    int64
-		totalTokens int64
-		durationSum int64
-		ttftSum     int64
-		ttftCount   int64
-	}
-	seriesByBucket := map[string]map[string]*seriesBucket{}
-	seriesTotals := map[string]int64{}
-
-	var curRequests, curPrompt, curCached, curCompletion, curTotal, curErrors, curDurationMs, curTTFTMs, curTTFTCount int64
-	var prevRequests, prevTotal int64
-	var durations []int64
-	var ttfts []int64
-	callers := map[string]bool{}
-	trendMap := map[string]*UsageTrendPoint{}
-	byModel := map[string]*agg{}
-	byProvider := map[string]*agg{}
-	byAssistant := map[string]*agg{}
-	bySource := map[string]*agg{}
-	calDayCounts := map[string]int64{}
-	for _, row := range calRows {
-		created := row.CreatedAt.UTC()
-		if !created.Before(calendarStart) && !created.After(now) {
-			calDayCounts[created.Format("2006-01-02")]++
-		}
-	}
-	var hourly [7][24]int64
-
-	for _, row := range rows {
-		created := row.CreatedAt.UTC()
-		total := row.TotalTokens
-		if total == 0 {
-			total = row.PromptTokens + row.CompletionTokens
-		}
-		isErr := row.Status == "error" || row.Error != ""
-
-		// Previous period for delta %
-		if !created.Before(prevStart) && created.Before(filter.Start) {
-			prevRequests++
-			prevTotal += total
-			continue
-		}
-		if created.Before(filter.Start) || created.After(filter.End) {
-			continue
-		}
-
-		curRequests++
-		curPrompt += row.PromptTokens
-		curCached += row.CachedTokens
-		curCompletion += row.CompletionTokens
-		curTotal += total
-		ms := row.Duration.Milliseconds()
-		curDurationMs += ms
-		durations = append(durations, ms)
-		if row.TTFTMs > 0 {
-			curTTFTMs += row.TTFTMs
-			curTTFTCount++
-			ttfts = append(ttfts, row.TTFTMs)
-		}
-		if isErr {
-			curErrors++
-		}
-		if row.OwnerID != "" {
-			callers[row.OwnerID] = true
-		}
-
-		// 7x24 weekday x hour heatmap (Monday=0 .. Sunday=6)
-		wd := (int(created.Weekday()) + 6) % 7
-		hourly[wd][created.Hour()]++
-
-		// Trend bucket
-		bKey, bLabel := bucketFor(created, granularity)
-		pt := trendMap[bKey]
-		if pt == nil {
-			pt = &UsageTrendPoint{Key: bKey, Label: bLabel}
-			trendMap[bKey] = pt
-		}
-		pt.Requests++
-		pt.PromptTokens += row.PromptTokens
-		pt.CachedTokens += row.CachedTokens
-		pt.CompletionTokens += row.CompletionTokens
-		pt.TotalTokens += total
-		pt.durationSum += ms
-		if row.TTFTMs > 0 {
-			pt.ttftSum += row.TTFTMs
-			pt.ttftCount++
-		}
-		if isErr {
-			pt.Errors++
-		}
-
-		modelLabel := row.ModelName
-		if modelLabel == "" {
-			modelLabel = "unknown"
-		}
-		addAgg(byModel, modelLabel, modelLabel, row, total, isErr)
-
-		provLabel := providerNames[row.ProviderID]
-		if provLabel == "" {
-			provLabel = fmt.Sprintf("#%d", row.ProviderID)
-		}
-		addAgg(byProvider, fmt.Sprint(row.ProviderID), provLabel, row, total, isErr)
-
-		assistantLabel := ""
-		if row.AssistantID != 0 {
-			assistantLabel = assistantNames[row.AssistantID]
-			if assistantLabel == "" {
-				assistantLabel = fmt.Sprintf("#%d", row.AssistantID)
-			}
-			addAgg(byAssistant, fmt.Sprint(row.AssistantID), assistantLabel, row, total, isErr)
-		}
-
-		src := row.Source
-		if src == "" {
-			src = "admin_chat"
-		}
-		addAgg(bySource, src, src, row, total, isErr)
-
-		if groupBy != "total" {
-			seriesName := modelLabel
-			if groupBy == "assistant" {
-				if assistantLabel != "" {
-					seriesName = assistantLabel
-				} else {
-					seriesName = "-"
-				}
-			} else if groupBy == "source" {
-				seriesName = src
-			}
-			bucketMap := seriesByBucket[bKey]
-			if bucketMap == nil {
-				bucketMap = map[string]*seriesBucket{}
-				seriesByBucket[bKey] = bucketMap
-			}
-			sb := bucketMap[seriesName]
-			if sb == nil {
-				sb = &seriesBucket{}
-				bucketMap[seriesName] = sb
-			}
-			sb.requests++
-			sb.totalTokens += total
-			sb.durationSum += ms
-			if row.TTFTMs > 0 {
-				sb.ttftSum += row.TTFTMs
-				sb.ttftCount++
-			}
-			if total > 0 {
-				seriesTotals[seriesName] += total
-			} else {
-				seriesTotals[seriesName] += 1
-			}
-		}
-	}
+	curRequests := parseInt64Any(sumRow["reqs"])
+	curPrompt := parseInt64Any(sumRow["prompt_tokens"])
+	curCached := parseInt64Any(sumRow["cached_tokens"])
+	curCompletion := parseInt64Any(sumRow["completion_tokens"])
+	curTotal := parseInt64Any(sumRow["total_tokens"])
+	curDurationMs := parseInt64Any(sumRow["duration_ms"])
+	curTTFTMs := parseInt64Any(sumRow["ttft_ms"])
+	curTTFTCount := parseInt64Any(sumRow["ttft_cnt"])
+	curErrors := parseInt64Any(sumRow["errors"])
+	activeCallers := int(parseInt64Any(sumRow["active_callers"]))
 
 	summary := UsageSummary{
 		Requests:         curRequests,
@@ -448,7 +284,7 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 		TotalTokens:      curTotal,
 		TokensDelta:      percentDelta(curTotal, prevTotal),
 		ErrorCount:       curErrors,
-		ActiveCallers:    len(callers),
+		ActiveCallers:    activeCallers,
 		SuccessRate:      100,
 	}
 	if curPrompt > 0 && curCached > 0 {
@@ -461,32 +297,139 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 	if curRequests > 0 {
 		summary.AvgDurationMs = curDurationMs / curRequests
 		summary.SuccessRate = math.Round(float64(curRequests-curErrors)*1000/float64(curRequests)) / 10
-		sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
-		idx := int(math.Ceil(float64(len(durations))*0.95)) - 1
-		if idx < 0 {
-			idx = 0
+		idx := max(min(int(math.Ceil(float64(curRequests)*0.95))-1, int(curRequests)-1), 0)
+		if p95Row, err := scopedUsage(filter.Start, filter.End, true).
+			Select("duration").
+			OrderBy("duration").
+			Limit(1).
+			Offset(idx).
+			First(ctx); err == nil && p95Row != nil {
+			summary.P95DurationMs = time.Duration(parseInt64Any(p95Row["duration"])).Milliseconds()
 		}
-		if idx >= len(durations) {
-			idx = len(durations) - 1
-		}
-		summary.P95DurationMs = durations[idx]
 	}
 	if curTTFTCount > 0 {
 		summary.AvgTTFTMs = curTTFTMs / curTTFTCount
-		sort.Slice(ttfts, func(i, j int) bool { return ttfts[i] < ttfts[j] })
-		idx := int(math.Ceil(float64(len(ttfts))*0.95)) - 1
-		if idx < 0 {
-			idx = 0
+		idx := max(min(int(math.Ceil(float64(curTTFTCount)*0.95))-1, int(curTTFTCount)-1), 0)
+		if p95Row, err := scopedUsage(filter.Start, filter.End, true).
+			Select("ttft_ms").
+			Where(oro.Field("ttft_ms").Gt(0)).
+			OrderBy("ttft_ms").
+			Limit(1).
+			Offset(idx).
+			First(ctx); err == nil && p95Row != nil {
+			summary.P95TTFTMs = parseInt64Any(p95Row["ttft_ms"])
 		}
-		if idx >= len(ttfts) {
-			idx = len(ttfts) - 1
-		}
-		summary.P95TTFTMs = ttfts[idx]
 	}
 	if curCompletion > 0 && curDurationMs > 0 {
 		summary.TokensPerSec = math.Round(float64(curCompletion)*10000/float64(curDurationMs)) / 10
 	}
 
+	// 3. 52-week calendar heatmap via SQL GROUP BY day.
+	calDayExpr := sqlUsageBucketExpr(dialectName, "day")
+	calRows, err := scopedUsage(calendarStart, now, true).
+		Select(
+			oro.Raw(calDayExpr+" AS day_key"),
+			oro.Raw("COUNT(*) AS cnt"),
+		).
+		GroupBy("day_key").
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	calDayCounts := make(map[string]int64, len(calRows))
+	for _, row := range calRows {
+		if key := usageStringAny(row["day_key"]); key != "" {
+			calDayCounts[key] += parseInt64Any(row["cnt"])
+		}
+	}
+
+	// 4. 7x24 weekday x hour heatmap via SQL GROUP BY dow, hr.
+	var hourly [7][24]int64
+	if curRequests > 0 {
+		dowExpr, hrExpr := sqlUsageHourlyExpr(dialectName)
+		hourRows, err := scopedUsage(filter.Start, filter.End, true).
+			Select(
+				oro.Raw(dowExpr+" AS dow"),
+				oro.Raw(hrExpr+" AS hr"),
+				oro.Raw("COUNT(*) AS cnt"),
+			).
+			GroupBy("dow", "hr").
+			Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range hourRows {
+			dow := int(parseInt64Any(row["dow"]))
+			hr := int(parseInt64Any(row["hr"]))
+			if dow >= 0 && dow < 7 && hr >= 0 && hr < 24 {
+				wd := (dow + 6) % 7
+				hourly[wd][hr] += parseInt64Any(row["cnt"])
+			}
+		}
+	}
+
+	// 5. Lookup tables for provider and assistant display names.
+	providerNames := map[uint64]string{}
+	if providers, err := db.Use[model.Provider]().Select("ID", "Name").Get(ctx); err == nil {
+		for _, p := range providers {
+			providerNames[p.ID] = p.Name
+		}
+	}
+	assistantNames := map[uint64]string{}
+	if assistants, err := db.Use[model.Assistant]().Select("ID", "Name").Get(ctx); err == nil {
+		for _, a := range assistants {
+			assistantNames[a.ID] = a.Name
+		}
+	}
+
+	// 6. Timeseries trend (for "week", group by day in SQL and roll up to ISO weeks in Go).
+	trendMap := map[string]*UsageTrendPoint{}
+	if curRequests > 0 {
+		sqlGran := granularity
+		if granularity == "week" {
+			sqlGran = "day"
+		}
+		bucketExpr := sqlUsageBucketExpr(dialectName, sqlGran)
+		trendRows, err := scopedUsage(filter.Start, filter.End, true).
+			Select(
+				oro.Raw(bucketExpr+" AS bucket_key"),
+				oro.Raw("COUNT(*) AS reqs"),
+				oro.Raw("COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens"),
+				oro.Raw("COALESCE(SUM(cached_tokens), 0) AS cached_tokens"),
+				oro.Raw("COALESCE(SUM(completion_tokens), 0) AS completion_tokens"),
+				oro.Raw("COALESCE(SUM("+totalTokensExpr+"), 0) AS total_tokens"),
+				oro.Raw("COALESCE(SUM("+durMsExpr+"), 0) AS duration_ms"),
+				oro.Raw("COALESCE(SUM(CASE WHEN ttft_ms > 0 THEN ttft_ms ELSE 0 END), 0) AS ttft_ms"),
+				oro.Raw("COALESCE(SUM(CASE WHEN ttft_ms > 0 THEN 1 ELSE 0 END), 0) AS ttft_cnt"),
+				oro.Raw("COALESCE(SUM("+errorFlagExpr+"), 0) AS errors"),
+			).
+			GroupBy("bucket_key").
+			Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range trendRows {
+			rawKey := usageStringAny(row["bucket_key"])
+			bKey, bLabel, ok := resolveUsageBucket(rawKey, granularity)
+			if !ok {
+				continue
+			}
+			pt := trendMap[bKey]
+			if pt == nil {
+				pt = &UsageTrendPoint{Key: bKey, Label: bLabel}
+				trendMap[bKey] = pt
+			}
+			pt.Requests += parseInt64Any(row["reqs"])
+			pt.PromptTokens += parseInt64Any(row["prompt_tokens"])
+			pt.CachedTokens += parseInt64Any(row["cached_tokens"])
+			pt.CompletionTokens += parseInt64Any(row["completion_tokens"])
+			pt.TotalTokens += parseInt64Any(row["total_tokens"])
+			pt.durationSum += parseInt64Any(row["duration_ms"])
+			pt.ttftSum += parseInt64Any(row["ttft_ms"])
+			pt.ttftCount += parseInt64Any(row["ttft_cnt"])
+			pt.Errors += parseInt64Any(row["errors"])
+		}
+	}
 	for _, pt := range trendMap {
 		if pt.Requests > 0 {
 			pt.AvgDurationMs = pt.durationSum / pt.Requests
@@ -497,51 +440,150 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 	}
 	trend := buildTrendSeries(filter.Start, filter.End, granularity, trendMap)
 
+	// 7. Grouped trend series (when groupBy != "total").
 	var trendSeries []UsageTrendSeriesPoint
-	if groupBy != "total" && len(seriesTotals) > 0 {
-		type ranked struct {
-			name  string
-			score int64
+	if groupBy != "total" && curRequests > 0 {
+		type seriesBucket struct {
+			requests    int64
+			totalTokens int64
+			durationSum int64
+			ttftSum     int64
+			ttftCount   int64
 		}
-		list := make([]ranked, 0, len(seriesTotals))
-		for name, score := range seriesTotals {
-			list = append(list, ranked{name: name, score: score})
+		seriesByBucket := map[string]map[string]*seriesBucket{}
+		seriesTotals := map[string]int64{}
+
+		sqlGran := granularity
+		if granularity == "week" {
+			sqlGran = "day"
 		}
-		sort.Slice(list, func(i, j int) bool {
-			if list[i].score != list[j].score {
-				return list[i].score > list[j].score
+		bucketExpr := sqlUsageBucketExpr(dialectName, sqlGran)
+		seriesCol := "model_name"
+		switch groupBy {
+		case "assistant":
+			seriesCol = "assistant_id"
+		case "source":
+			seriesCol = "source"
+		}
+		seriesRows, err := scopedUsage(filter.Start, filter.End, true).
+			Select(
+				oro.Raw(bucketExpr+" AS bucket_key"),
+				seriesCol,
+				oro.Raw("COUNT(*) AS reqs"),
+				oro.Raw("COALESCE(SUM("+totalTokensExpr+"), 0) AS total_tokens"),
+				oro.Raw("COALESCE(SUM("+durMsExpr+"), 0) AS duration_ms"),
+				oro.Raw("COALESCE(SUM(CASE WHEN ttft_ms > 0 THEN ttft_ms ELSE 0 END), 0) AS ttft_ms"),
+				oro.Raw("COALESCE(SUM(CASE WHEN ttft_ms > 0 THEN 1 ELSE 0 END), 0) AS ttft_cnt"),
+				oro.Raw("COALESCE(SUM(CASE WHEN ("+totalTokensExpr+") > 0 THEN ("+totalTokensExpr+") ELSE 1 END), 0) AS score"),
+			).
+			GroupBy("bucket_key", seriesCol).
+			Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range seriesRows {
+			rawKey := usageStringAny(row["bucket_key"])
+			bKey, _, ok := resolveUsageBucket(rawKey, granularity)
+			if !ok {
+				continue
 			}
-			return list[i].name < list[j].name
-		})
-		if len(list) > 5 {
-			list = list[:5]
+			var seriesName string
+			switch groupBy {
+			case "assistant":
+				aid := parseUint64Any(row["assistant_id"])
+				if aid == 0 {
+					seriesName = "-"
+				} else if name := assistantNames[aid]; name != "" {
+					seriesName = name
+				} else {
+					seriesName = fmt.Sprintf("#%d", aid)
+				}
+			case "source":
+				seriesName = usageStringAny(row["source"])
+				if seriesName == "" {
+					seriesName = "admin_chat"
+				}
+			default:
+				seriesName = usageStringAny(row["model_name"])
+				if seriesName == "" {
+					seriesName = "unknown"
+				}
+			}
+			bucketMap := seriesByBucket[bKey]
+			if bucketMap == nil {
+				bucketMap = map[string]*seriesBucket{}
+				seriesByBucket[bKey] = bucketMap
+			}
+			sb := bucketMap[seriesName]
+			if sb == nil {
+				sb = &seriesBucket{}
+				bucketMap[seriesName] = sb
+			}
+			sb.requests += parseInt64Any(row["reqs"])
+			sb.totalTokens += parseInt64Any(row["total_tokens"])
+			sb.durationSum += parseInt64Any(row["duration_ms"])
+			sb.ttftSum += parseInt64Any(row["ttft_ms"])
+			sb.ttftCount += parseInt64Any(row["ttft_cnt"])
+			seriesTotals[seriesName] += parseInt64Any(row["score"])
 		}
-		topNames := make([]string, len(list))
-		for i, item := range list {
-			topNames[i] = item.name
-		}
-		trendSeries = make([]UsageTrendSeriesPoint, 0, len(trend)*len(topNames))
-		for _, pt := range trend {
-			bucketMap := seriesByBucket[pt.Key]
-			for _, name := range topNames {
-				entry := UsageTrendSeriesPoint{Key: pt.Key, Label: pt.Label, Series: name}
-				if bucketMap != nil {
-					if sb := bucketMap[name]; sb != nil {
-						entry.Requests = sb.requests
-						entry.TotalTokens = sb.totalTokens
-						if sb.requests > 0 {
-							entry.AvgDurationMs = sb.durationSum / sb.requests
-						}
-						if sb.ttftCount > 0 {
-							entry.AvgTTFTMs = sb.ttftSum / sb.ttftCount
+
+		if len(seriesTotals) > 0 {
+			type ranked struct {
+				name  string
+				score int64
+			}
+			list := make([]ranked, 0, len(seriesTotals))
+			for name, score := range seriesTotals {
+				list = append(list, ranked{name: name, score: score})
+			}
+			sort.Slice(list, func(i, j int) bool {
+				if list[i].score != list[j].score {
+					return list[i].score > list[j].score
+				}
+				return list[i].name < list[j].name
+			})
+			if len(list) > 5 {
+				list = list[:5]
+			}
+			topNames := make([]string, len(list))
+			for i, item := range list {
+				topNames[i] = item.name
+			}
+			trendSeries = make([]UsageTrendSeriesPoint, 0, len(trend)*len(topNames))
+			for _, pt := range trend {
+				bucketMap := seriesByBucket[pt.Key]
+				for _, name := range topNames {
+					entry := UsageTrendSeriesPoint{Key: pt.Key, Label: pt.Label, Series: name}
+					if bucketMap != nil {
+						if sb := bucketMap[name]; sb != nil {
+							entry.Requests = sb.requests
+							entry.TotalTokens = sb.totalTokens
+							if sb.requests > 0 {
+								entry.AvgDurationMs = sb.durationSum / sb.requests
+							}
+							if sb.ttftCount > 0 {
+								entry.AvgTTFTMs = sb.ttftSum / sb.ttftCount
+							}
 						}
 					}
+					trendSeries = append(trendSeries, entry)
 				}
-				trendSeries = append(trendSeries, entry)
 			}
 		}
 	}
 
+	// 8. Dimension breakdowns via SQL GROUP BY.
+	type agg struct {
+		label      string
+		requests   int64
+		prompt     int64
+		completion int64
+		total      int64
+		durationMs int64
+		ttftMs     int64
+		ttftCount  int64
+		errors     int64
+	}
 	toDimList := func(m map[string]*agg) []UsageDimensionItem {
 		out := make([]UsageDimensionItem, 0, len(m))
 		for key, item := range m {
@@ -575,6 +617,94 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 		return out
 	}
 
+	queryDimension := func(groupCol string, nonZeroOnly bool, keyLabel func(row oro.Map) (string, string)) ([]UsageDimensionItem, error) {
+		if curRequests == 0 {
+			return []UsageDimensionItem{}, nil
+		}
+		q := scopedUsage(filter.Start, filter.End, true)
+		if nonZeroOnly {
+			q = q.Where(groupCol, "!=", 0)
+		}
+		rows, err := q.
+			Select(
+				groupCol,
+				oro.Raw("COUNT(*) AS reqs"),
+				oro.Raw("COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens"),
+				oro.Raw("COALESCE(SUM(completion_tokens), 0) AS completion_tokens"),
+				oro.Raw("COALESCE(SUM("+totalTokensExpr+"), 0) AS total_tokens"),
+				oro.Raw("COALESCE(SUM("+durMsExpr+"), 0) AS duration_ms"),
+				oro.Raw("COALESCE(SUM(CASE WHEN ttft_ms > 0 THEN ttft_ms ELSE 0 END), 0) AS ttft_ms"),
+				oro.Raw("COALESCE(SUM(CASE WHEN ttft_ms > 0 THEN 1 ELSE 0 END), 0) AS ttft_cnt"),
+				oro.Raw("COALESCE(SUM("+errorFlagExpr+"), 0) AS errors"),
+			).
+			GroupBy(groupCol).
+			Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		m := make(map[string]*agg, len(rows))
+		for _, row := range rows {
+			key, label := keyLabel(row)
+			item := m[key]
+			if item == nil {
+				item = &agg{label: label}
+				m[key] = item
+			}
+			item.requests += parseInt64Any(row["reqs"])
+			item.prompt += parseInt64Any(row["prompt_tokens"])
+			item.completion += parseInt64Any(row["completion_tokens"])
+			item.total += parseInt64Any(row["total_tokens"])
+			item.durationMs += parseInt64Any(row["duration_ms"])
+			item.ttftMs += parseInt64Any(row["ttft_ms"])
+			item.ttftCount += parseInt64Any(row["ttft_cnt"])
+			item.errors += parseInt64Any(row["errors"])
+		}
+		return toDimList(m), nil
+	}
+
+	byModel, err := queryDimension("model_name", false, func(row oro.Map) (string, string) {
+		name := usageStringAny(row["model_name"])
+		if name == "" {
+			name = "unknown"
+		}
+		return name, name
+	})
+	if err != nil {
+		return nil, err
+	}
+	byProvider, err := queryDimension("provider_id", false, func(row oro.Map) (string, string) {
+		pid := parseUint64Any(row["provider_id"])
+		label := providerNames[pid]
+		if label == "" {
+			label = fmt.Sprintf("#%d", pid)
+		}
+		return fmt.Sprint(pid), label
+	})
+	if err != nil {
+		return nil, err
+	}
+	byAssistant, err := queryDimension("assistant_id", true, func(row oro.Map) (string, string) {
+		aid := parseUint64Any(row["assistant_id"])
+		label := assistantNames[aid]
+		if label == "" {
+			label = fmt.Sprintf("#%d", aid)
+		}
+		return fmt.Sprint(aid), label
+	})
+	if err != nil {
+		return nil, err
+	}
+	bySource, err := queryDimension("source", false, func(row oro.Map) (string, string) {
+		src := usageStringAny(row["source"])
+		if src == "" {
+			src = "admin_chat"
+		}
+		return src, src
+	})
+	if err != nil {
+		return nil, err
+	}
+
 	return &UsageStatsResult{
 		Granularity:     granularity,
 		GroupBy:         groupBy,
@@ -583,13 +713,113 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 		Summary:         summary,
 		Trend:           trend,
 		TrendSeries:     trendSeries,
-		ByModel:         toDimList(byModel),
-		ByProvider:      toDimList(byProvider),
-		ByAssistant:     toDimList(byAssistant),
-		BySource:        toDimList(bySource),
+		ByModel:         byModel,
+		ByProvider:      byProvider,
+		ByAssistant:     byAssistant,
+		BySource:        bySource,
 		CalendarHeatmap: buildCalendarHeatmap(now, calDayCounts),
 		HourlyHeatmap:   buildHourlyHeatmap(hourly),
 	}, nil
+}
+
+func sqlUsageDurationMsExpr(dialectName string) string {
+	if dialectName == "mysql" {
+		return "(duration DIV 1000000)"
+	}
+	return "(duration / 1000000)"
+}
+
+func sqlUsageBucketExpr(dialectName, granularity string) string {
+	switch dialectName {
+	case "mysql":
+		switch granularity {
+		case "hour":
+			return "DATE_FORMAT(created_at, '%Y-%m-%d %H')"
+		case "month":
+			return "DATE_FORMAT(created_at, '%Y-%m')"
+		default:
+			return "DATE_FORMAT(created_at, '%Y-%m-%d')"
+		}
+	case "postgres":
+		switch granularity {
+		case "hour":
+			return "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24')"
+		case "month":
+			return "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM')"
+		default:
+			return "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')"
+		}
+	default:
+		switch granularity {
+		case "hour":
+			return "COALESCE(strftime('%Y-%m-%d %H', created_at), strftime('%Y-%m-%d %H', substr(created_at, 1, 19)))"
+		case "month":
+			return "COALESCE(strftime('%Y-%m', created_at), strftime('%Y-%m', substr(created_at, 1, 19)))"
+		default:
+			return "COALESCE(strftime('%Y-%m-%d', created_at), strftime('%Y-%m-%d', substr(created_at, 1, 19)))"
+		}
+	}
+}
+
+func sqlUsageHourlyExpr(dialectName string) (string, string) {
+	switch dialectName {
+	case "mysql":
+		return "(DAYOFWEEK(created_at) - 1)", "HOUR(created_at)"
+	case "postgres":
+		return "CAST(EXTRACT(DOW FROM (created_at AT TIME ZONE 'UTC')) AS INTEGER)", "CAST(EXTRACT(HOUR FROM (created_at AT TIME ZONE 'UTC')) AS INTEGER)"
+	default:
+		return "CAST(COALESCE(strftime('%w', created_at), strftime('%w', substr(created_at, 1, 19))) AS INTEGER)", "CAST(COALESCE(strftime('%H', created_at), strftime('%H', substr(created_at, 1, 19))) AS INTEGER)"
+	}
+}
+
+func resolveUsageBucket(rawKey, granularity string) (string, string, bool) {
+	if rawKey == "" {
+		return "", "", false
+	}
+	switch granularity {
+	case "hour":
+		t, err := time.Parse("2006-01-02 15", rawKey)
+		if err != nil {
+			return "", "", false
+		}
+		k, l := bucketFor(t, "hour")
+		return k, l, true
+	case "week":
+		t, err := time.Parse("2006-01-02", rawKey)
+		if err != nil {
+			return "", "", false
+		}
+		k, l := bucketFor(t, "week")
+		return k, l, true
+	case "month":
+		t, err := time.Parse("2006-01", rawKey)
+		if err != nil {
+			return "", "", false
+		}
+		k, l := bucketFor(t, "month")
+		return k, l, true
+	default:
+		t, err := time.Parse("2006-01-02", rawKey)
+		if err != nil {
+			return "", "", false
+		}
+		k, l := bucketFor(t, "day")
+		return k, l, true
+	}
+}
+
+func usageStringAny(v any) string {
+	if v == nil {
+		return ""
+	}
+	switch s := v.(type) {
+	case string:
+		return s
+	case []byte:
+		return string(s)
+	default:
+		return fmt.Sprint(s)
+	}
 }
 
 func percentDelta(current, previous int64) float64 {

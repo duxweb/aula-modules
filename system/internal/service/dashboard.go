@@ -6,6 +6,7 @@ import (
 	"math"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,16 +36,23 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 
 	db := kit.DB()
 	now := time.Now()
+	dialectName := ""
+	if d, err := db.Dialect(); err == nil && d != nil {
+		dialectName = d.Name()
+	}
 
 	// 1. Administrators & active online sessions.
-	admins, err := db.Use[model.Administrator]().Count(ctx)
+	adminRow, err := db.Table("system_administrators").
+		Select(
+			oro.Raw("COUNT(*) AS total"),
+			oro.Raw("COALESCE(SUM(CASE WHEN enabled = ? THEN 1 ELSE 0 END), 0) AS enabled", true),
+		).
+		First(ctx)
 	if err != nil {
 		return nil, err
 	}
-	enabledAdmins, err := db.Use[model.Administrator]().Where("Enabled", true).Count(ctx)
-	if err != nil {
-		return nil, err
-	}
+	admins := int64FromMap(adminRow, "total")
+	enabledAdmins := int64FromMap(adminRow, "enabled")
 	activeSessions, err := db.Use[model.Session]().Where("Expires", ">", now.Unix()).Count(ctx)
 	if err != nil {
 		return nil, err
@@ -53,58 +61,87 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 	// 2. Audit logs across current + previous window for trend, delta, and breakdown.
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	since := today.AddDate(0, 0, -(days - 1))
+	endOfWindow := today.AddDate(0, 0, 1)
 	prevSince := since.AddDate(0, 0, -days)
 	last24h := now.Add(-24 * time.Hour)
+	_, tzOffsetSec := now.Zone()
 
-	logs, err := db.Use[model.Log]().Select("Kind", "Action", "Success", "CreatedAt").Where("CreatedAt", ">=", prevSince).Get(ctx)
+	logSummaryRow, err := db.Table("system_logs").
+		Select(
+			oro.Raw("COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? AND kind <> 'login' THEN 1 ELSE 0 END), 0) AS prev_ops", prevSince, since),
+			oro.Raw("COALESCE(SUM(CASE WHEN created_at >= ? AND kind = 'login' AND success = ? THEN 1 ELSE 0 END), 0) AS failed_logins_24h", last24h, false),
+		).
+		Where(oro.Field("created_at").Gte(prevSince)).
+		First(ctx)
 	if err != nil {
 		return nil, err
+	}
+	prevTotalOps := int(int64FromMap(logSummaryRow, "prev_ops"))
+	failedLogins24h := int(int64FromMap(logSummaryRow, "failed_logins_24h"))
+
+	dayExpr := sqlLocalDayExpr(dialectName, "created_at", tzOffsetSec)
+	dayRows, err := db.Table("system_logs").
+		Select(
+			oro.Raw(dayExpr+" AS day_key"),
+			oro.Raw("COALESCE(SUM(CASE WHEN kind <> 'login' THEN 1 ELSE 0 END), 0) AS ops"),
+			oro.Raw("COALESCE(SUM(CASE WHEN kind = 'login' AND success = ? THEN 1 ELSE 0 END), 0) AS logins", true),
+			oro.Raw("COALESCE(SUM(CASE WHEN success = ? THEN 1 ELSE 0 END), 0) AS failed", false),
+		).
+		Where(oro.Field("created_at").Gte(since)).
+		Where(oro.Field("created_at").Lt(endOfWindow)).
+		GroupBy("day_key").
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	dayIndex := make(map[string]int, days)
+	for d := range days {
+		dayIndex[since.AddDate(0, 0, d).Format("2006-01-02")] = d
 	}
 
 	operations := make([]int, days)
 	logins := make([]int, days)
 	failedByDay := make([]int, days)
-	prevTotalOps := 0
 	currTotalOps := 0
 	currTotalLogins := 0
 	currTotalFailed := 0
-	failedLogins24h := 0
-	breakdownCounts := map[string]int{}
 
-	for _, entry := range logs {
-		if entry == nil {
+	for _, row := range dayRows {
+		dayKey := stringFromMap(row, "day_key")
+		idx, ok := dayIndex[dayKey]
+		if !ok {
 			continue
 		}
-		created := entry.CreatedAt.In(now.Location())
-		if entry.Kind == "login" && !entry.Success && !created.Before(last24h) {
-			failedLogins24h++
+		ops := int(int64FromMap(row, "ops"))
+		lgs := int(int64FromMap(row, "logins"))
+		fld := int(int64FromMap(row, "failed"))
+		operations[idx] = ops
+		logins[idx] = lgs
+		failedByDay[idx] = fld
+		currTotalOps += ops
+		currTotalLogins += lgs
+		currTotalFailed += fld
+	}
+
+	breakdownCounts := map[string]int{}
+	if canReadLogs {
+		actionRows, err := db.Table("system_logs").
+			Select("kind", "action", oro.Raw("COUNT(*) AS cnt")).
+			Where(oro.Field("created_at").Gte(since)).
+			Where(oro.Field("created_at").Lt(endOfWindow)).
+			GroupBy("kind", "action").
+			Get(ctx)
+		if err != nil {
+			return nil, err
 		}
-		if created.Before(since) {
-			if entry.Kind != "login" {
-				prevTotalOps++
+		for _, row := range actionRows {
+			cnt := int(int64FromMap(row, "cnt"))
+			if cnt <= 0 {
+				continue
 			}
-			continue
-		}
-		day := int(time.Date(created.Year(), created.Month(), created.Day(), 0, 0, 0, 0, now.Location()).Sub(since).Hours() / 24)
-		if day < 0 || day >= days {
-			continue
-		}
-		if !entry.Success {
-			failedByDay[day]++
-			currTotalFailed++
-		}
-		if entry.Kind == "login" {
-			if entry.Success {
-				logins[day]++
-				currTotalLogins++
-			}
-		} else {
-			operations[day]++
-			currTotalOps++
-		}
-		if canReadLogs {
-			bucket := classifyLogAction(entry.Kind, entry.Action)
-			breakdownCounts[bucket]++
+			bucket := classifyLogAction(stringFromMap(row, "kind"), stringFromMap(row, "action"))
+			breakdownCounts[bucket] += cnt
 		}
 	}
 
@@ -139,34 +176,35 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 	}
 
 	// 3. Background jobs (scheduled jobs + queue jobs).
-	schedulesTotal, err := db.Use[model.ScheduledJob]().Count(ctx)
+	schedRow, err := db.Table("system_scheduled_jobs").
+		Select(
+			oro.Raw("COUNT(*) AS total"),
+			oro.Raw("COALESCE(SUM(CASE WHEN enabled = ? THEN 1 ELSE 0 END), 0) AS enabled", true),
+			oro.Raw("COALESCE(SUM(CASE WHEN enabled = ? AND last_status = 'failed' THEN 1 ELSE 0 END), 0) AS failed", true),
+		).
+		First(ctx)
 	if err != nil {
 		return nil, err
 	}
-	schedulesEnabled, err := db.Use[model.ScheduledJob]().Where("Enabled", true).Count(ctx)
+	schedulesTotal := int64FromMap(schedRow, "total")
+	schedulesEnabled := int64FromMap(schedRow, "enabled")
+	schedulesFailed := int64FromMap(schedRow, "failed")
+
+	queueRow, err := db.Table("system_queue_jobs").
+		Select(
+			oro.Raw("COALESCE(SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END), 0) AS pending"),
+			oro.Raw("COALESCE(SUM(CASE WHEN status = 'running' THEN 1 ELSE 0 END), 0) AS running"),
+			oro.Raw("COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed"),
+			oro.Raw("COALESCE(SUM(CASE WHEN status = 'completed' AND queued_at >= ? THEN 1 ELSE 0 END), 0) AS completed", since),
+		).
+		First(ctx)
 	if err != nil {
 		return nil, err
 	}
-	schedulesFailed, err := db.Use[model.ScheduledJob]().Where("Enabled", true).Where("LastStatus", "failed").Count(ctx)
-	if err != nil {
-		return nil, err
-	}
-	queuePending, err := db.Use[model.QueueJobRecord]().Where("Status", "queued").Count(ctx)
-	if err != nil {
-		return nil, err
-	}
-	queueRunning, err := db.Use[model.QueueJobRecord]().Where("Status", "running").Count(ctx)
-	if err != nil {
-		return nil, err
-	}
-	queueFailed, err := db.Use[model.QueueJobRecord]().Where("Status", "failed").Count(ctx)
-	if err != nil {
-		return nil, err
-	}
-	queueCompleted, err := db.Use[model.QueueJobRecord]().Where("Status", "completed").Where("QueuedAt", ">=", since).Count(ctx)
-	if err != nil {
-		return nil, err
-	}
+	queuePending := int64FromMap(queueRow, "pending")
+	queueRunning := int64FromMap(queueRow, "running")
+	queueFailed := int64FromMap(queueRow, "failed")
+	queueCompleted := int64FromMap(queueRow, "completed")
 
 	totalJobIssues := schedulesFailed + queueFailed
 	jobRate := 100
@@ -179,31 +217,41 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 	}
 
 	// 4. Files & storage usage.
-	files, err := db.Use[model.UploadedFile]().Select("Size", "UploadedAt").Where("Completed", true).Where("Retired", false).Get(ctx)
+	fileAggRow, err := db.Table("system_uploaded_files").
+		Select(
+			oro.Raw("COUNT(*) AS total_count"),
+			oro.Raw("COALESCE(SUM(CASE WHEN size > 0 THEN size ELSE 0 END), 0) AS total_bytes"),
+		).
+		Where("completed", true).
+		Where("retired", false).
+		First(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var totalBytes int64
+	filesCount := int(int64FromMap(fileAggRow, "total_count"))
+	totalBytes := int64FromMap(fileAggRow, "total_bytes")
+
 	fileSeries := make([]int, days)
-	for _, f := range files {
-		if f == nil {
-			continue
-		}
-		if f.Size > 0 {
-			totalBytes += f.Size
-		}
-		if f.UploadedAt > 0 {
-			ts := f.UploadedAt
-			if ts > 1_000_000_000_000 {
-				ts = ts / 1000
-			}
-			uploaded := time.Unix(ts, 0).In(now.Location())
-			if !uploaded.Before(since) {
-				day := int(time.Date(uploaded.Year(), uploaded.Month(), uploaded.Day(), 0, 0, 0, 0, now.Location()).Sub(since).Hours() / 24)
-				if day >= 0 && day < days {
-					fileSeries[day]++
-				}
-			}
+	sinceUnix := since.Unix()
+	endUnix := endOfWindow.Unix()
+	fileDayExpr := sqlFileDayIdxExpr(dialectName, sinceUnix)
+	fileDayRows, err := db.Table("system_uploaded_files").
+		Select(
+			oro.Raw(fileDayExpr+" AS day_idx"),
+			oro.Raw("COUNT(*) AS cnt"),
+		).
+		Where("completed", true).
+		Where("retired", false).
+		WhereRaw("((uploaded_at >= ? AND uploaded_at < ?) OR (uploaded_at >= ? AND uploaded_at < ?))", sinceUnix, endUnix, sinceUnix*1000, endUnix*1000).
+		GroupBy("day_idx").
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range fileDayRows {
+		day := int(int64FromMap(row, "day_idx"))
+		if day >= 0 && day < days {
+			fileSeries[day] += int(int64FromMap(row, "cnt"))
 		}
 	}
 	defaultStorageName := ""
@@ -417,7 +465,7 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 			"labelKey": "system.dashboard.metric.storage",
 			"icon":     "hard-drive",
 			"bytes":    totalBytes,
-			"count":    len(files),
+			"count":    filesCount,
 			"storage":  defaultStorageName,
 			"series":   toFloats(fileSeries),
 			"href":     "/system/files",
@@ -552,4 +600,73 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func sqlLocalDayExpr(dialectName, col string, offsetSec int) string {
+	switch dialectName {
+	case "mysql":
+		if offsetSec == 0 {
+			return fmt.Sprintf("DATE_FORMAT(%s, '%%Y-%%m-%%d')", col)
+		}
+		return fmt.Sprintf("DATE_FORMAT(DATE_ADD(%s, INTERVAL %d SECOND), '%%Y-%%m-%%d')", col, offsetSec)
+	case "postgres":
+		if offsetSec == 0 {
+			return fmt.Sprintf("TO_CHAR(%s AT TIME ZONE 'UTC', 'YYYY-MM-DD')", col)
+		}
+		return fmt.Sprintf("TO_CHAR((%s AT TIME ZONE 'UTC') + INTERVAL '%d seconds', 'YYYY-MM-DD')", col, offsetSec)
+	default:
+		if offsetSec == 0 {
+			return fmt.Sprintf("COALESCE(strftime('%%Y-%%m-%%d', %s), strftime('%%Y-%%m-%%d', substr(%s, 1, 19)))", col, col)
+		}
+		return fmt.Sprintf("COALESCE(strftime('%%Y-%%m-%%d', %s, '%+d seconds'), strftime('%%Y-%%m-%%d', substr(%s, 1, 19), '%+d seconds'))", col, offsetSec, col, offsetSec)
+	}
+}
+
+func sqlFileDayIdxExpr(dialectName string, sinceUnix int64) string {
+	if dialectName == "mysql" {
+		return fmt.Sprintf("FLOOR(((CASE WHEN uploaded_at > 1000000000000 THEN FLOOR(uploaded_at / 1000) ELSE uploaded_at END) - %d) / 86400)", sinceUnix)
+	}
+	return fmt.Sprintf("((CASE WHEN uploaded_at > 1000000000000 THEN uploaded_at / 1000 ELSE uploaded_at END) - %d) / 86400", sinceUnix)
+}
+
+func int64FromMap(row oro.Map, key string) int64 {
+	if row == nil {
+		return 0
+	}
+	switch v := row[key].(type) {
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	case int32:
+		return int64(v)
+	case uint64:
+		return int64(v)
+	case uint:
+		return int64(v)
+	case float64:
+		return int64(v)
+	case []byte:
+		n, _ := strconv.ParseInt(strings.TrimSpace(string(v)), 10, 64)
+		return n
+	case string:
+		n, _ := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		return n
+	default:
+		return 0
+	}
+}
+
+func stringFromMap(row oro.Map, key string) string {
+	if row == nil || row[key] == nil {
+		return ""
+	}
+	switch v := row[key].(type) {
+	case string:
+		return v
+	case []byte:
+		return string(v)
+	default:
+		return fmt.Sprint(v)
+	}
 }

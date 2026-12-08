@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/duxweb/aula"
@@ -171,13 +173,127 @@ func Entries(rows []*model.DictionaryItem) []aula.DictionaryEntry {
 	return entries
 }
 
-// Stored answers aula.DictionariesGet.
+const (
+	dictCacheTTL        = 30 * time.Second
+	dictCacheMaxEntries = 512
+)
+
+type dictCacheKey struct {
+	db   *oro.DB
+	code string
+}
+
+type dictCacheEntry struct {
+	entries   []aula.DictionaryEntry
+	expiresAt time.Time
+}
+
+type dictEntryCache struct {
+	mu    sync.RWMutex
+	items map[dictCacheKey]dictCacheEntry
+}
+
+var sharedDictCache = &dictEntryCache{
+	items: make(map[dictCacheKey]dictCacheEntry),
+}
+
+func cloneDictEntries(src []aula.DictionaryEntry) []aula.DictionaryEntry {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]aula.DictionaryEntry, len(src))
+	for i, entry := range src {
+		if len(entry.Labels) > 0 {
+			labels := make(map[string]string, len(entry.Labels))
+			for k, v := range entry.Labels {
+				labels[k] = v
+			}
+			entry.Labels = labels
+		}
+		out[i] = entry
+	}
+	return out
+}
+
+func (c *dictEntryCache) get(db *oro.DB, code string) ([]aula.DictionaryEntry, bool) {
+	if db == nil || code == "" {
+		return nil, false
+	}
+	now := time.Now()
+	c.mu.RLock()
+	item, ok := c.items[dictCacheKey{db: db, code: code}]
+	c.mu.RUnlock()
+	if !ok || now.After(item.expiresAt) {
+		return nil, false
+	}
+	return cloneDictEntries(item.entries), true
+}
+
+func (c *dictEntryCache) set(db *oro.DB, code string, entries []aula.DictionaryEntry) {
+	if db == nil || code == "" {
+		return
+	}
+	now := time.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.items) >= dictCacheMaxEntries {
+		for k, v := range c.items {
+			if now.After(v.expiresAt) {
+				delete(c.items, k)
+			}
+		}
+		if len(c.items) >= dictCacheMaxEntries {
+			// Evict earliest-expiring entry to stay strictly bounded.
+			var oldestKey dictCacheKey
+			var oldestTime time.Time
+			first := true
+			for k, v := range c.items {
+				if first || v.expiresAt.Before(oldestTime) {
+					oldestKey = k
+					oldestTime = v.expiresAt
+					first = false
+				}
+			}
+			if !first {
+				delete(c.items, oldestKey)
+			}
+		}
+	}
+	c.items[dictCacheKey{db: db, code: code}] = dictCacheEntry{
+		entries:   cloneDictEntries(entries),
+		expiresAt: now.Add(dictCacheTTL),
+	}
+}
+
+func (c *dictEntryCache) invalidate(db *oro.DB, code string) {
+	if db == nil || code == "" {
+		return
+	}
+	c.mu.Lock()
+	delete(c.items, dictCacheKey{db: db, code: code})
+	c.mu.Unlock()
+}
+
+func (dicts *Dictionaries) invalidate(code string) {
+	if dicts == nil || dicts.kit == nil {
+		return
+	}
+	sharedDictCache.invalidate(dicts.kit.DB(), code)
+}
+
+// Stored answers aula.DictionariesGet with a bounded TTL in-memory cache.
 func (dicts *Dictionaries) Stored(ctx context.Context, code string) ([]aula.DictionaryEntry, error) {
+	db := dicts.kit.DB()
+	if cached, ok := sharedDictCache.get(db, code); ok {
+		return cached, nil
+	}
 	rows, err := dicts.Items(ctx, code)
 	if err != nil {
 		return nil, err
 	}
-	return Entries(rows), nil
+	entries := Entries(rows)
+	sharedDictCache.set(db, code, entries)
+	return entries, nil
 }
 
 func (dicts *Dictionaries) check(input DictionaryInput) (DictionaryInput, error) {
@@ -216,6 +332,7 @@ func (dicts *Dictionaries) Create(ctx context.Context, input DictionaryInput) (*
 	if _, err := dicts.kit.DB().Use[model.Dictionary]().Create(ctx, row); err != nil {
 		return nil, err
 	}
+	dicts.invalidate(row.Code)
 	return row, nil
 }
 
@@ -245,6 +362,7 @@ func (dicts *Dictionaries) Update(ctx context.Context, code string, input Dictio
 		return nil, err
 	}
 	row.Names, row.Remark = names, input.Remark
+	dicts.invalidate(code)
 	return row, nil
 }
 
@@ -254,13 +372,17 @@ func (dicts *Dictionaries) Delete(ctx context.Context, code string) error {
 	if err != nil {
 		return err
 	}
-	return dicts.kit.DB().Transaction(ctx, func(tx *oro.DB) error {
+	err = dicts.kit.DB().Transaction(ctx, func(tx *oro.DB) error {
 		if _, err := tx.Use[model.DictionaryItem]().Where("Dict", code).Delete(ctx); err != nil {
 			return err
 		}
 		_, err := tx.Use[model.Dictionary]().Where("ID", row.ID).Delete(ctx)
 		return err
 	})
+	if err == nil {
+		dicts.invalidate(code)
+	}
+	return err
 }
 
 // declared returns the entries a module declares for a dictionary, by value.
@@ -314,6 +436,9 @@ func (dicts *Dictionaries) SaveItem(ctx context.Context, code, value string, inp
 		}
 		row := &model.DictionaryItem{Dict: code, Value: value, Labels: labels, Tone: input.Tone, Sort: input.Sort, Enabled: input.Enabled}
 		_, err = dicts.kit.DB().Use[model.DictionaryItem]().Create(ctx, row)
+		if err == nil {
+			dicts.invalidate(code)
+		}
 		return value, err
 	}
 	row, err := dicts.stored(ctx, code, value)
@@ -331,9 +456,15 @@ func (dicts *Dictionaries) SaveItem(ctx context.Context, code, value string, inp
 	if row == nil {
 		row = &model.DictionaryItem{Dict: code, Value: value, Labels: labels, Tone: input.Tone, Sort: input.Sort, Enabled: input.Enabled}
 		_, err = dicts.kit.DB().Use[model.DictionaryItem]().Create(ctx, row)
+		if err == nil {
+			dicts.invalidate(code)
+		}
 		return value, err
 	}
 	_, err = dicts.kit.DB().Use[model.DictionaryItem]().Where("ID", row.ID).Update(ctx, oro.Map{"Labels": labels, "Tone": input.Tone, "Sort": input.Sort, "Enabled": input.Enabled})
+	if err == nil {
+		dicts.invalidate(code)
+	}
 	return value, err
 }
 
@@ -347,6 +478,9 @@ func (dicts *Dictionaries) ResetItem(ctx context.Context, code, value string) er
 		return dictionaryInvalid("", "not_builtin", "Only an entry a module declares has a default to restore")
 	}
 	_, err = dicts.kit.DB().Use[model.DictionaryItem]().Where("Dict", code).Where("Value", value).Delete(ctx)
+	if err == nil {
+		dicts.invalidate(code)
+	}
 	return err
 }
 
@@ -368,6 +502,9 @@ func (dicts *Dictionaries) DeleteItem(ctx context.Context, code, value string) e
 		return dictionaryMissing("item_missing", "The entry does not exist")
 	}
 	_, err = dicts.kit.DB().Use[model.DictionaryItem]().Where("ID", row.ID).Delete(ctx)
+	if err == nil {
+		dicts.invalidate(code)
+	}
 	return err
 }
 
@@ -387,7 +524,7 @@ func (dicts *Dictionaries) Order(ctx context.Context, code string, values []stri
 	for _, row := range rows {
 		byValue[row.Value] = row
 	}
-	return dicts.kit.DB().Transaction(ctx, func(tx *oro.DB) error {
+	err = dicts.kit.DB().Transaction(ctx, func(tx *oro.DB) error {
 		for index, value := range values {
 			sort := (index + 1) * 10
 			if row := byValue[value]; row != nil {
@@ -409,4 +546,8 @@ func (dicts *Dictionaries) Order(ctx context.Context, code string, values []stri
 		}
 		return nil
 	})
+	if err == nil {
+		dicts.invalidate(code)
+	}
+	return err
 }

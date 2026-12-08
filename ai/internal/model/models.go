@@ -300,6 +300,7 @@ func (Usage) Define(schema *oro.SchemaBuilder) {
 	schema.Field("TTFTMs").BigInt().Default(0)
 	schema.Field("Duration").BigInt().Default(0)
 	schema.Field("Error").Text().Nullable()
+	schema.Index("ai_usage_created_at", "CreatedAt")
 }
 
 type Approval struct {

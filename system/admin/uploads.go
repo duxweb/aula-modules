@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -180,14 +181,7 @@ func (state *storageState) receiveUpload(ctx *route.Context) error {
 			return ctx.Error(http.StatusBadRequest, err)
 		}
 		ctx.Request().Body = http.MaxBytesReader(ctx.Response(), ctx.Request().Body, record.Size)
-		data, err := io.ReadAll(ctx.Request().Body)
-		if err != nil || int64(len(data)) != record.Size {
-			return ctx.Error(http.StatusBadRequest, "Uploaded size does not match the ticket")
-		}
-		if isInlineImage(record.Type) && http.DetectContentType(data) != record.Type {
-			return ctx.Error(http.StatusBadRequest, "Uploaded content does not match the image type")
-		}
-		if err := disk.PutBytes(ctx.Context(), stagingPath(record), data, storage.ContentType(record.Type)); err != nil {
+		if err := streamUpload(ctx, disk, stagingPath(record), record, ctx.Request().Body, "Uploaded size does not match the ticket", "Uploaded content does not match the image type"); err != nil {
 			return err
 		}
 		ctx.Response().WriteHeader(http.StatusNoContent)
@@ -288,6 +282,62 @@ func withMultipartUpload(ctx *route.Context, settings service.UploadSettings, ha
 	return handle(uploadInput{Name: header.Filename, Size: header.Size, Type: header.Header.Get("Content-Type")}, file)
 }
 
+var errUploadSizeMismatch = errors.New("uploaded size does not match expected length")
+
+type boundedUploadReader struct {
+	r     io.Reader
+	limit int64
+	read  int64
+}
+
+func (b *boundedUploadReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.read += int64(n)
+	if b.read > b.limit {
+		return 0, errUploadSizeMismatch
+	}
+	return n, err
+}
+
+func streamUpload(ctx *route.Context, disk storage.Disk, targetPath string, record *model.UploadedFile, src io.Reader, sizeMsg, typeMsg string) error {
+	sniffLimit := int64(512)
+	if record.Size+1 < sniffLimit {
+		sniffLimit = record.Size + 1
+	}
+	prefix, err := io.ReadAll(io.LimitReader(src, sniffLimit))
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return ctx.Error(http.StatusBadRequest, sizeMsg)
+		}
+		return ctx.Error(http.StatusBadRequest, sizeMsg)
+	}
+	if int64(len(prefix)) > record.Size {
+		return ctx.Error(http.StatusBadRequest, sizeMsg)
+	}
+	if isInlineImage(record.Type) && http.DetectContentType(prefix) != record.Type {
+		return ctx.Error(http.StatusBadRequest, typeMsg)
+	}
+	remaining := record.Size - int64(len(prefix)) + 1
+	counter := &boundedUploadReader{
+		r:     io.MultiReader(bytes.NewReader(prefix), io.LimitReader(src, remaining)),
+		limit: record.Size,
+	}
+	if err := disk.Put(ctx.Context(), targetPath, counter, storage.ContentType(record.Type)); err != nil {
+		_ = disk.Delete(ctx.Context(), targetPath)
+		var maxErr *http.MaxBytesError
+		if errors.Is(err, errUploadSizeMismatch) || errors.As(err, &maxErr) {
+			return ctx.Error(http.StatusBadRequest, sizeMsg)
+		}
+		return err
+	}
+	if counter.read != record.Size {
+		_ = disk.Delete(ctx.Context(), targetPath)
+		return ctx.Error(http.StatusBadRequest, sizeMsg)
+	}
+	return nil
+}
+
 func readUpload(ctx *route.Context, record *model.UploadedFile, file io.Reader) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(file, record.Size+1))
 	if err != nil {
@@ -310,11 +360,7 @@ func (state *storageState) upload(ctx *route.Context) error {
 		if err != nil {
 			return ctx.Error(http.StatusBadRequest, err)
 		}
-		data, err := readUpload(ctx, record, file)
-		if err != nil {
-			return err
-		}
-		if err := disk.PutBytes(ctx.Context(), record.Path, data, storage.ContentType(record.Type)); err != nil {
+		if err := streamUpload(ctx, disk, record.Path, record, file, "Uploaded content does not match its metadata", "Uploaded content does not match its metadata"); err != nil {
 			return err
 		}
 		record.Completed = true

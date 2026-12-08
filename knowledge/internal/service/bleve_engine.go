@@ -481,7 +481,7 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 	}
 	if len(allowedBases) == 0 {
 		dur := time.Since(start).Milliseconds()
-		state.recordSearchLog(ctx, input, qText, nil, dur)
+		state.enqueueSearchTelemetry(input, qText, nil, dur)
 		return &SearchResponse{Items: []SearchHit{}, Total: 0, DurationMS: dur, Engine: "bleve-bm25"}, nil
 	}
 
@@ -550,7 +550,7 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 	}
 	if len(res.Hits) == 0 {
 		dur := time.Since(start).Milliseconds()
-		state.recordSearchLog(ctx, input, qText, nil, dur)
+		state.enqueueSearchTelemetry(input, qText, nil, dur)
 		return &SearchResponse{Items: []SearchHit{}, Total: 0, DurationMS: dur, Engine: "bleve-bm25"}, nil
 	}
 
@@ -633,8 +633,7 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 		})
 	}
 	dur := time.Since(start).Milliseconds()
-	state.incrementChunkHitCounts(ctx, items)
-	state.recordSearchLog(ctx, input, qText, items, dur)
+	state.enqueueSearchTelemetry(input, qText, items, dur)
 	return &SearchResponse{
 		Items:      items,
 		Total:      len(items),
@@ -643,50 +642,211 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 	}, nil
 }
 
-func (state *Service) incrementChunkHitCounts(ctx context.Context, items []SearchHit) {
-	if state.Kit == nil || state.Kit.DB() == nil || len(items) == 0 {
-		return
-	}
-	db := state.Kit.DB()
-	placeholders := make([]string, 0, len(items))
-	args := make([]any, 0, len(items))
-	for _, item := range items {
-		if item.ChunkID == 0 {
-			continue
-		}
-		placeholders = append(placeholders, "?")
-		args = append(args, item.ChunkID)
-	}
-	if len(args) == 0 {
-		return
-	}
-	table := db.TableName("knowledge_chunks")
-	_, _ = db.Raw("UPDATE "+table+" SET hit_count = hit_count + 1 WHERE id IN ("+strings.Join(placeholders, ",")+")", args...).Exec(ctx)
+const (
+	telemetryQueueSize  = 256
+	telemetryBatchLimit = 64
+)
+
+type searchTelemetryEvent struct {
+	chunkIDs []uint64
+	log      *model.SearchLog
+	flush    chan struct{}
 }
 
-func (state *Service) recordSearchLog(ctx context.Context, input SearchInput, qText string, items []SearchHit, durationMS int64) {
-	if state.Kit == nil || state.Kit.DB() == nil || qText == "" {
+type searchTelemetry struct {
+	mu     sync.Mutex
+	ch     chan searchTelemetryEvent
+	closed bool
+	wg     sync.WaitGroup
+}
+
+func (state *Service) enqueueSearchTelemetry(input SearchInput, qText string, items []SearchHit, durationMS int64) {
+	if state == nil || state.Kit == nil || state.Kit.DB() == nil {
 		return
 	}
-	source := strings.TrimSpace(input.Source)
-	if source == "" {
-		source = "api"
-	}
-	if len(qText) > 512 {
-		qText = string([]rune(qText)[:min(len([]rune(qText)), 512)])
-	}
-	var topScore float64
+	var chunkIDs []uint64
 	if len(items) > 0 {
-		topScore = items[0].Score
+		chunkIDs = make([]uint64, 0, len(items))
+		for _, item := range items {
+			if item.ChunkID > 0 {
+				chunkIDs = append(chunkIDs, item.ChunkID)
+			}
+		}
 	}
-	_, _ = state.Kit.DB().Use[model.SearchLog]().Create(ctx, &model.SearchLog{
-		KnowledgeBaseID: input.KnowledgeBaseID,
-		Query:           qText,
-		HitCount:        len(items),
-		TopScore:        topScore,
-		DurationMS:      durationMS,
-		Source:          source,
-	})
+	var logEntry *model.SearchLog
+	if qText != "" {
+		source := strings.TrimSpace(input.Source)
+		if source == "" {
+			source = "api"
+		}
+		if len(qText) > 512 {
+			qText = string([]rune(qText)[:min(len([]rune(qText)), 512)])
+		}
+		var topScore float64
+		if len(items) > 0 {
+			topScore = items[0].Score
+		}
+		logEntry = &model.SearchLog{
+			KnowledgeBaseID: input.KnowledgeBaseID,
+			Query:           qText,
+			HitCount:        len(items),
+			TopScore:        topScore,
+			DurationMS:      durationMS,
+			Source:          source,
+		}
+	}
+	if len(chunkIDs) == 0 && logEntry == nil {
+		return
+	}
+
+	state.telemetry.mu.Lock()
+	if state.telemetry.closed {
+		state.telemetry.mu.Unlock()
+		return
+	}
+	if state.telemetry.ch == nil {
+		state.telemetry.ch = make(chan searchTelemetryEvent, telemetryQueueSize)
+		ch := state.telemetry.ch
+		state.telemetry.wg.Add(1)
+		go state.runTelemetryWorker(ch)
+	}
+	select {
+	case state.telemetry.ch <- searchTelemetryEvent{chunkIDs: chunkIDs, log: logEntry}:
+	default:
+		// Drop telemetry when buffer is saturated so concurrent RAG reads never stall.
+	}
+	state.telemetry.mu.Unlock()
+}
+
+// Flush waits until all previously enqueued search telemetry events have been persisted.
+func (state *Service) Flush(ctx context.Context) error {
+	if state == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	done := make(chan struct{})
+	for {
+		state.telemetry.mu.Lock()
+		if state.telemetry.closed || state.telemetry.ch == nil {
+			state.telemetry.mu.Unlock()
+			return nil
+		}
+		select {
+		case state.telemetry.ch <- searchTelemetryEvent{flush: done}:
+			state.telemetry.mu.Unlock()
+			select {
+			case <-done:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		default:
+			state.telemetry.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}
+}
+
+func (state *Service) stopTelemetry() {
+	if state == nil {
+		return
+	}
+	state.telemetry.mu.Lock()
+	if state.telemetry.closed {
+		state.telemetry.mu.Unlock()
+		return
+	}
+	state.telemetry.closed = true
+	if state.telemetry.ch != nil {
+		close(state.telemetry.ch)
+	}
+	state.telemetry.mu.Unlock()
+	state.telemetry.wg.Wait()
+}
+
+func (state *Service) runTelemetryWorker(ch <-chan searchTelemetryEvent) {
+	defer state.telemetry.wg.Done()
+	for first := range ch {
+		batch := make([]searchTelemetryEvent, 1, telemetryBatchLimit)
+		batch[0] = first
+	drain:
+		for len(batch) < telemetryBatchLimit {
+			select {
+			case ev, ok := <-ch:
+				if !ok {
+					break drain
+				}
+				batch = append(batch, ev)
+			default:
+				break drain
+			}
+		}
+		state.persistTelemetryBatch(batch)
+		for _, ev := range batch {
+			if ev.flush != nil {
+				close(ev.flush)
+			}
+		}
+	}
+}
+
+func (state *Service) persistTelemetryBatch(batch []searchTelemetryEvent) {
+	if state.Kit == nil || state.Kit.DB() == nil || len(batch) == 0 {
+		return
+	}
+	hits := make(map[uint64]int64)
+	logs := make([]*model.SearchLog, 0, len(batch))
+	for _, ev := range batch {
+		for _, cid := range ev.chunkIDs {
+			hits[cid]++
+		}
+		if ev.log != nil {
+			logs = append(logs, ev.log)
+		}
+	}
+	if len(hits) == 0 && len(logs) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	db := state.Kit.DB()
+
+	if len(hits) > 0 {
+		byDelta := make(map[int64][]uint64)
+		for cid, delta := range hits {
+			byDelta[delta] = append(byDelta[delta], cid)
+		}
+		table := db.TableName("knowledge_chunks")
+		for delta, ids := range byDelta {
+			placeholders := make([]string, len(ids))
+			args := make([]any, 0, len(ids)+1)
+			args = append(args, delta)
+			for i, id := range ids {
+				placeholders[i] = "?"
+				args = append(args, id)
+			}
+			_, _ = db.Raw("UPDATE "+table+" SET hit_count = hit_count + ? WHERE id IN ("+strings.Join(placeholders, ",")+")", args...).Exec(ctx)
+		}
+	}
+
+	if len(logs) == 1 {
+		_, _ = db.Use[model.SearchLog]().Create(ctx, logs[0])
+	} else if len(logs) > 1 {
+		_ = db.Transaction(ctx, func(tx *oro.DB) error {
+			for _, entry := range logs {
+				if _, err := tx.Use[model.SearchLog]().Create(ctx, entry); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
 }
 
 func (state *Service) resolveSearchBaseIDs(ctx context.Context, single uint64, multi []uint64, scope, scopeID string) ([]uint64, error) {

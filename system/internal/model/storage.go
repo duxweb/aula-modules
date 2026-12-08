@@ -71,12 +71,12 @@ func (UploadedFile) Define(s *oro.SchemaBuilder) {
 	s.Field("DepartmentID").UnsignedBigInt().Default(0).Index()
 	s.Field("FolderID").UnsignedBigInt().Default(0).Index()
 	s.Field("ExpiresAt").BigInt().Index()
-	s.Field("UploadedAt").BigInt().Default(0)
-	s.Field("Completed").Bool().Default(false)
+	s.Field("UploadedAt").BigInt().Default(0).Index()
+	s.Field("Completed").Bool().Default(false).Index()
 	s.Field("Backend").Bool().Default(false)
 	s.Field("Private").Bool().Default(false)
 	s.Field("Exclusive").Bool().Default(false)
-	s.Field("Retired").Bool().Default(false)
+	s.Field("Retired").Bool().Default(false).Index()
 }
 
 type FileReference struct {

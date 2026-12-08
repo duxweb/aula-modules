@@ -250,6 +250,9 @@ func TestSearchHitCountAndSearchLogs(t *testing.T) {
 		}
 	}
 
+	if err := svc.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
 	chunks, err := svc.Kit.DB().Use[model.Chunk]().Where("DocumentID", docRes.Document.ID).Get(ctx)
 	if err != nil || len(chunks) == 0 {
 		t.Fatalf("load chunks: %v len=%d", err, len(chunks))
@@ -271,6 +274,9 @@ func TestSearchHitCountAndSearchLogs(t *testing.T) {
 		t.Fatalf("expected 0 hits, got %d", len(zeroRes.Items))
 	}
 
+	if err := svc.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
 	logs, err := svc.Kit.DB().Use[model.SearchLog]().OrderByDesc("ID").Get(ctx)
 	if err != nil {
 		t.Fatal(err)

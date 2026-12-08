@@ -198,6 +198,7 @@ func (Log) Define(s *oro.SchemaBuilder) {
 	s.Field("Action").String().Size(255)
 	s.Field("IP").String().Size(128)
 	s.Field("Success").Bool()
+	s.Index("system_logs_created_at", "CreatedAt")
 }
 
 // Language is what an administrator changed about a language, or a language

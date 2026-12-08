@@ -30,6 +30,7 @@ func (state *controller) search(ctx *route.Context) error {
 }
 
 func (state *controller) listSearchLogs(ctx *route.Context) error {
+	_ = state.Flush(ctx.Context())
 	baseID := ctx.Query[uint64]("knowledge_base_id")
 	zeroHitRaw := strings.ToLower(strings.TrimSpace(ctx.Query[string]("zero_hit")))
 	zeroHit := zeroHitRaw == "true" || zeroHitRaw == "1"

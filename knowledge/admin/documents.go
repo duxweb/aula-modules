@@ -814,6 +814,7 @@ func (state *controller) deleteDocument(ctx *route.Context) error {
 }
 
 func (state *controller) listChunks(ctx *route.Context) error {
+	_ = state.Flush(ctx.Context())
 	docID := ctx.Param[uint64]("id")
 	keyword := strings.TrimSpace(ctx.Query[string]("keyword"))
 	page, size := max(ctx.Query[int]("page"), 1), ctx.Query[int]("pageSize")

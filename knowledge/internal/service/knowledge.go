@@ -23,6 +23,7 @@ type Service struct {
 	Index            *BleveEngine
 	IndexPath        string
 	FetchWebPageFunc func(ctx context.Context, rawURL string) (string, string, error)
+	telemetry        searchTelemetry
 }
 
 func (state *Service) fetchWebPage(ctx context.Context, rawURL string) (string, string, error) {
@@ -116,6 +117,7 @@ func (state *Service) ListScopes(ctx context.Context) ([]contract.ScopeSpec, err
 }
 
 func (state *Service) Close() error {
+	state.stopTelemetry()
 	if state.Index == nil {
 		return nil
 	}

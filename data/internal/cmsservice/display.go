@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -36,6 +37,7 @@ func (s *Service) AdminList(ctx context.Context, slug string, in EntryQuery) ([]
 		return rows, result.Total, nil
 	}
 	fields := fieldMap(col.Fields)
+	resourceCache := map[string]map[uint64]map[string]any{}
 	for _, column := range col.ListColumns() {
 		if column.Visible != nil && !*column.Visible {
 			continue
@@ -43,7 +45,7 @@ func (s *Service) AdminList(ctx context.Context, slug string, in EntryQuery) ([]
 		f := fields[column.Key]
 		switch f.Type {
 		case "relation":
-			if err := s.relationLabels(ctx, rows, f); err != nil {
+			if err := s.relationLabels(ctx, rows, f, resourceCache); err != nil {
 				return nil, 0, err
 			}
 		case "file", "image":
@@ -106,7 +108,7 @@ func attachmentDisplay(value any) (string, string) {
 
 // Batch content references under the target collection's own read scope. A missing
 // or inaccessible target keeps its stored id, which already belongs to the source row.
-func (s *Service) relationLabels(ctx context.Context, rows []map[string]any, field model.FieldSchema) error {
+func (s *Service) relationLabels(ctx context.Context, rows []map[string]any, field model.FieldSchema, resourceCache map[string]map[uint64]map[string]any) error {
 	rel := field.Relation
 	if rel == nil {
 		return nil
@@ -163,21 +165,71 @@ func (s *Service) relationLabels(ctx context.Context, rows []map[string]any, fie
 		if e != nil {
 			return e
 		}
+		cached := resourceCache[rel.Resource]
+		if cached == nil {
+			cached = make(map[uint64]map[string]any, len(ids))
+			resourceCache[rel.Resource] = cached
+		}
+		missing := make([]uint64, 0, len(ids))
 		for id := range ids {
-			// A resource may have independent detail ACLs. Use its authenticated show route.
+			if _, ok := cached[id]; !ok {
+				missing = append(missing, id)
+			}
+		}
+		sort.Slice(missing, func(i, j int) bool { return missing[i] < missing[j] })
+
+		// Batch-fetch via list endpoint with ?ids= when resolving multiple missing IDs.
+		if len(missing) > 1 {
+			idParts := make([]string, len(missing))
+			for i, id := range missing {
+				idParts[i] = strconv.FormatUint(id, 10)
+			}
+			batchReq, _ := json.Marshal(aula.AdminAPIGetInput{
+				Path: "/api/admin/" + rel.Resource,
+				Query: map[string]string{
+					"ids":      strings.Join(idParts, ","),
+					"pageSize": strconv.Itoa(len(missing)),
+				},
+			})
+			if response, err := info.Invoke(ctx, batchReq); err == nil {
+				var result aula.AdminAPIResponse
+				if json.Unmarshal(response, &result) == nil && result.OK {
+					for _, rec := range extractRelationRecords(result.Body) {
+						if recID, ok := extractRelationRecordID(rec); ok && ids[recID] {
+							cached[recID] = rec
+						}
+					}
+				}
+			}
+		}
+
+		// Fall back to authenticated show route only for IDs not satisfied by batch/cache.
+		for _, id := range missing {
+			if _, ok := cached[id]; ok {
+				continue
+			}
 			request, _ := json.Marshal(aula.AdminAPIGetInput{Path: "/api/admin/" + rel.Resource + "/" + strconv.FormatUint(id, 10)})
-			response, e := info.Invoke(ctx, request)
+			response, err := info.Invoke(ctx, request)
 			var result aula.AdminAPIResponse
-			if e != nil || json.Unmarshal(response, &result) != nil || !result.OK {
+			if err != nil || json.Unmarshal(response, &result) != nil || !result.OK {
+				cached[id] = nil
 				continue
 			}
 			record, _ := result.Body.(map[string]any)
 			if inner, ok := record["data"].(map[string]any); ok {
 				record = inner
 			}
-			fields := []string{rel.LabelField}
-			if rel.LabelField == "" {
-				fields = []string{"title", "name", "label"}
+			cached[id] = record
+		}
+
+		fields := []string{rel.LabelField}
+		if rel.LabelField == "" {
+			fields = []string{"title", "name", "label"}
+		}
+		for id := range ids {
+			record := cached[id]
+			if record == nil {
+				continue
 			}
 			for _, key := range fields {
 				if v := record[key]; strScalar(v) {
@@ -194,4 +246,59 @@ func (s *Service) relationLabels(ctx context.Context, rows []map[string]any, fie
 		}
 	}
 	return nil
+}
+
+func extractRelationRecords(body any) []map[string]any {
+	var rawList []any
+	switch v := body.(type) {
+	case []any:
+		rawList = v
+	case map[string]any:
+		switch d := v["data"].(type) {
+		case []any:
+			rawList = d
+		case map[string]any:
+			if items, ok := d["items"].([]any); ok {
+				rawList = items
+			} else if rows, ok := d["rows"].([]any); ok {
+				rawList = rows
+			}
+		}
+	}
+	if len(rawList) == 0 {
+		return nil
+	}
+	out := make([]map[string]any, 0, len(rawList))
+	for _, item := range rawList {
+		if m, ok := item.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func extractRelationRecordID(record map[string]any) (uint64, bool) {
+	raw, ok := record["id"]
+	if !ok || raw == nil {
+		return 0, false
+	}
+	switch v := raw.(type) {
+	case float64:
+		if v > 0 {
+			return uint64(v), true
+		}
+	case int64:
+		if v > 0 {
+			return uint64(v), true
+		}
+	case uint64:
+		if v > 0 {
+			return v, true
+		}
+	case string:
+		if id, err := strconv.ParseUint(strings.TrimSpace(v), 10, 64); err == nil && id > 0 {
+			return id, true
+		}
+	}
+	return 0, false
 }
