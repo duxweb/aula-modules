@@ -987,6 +987,67 @@ func (state *Service) UpdateDocumentFields(ctx context.Context, id uint64, input
 	return doc, nil
 }
 
+// ReconcileDocumentIndex deterministically reconciles a single document's Bleve
+// index entries against SQL truth. Existing entries for docID are always cleared
+// first. When the document is enabled in an enabled knowledge base and has
+// enabled SQL chunks, those chunks are re-indexed into Bleve; if the document
+// had previously failed after SQL chunks were persisted (Status == "failed"),
+// its status is restored to "ready" with Error cleared.
+func (state *Service) ReconcileDocumentIndex(ctx context.Context, docID uint64) (int, error) {
+	if state == nil || state.Kit == nil {
+		return 0, errors.New("knowledge: service is unavailable")
+	}
+	doc, err := state.Kit.DB().Use[model.Document]().Where("ID", docID).First(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if doc == nil {
+		if state.Index != nil {
+			_ = state.Index.DeleteByField("doc_id", strconv.FormatUint(docID, 10))
+		}
+		return 0, ErrDocumentNotFound
+	}
+	if state.Index == nil {
+		return 0, nil
+	}
+	if err := state.Index.DeleteByField("doc_id", strconv.FormatUint(doc.ID, 10)); err != nil {
+		return 0, fmt.Errorf("clear search index for doc %d: %w", doc.ID, err)
+	}
+	base, err := state.Kit.DB().Use[model.KnowledgeBase]().Where("ID", doc.KnowledgeBaseID).First(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if base == nil || !base.Enabled || !doc.Enabled {
+		return 0, nil
+	}
+	if doc.Status != "ready" && doc.Status != "failed" {
+		return 0, nil
+	}
+	chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).Where("Enabled", true).OrderBy("Seq").Get(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if doc.Status == "failed" && len(chunks) == 0 {
+		return 0, nil
+	}
+	title := doc.Title
+	if title == "" {
+		title = doc.Filename
+	}
+	if err := state.Index.IndexChunks(chunks, base.Scope, base.ScopeID, title, doc.SourceType, ParseDocumentTags(doc.Tags)...); err != nil {
+		return 0, fmt.Errorf("reindex doc %d: %w", doc.ID, err)
+	}
+	if doc.Status == "failed" {
+		if _, err := state.Kit.DB().Use[model.Document]().Where("ID", doc.ID).Update(ctx, oro.Map{
+			"Status": "ready",
+			"Error":  "",
+		}); err != nil {
+			return len(chunks), err
+		}
+	}
+	return len(chunks), nil
+}
+
 // BatchDocuments executes enable, disable, delete, or move on a batch of documents with SQL + Bleve consistency.
 func (state *Service) BatchDocuments(ctx context.Context, action string, ids []uint64, targetBaseID uint64) (int, error) {
 	action = strings.ToLower(strings.TrimSpace(action))

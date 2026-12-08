@@ -187,3 +187,114 @@ func TestUpdateDocumentFieldsPropagatesBleveError(t *testing.T) {
 		t.Fatal("expected UpdateDocumentFields to return Bleve error instead of silently succeeding")
 	}
 }
+
+func TestReconcileDocumentIndexFromSQL(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	db, err := aula.OpenDatabase(ctx, root, setup.DatabaseConfig{
+		Driver: "sqlite",
+		DSN:    filepath.Join(root, "reconcile.sqlite"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close(ctx) })
+	if err := db.Register(&model.KnowledgeBase{}, &model.Document{}, &model.Chunk{}, &model.SearchLog{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	app := aula.New().Database(db)
+	if err := app.Freeze(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Runa().Shutdown(ctx) })
+
+	idx, err := OpenBleveEngine(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{Kit: app.Kit(), Index: idx}
+	t.Cleanup(func() { _ = svc.Close() })
+
+	base, err := db.Use[model.KnowledgeBase]().Create(ctx, &model.KnowledgeBase{Name: "Reconcile KB", Scope: "general", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := svc.IngestText(ctx, base, "Recovery Guide", "# Recovery\n\nDeterministic quantum reconciliation token alpha99.", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Simulate Bleve index drift (entries deleted out-of-band while SQL is intact).
+	if err := svc.Index.DeleteByField("doc_id", fmt.Sprintf("%d", doc.ID)); err != nil {
+		t.Fatal(err)
+	}
+	drifted, err := svc.Search(ctx, SearchInput{KnowledgeBaseID: base.ID, Query: "alpha99"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if drifted.Total != 0 {
+		t.Fatalf("expected 0 hits after Bleve drift, got %d", drifted.Total)
+	}
+
+	indexed, err := svc.ReconcileDocumentIndex(ctx, doc.ID)
+	if err != nil {
+		t.Fatalf("ReconcileDocumentIndex failed: %v", err)
+	}
+	if indexed == 0 {
+		t.Fatal("expected at least 1 chunk re-indexed")
+	}
+	recovered, err := svc.Search(ctx, SearchInput{KnowledgeBaseID: base.ID, Query: "alpha99"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered.Total == 0 {
+		t.Fatal("expected search hit after ReconcileDocumentIndex")
+	}
+
+	// 2. Simulate a document marked failed after Bleve indexing failed with SQL chunks intact.
+	if err := svc.Index.DeleteByField("doc_id", fmt.Sprintf("%d", doc.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Use[model.Document]().Where("ID", doc.ID).Update(ctx, map[string]any{
+		"Status": "failed",
+		"Error":  "simulated bleve write failure",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	indexed, err = svc.ReconcileDocumentIndex(ctx, doc.ID)
+	if err != nil {
+		t.Fatalf("ReconcileDocumentIndex on failed doc returned error: %v", err)
+	}
+	if indexed == 0 {
+		t.Fatal("expected chunks re-indexed for failed document")
+	}
+	reloaded, err := db.Use[model.Document]().Where("ID", doc.ID).First(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Status != "ready" || reloaded.Error != "" {
+		t.Fatalf("expected document restored to ready with empty error, got status=%q error=%q", reloaded.Status, reloaded.Error)
+	}
+
+	// 3. Disabled document in SQL must have its Bleve entries purged.
+	if _, err := db.Use[model.Document]().Where("ID", doc.ID).Update(ctx, map[string]any{"Enabled": false}); err != nil {
+		t.Fatal(err)
+	}
+	indexed, err = svc.ReconcileDocumentIndex(ctx, doc.ID)
+	if err != nil {
+		t.Fatalf("ReconcileDocumentIndex on disabled doc failed: %v", err)
+	}
+	if indexed != 0 {
+		t.Fatalf("expected 0 chunks indexed for disabled doc, got %d", indexed)
+	}
+	afterDisable, err := svc.Search(ctx, SearchInput{KnowledgeBaseID: base.ID, Query: "alpha99"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterDisable.Total != 0 {
+		t.Fatalf("expected 0 hits after reconciling disabled doc, got %d", afterDisable.Total)
+	}
+}

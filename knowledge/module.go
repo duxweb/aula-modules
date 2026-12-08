@@ -108,4 +108,14 @@ func (module Module) Register(_ context.Context, kit *aula.Kit) error {
 	return kit.Assets(assets)
 }
 
+var _ aula.ModuleShutdown = Module{}
+
 func (Module) Boot(ctx context.Context, kit *aula.Kit) error { return moduleevent.Boot(ctx, kit) }
+
+func (Module) Shutdown(_ context.Context, kit *aula.Kit) error {
+	state, err := service.FromKit(kit)
+	if err != nil {
+		return nil
+	}
+	return state.Close()
+}
