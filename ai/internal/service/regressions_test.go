@@ -26,7 +26,6 @@ import (
 
 func setupAIRegressionService(t *testing.T) *Service {
 	t.Helper()
-	t.Setenv("AULA_AI_ENCRYPTION_KEY", "test-encryption-key-for-regressions-32b")
 	ctx := context.Background()
 	root := t.TempDir()
 	db, err := aula.OpenDatabase(ctx, root, setup.DatabaseConfig{
@@ -59,10 +58,7 @@ func TestSearchEngineHiddenCiphertextAndDraftOriginCheck(t *testing.T) {
 	ctx := context.Background()
 	svc := setupAIRegressionService(t)
 
-	enc, err := svc.Secrets.Encrypt("sk-secret-search-key")
-	if err != nil {
-		t.Fatal(err)
-	}
+	enc := "sk-secret-search-key"
 	created, err := svc.Kit.DB().Use[model.SearchEngine]().Create(ctx, &model.SearchEngine{
 		Name:             "Custom Search",
 		Driver:           "tavily",
@@ -204,10 +200,7 @@ func TestLazyFailoverInitializationAndRecentGlobalUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	encKey, err := svc.Secrets.Encrypt("sk-lazy-key")
-	if err != nil {
-		t.Fatal(err)
-	}
+	encKey := "sk-lazy-key"
 	prov, err := svc.Kit.DB().Use[model.Provider]().Create(ctx, &model.Provider{
 		Name:             "LazyProv",
 		Protocol:         "lazy_stub",

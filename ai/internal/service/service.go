@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/duxweb/aula"
-	"github.com/duxweb/aula-modules/ai/internal/secret"
 	runaai "github.com/duxweb/runa/ai"
 	aisearch "github.com/duxweb/runa/ai/search"
 	aistore "github.com/duxweb/runa/ai/session/orostore"
@@ -20,7 +19,6 @@ type Service struct {
 	Search      *aisearch.Registry
 	Sessions    *aistore.Store
 	Checkpoints *aistore.Checkpoints
-	Secrets     *secret.Codec
 	// Discovery bounds remote model listing; zero values use the defaults.
 	Discovery DiscoveryOptions
 	// CatalogURL overrides the models.dev catalog URL (defaults to DefaultCatalogURL).
@@ -42,21 +40,12 @@ type Service struct {
 }
 
 func New(kit *aula.Kit) (*Service, error) {
-	root := ""
-	if kit.Setup() != nil {
-		root = kit.Setup().Root()
-	}
-	secrets, err := secret.Load(root)
-	if err != nil {
-		return nil, err
-	}
 	svc := &Service{
 		Kit:         kit,
 		Models:      runaai.NewRegistry(),
 		Search:      aisearch.NewRegistry(),
 		Sessions:    &aistore.Store{DB: kit.DB()},
 		Checkpoints: &aistore.Checkpoints{DB: kit.DB()},
-		Secrets:     secrets,
 		router:      newModelRouterState(),
 		rpm:         newRPMLimiter(),
 	}

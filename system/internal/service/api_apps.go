@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -25,22 +24,15 @@ type cachedAPIApp struct {
 
 // APIAppService manages system_api_apps and resolves apps for kit.API() with an in-memory cache.
 type APIAppService struct {
-	kit   *aula.Kit
-	codec *SecretCodec
+	kit *aula.Kit
 
 	mu    sync.RWMutex
 	cache map[string]cachedAPIApp
 }
 
 func NewAPIApps(kit *aula.Kit) (*APIAppService, error) {
-	root := strings.TrimSpace(os.Getenv("AULA_ROOT"))
-	codec, err := LoadSecretCodec(root)
-	if err != nil {
-		return nil, err
-	}
 	return &APIAppService{
 		kit:   kit,
-		codec: codec,
 		cache: make(map[string]cachedAPIApp),
 	}, nil
 }
@@ -83,10 +75,7 @@ func (s *APIAppService) ResolveApp(ctx context.Context, appKey string) (*aula.AP
 		s.mu.Unlock()
 		return nil, nil
 	}
-	plainSecret, err := s.codec.Decrypt(row.SecretCiphertext)
-	if err != nil {
-		return nil, err
-	}
+	plainSecret := strings.TrimSpace(row.SecretCiphertext)
 	resolved := &aula.APIApp{
 		ID:             row.ID,
 		Name:           row.Name,
@@ -136,7 +125,7 @@ type APIAppView struct {
 }
 
 func (s *APIAppService) ToView(row *model.APIApp, reveal bool, requests7d int64) APIAppView {
-	plain, _ := s.codec.Decrypt(row.SecretCiphertext)
+	plain := strings.TrimSpace(row.SecretCiphertext)
 	origins := parseStringList(row.AllowedOrigins)
 	if origins == nil {
 		origins = []string{}
@@ -185,7 +174,7 @@ func (s *APIAppService) Create(ctx context.Context, input APIAppInput) (APIAppVi
 	if name == "" {
 		return APIAppView{}, &APIAppError{Status: http.StatusUnprocessableEntity, Message: "Application name is required"}
 	}
-	appKey, plainSecret, ciphertext, err := GenerateAPIAppCredentials(s.codec)
+	appKey, plainSecret, err := GenerateAPIAppCredentials()
 	if err != nil {
 		return APIAppView{}, err
 	}
@@ -208,7 +197,7 @@ func (s *APIAppService) Create(ctx context.Context, input APIAppInput) (APIAppVi
 	row := &model.APIApp{
 		Name:             name,
 		AppKey:           appKey,
-		SecretCiphertext: ciphertext,
+		SecretCiphertext: plainSecret,
 		Enabled:          enabled,
 		RateLimitRPM:     rpm,
 		AllowedOrigins:   encodeStringList(normalizeListInput(input.AllowedOrigins)),
@@ -293,16 +282,16 @@ func (s *APIAppService) ResetSecret(ctx context.Context, id uint64) (APIAppView,
 	if existing == nil {
 		return APIAppView{}, &APIAppError{Status: http.StatusNotFound, Message: "API application not found"}
 	}
-	plain, ciphertext, err := GenerateAPISecret(s.codec)
+	plain, err := GenerateAPISecret()
 	if err != nil {
 		return APIAppView{}, err
 	}
 	if _, err := s.kit.DB().Use[model.APIApp]().Where("ID", id).Update(ctx, oro.Map{
-		"SecretCiphertext": ciphertext,
+		"SecretCiphertext": plain,
 	}); err != nil {
 		return APIAppView{}, err
 	}
-	existing.SecretCiphertext = ciphertext
+	existing.SecretCiphertext = plain
 	s.Invalidate(existing.AppKey)
 	view := s.ToView(existing, true, 0)
 	view.SecretKey = plain

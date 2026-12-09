@@ -250,10 +250,7 @@ func (state *Service) DiscoverModels(ctx context.Context, providerID uint64, dra
 		if provider.APIKeyCiphertext != "" && effectiveOrigin != storedOrigin {
 			return nil, &Failure{Status: http.StatusUnprocessableEntity, Code: "discovery_key_required", Message: "enter an API key when changing the provider host"}
 		}
-		apiKey, err = state.Secrets.Decrypt(provider.APIKeyCiphertext)
-		if err != nil {
-			return nil, &Failure{Status: http.StatusUnprocessableEntity, Code: "discovery_credential", Message: "the stored API key cannot be read; enter it again"}
-		}
+		apiKey = strings.TrimSpace(provider.APIKeyCiphertext)
 	}
 	remote, err := state.discoverRemote(ctx, provider.Protocol, provider.BaseURL, apiKey)
 	if err != nil {

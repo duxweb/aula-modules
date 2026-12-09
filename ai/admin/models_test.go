@@ -39,7 +39,6 @@ type modelsFixture struct {
 // and a request without a token is unauthenticated.
 func newModelsFixture(t *testing.T) *modelsFixture {
 	t.Helper()
-	t.Setenv("AULA_AI_ENCRYPTION_KEY", "models test encryption key")
 	ctx := context.Background()
 	db, err := aula.OpenDatabase(ctx, "", setup.DatabaseConfig{Driver: "sqlite", DSN: filepath.Join(t.TempDir(), "ai.db")})
 	if err != nil {

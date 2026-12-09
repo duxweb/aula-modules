@@ -78,9 +78,7 @@ func (state *Service) Providers(ctx context.Context, includeSecrets bool) ([]Pro
 		index[provider.ID] = len(result)
 		var apiKey string
 		if includeSecrets && provider.APIKeyCiphertext != "" {
-			if decrypted, err := state.Secrets.Decrypt(provider.APIKeyCiphertext); err == nil {
-				apiKey = decrypted
-			}
+			apiKey = strings.TrimSpace(provider.APIKeyCiphertext)
 		}
 		result = append(result, ProviderView{
 			ID: provider.ID, Name: provider.Name, Protocol: provider.Protocol, BaseURL: provider.BaseURL, APIKey: apiKey,

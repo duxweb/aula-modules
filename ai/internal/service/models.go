@@ -46,10 +46,7 @@ func (state *Service) ChatModel(ctx context.Context, id uint64) (einomodel.ToolC
 	if provider == nil || !provider.Enabled {
 		return nil, nil, nil, &InputError{Status: http.StatusConflict, Code: "provider_disabled", Message: "The model provider is disabled"}
 	}
-	apiKey, err := state.Secrets.Decrypt(provider.APIKeyCiphertext)
-	if err != nil {
-		return nil, nil, nil, err
-	}
+	apiKey := strings.TrimSpace(provider.APIKeyCiphertext)
 	config := runaai.ModelConfig{Protocol: provider.Protocol, Model: selected.ModelName, APIKey: apiKey, BaseURL: provider.BaseURL}
 	if selected.MaxTokens > 0 {
 		config.MaxTokens = &selected.MaxTokens
@@ -75,10 +72,7 @@ func (state *Service) EmbeddingModel(ctx context.Context, id uint64) (embedding.
 	if provider == nil || !provider.Enabled {
 		return nil, errors.New("the model provider is disabled")
 	}
-	apiKey, err := state.Secrets.Decrypt(provider.APIKeyCiphertext)
-	if err != nil {
-		return nil, err
-	}
+	apiKey := strings.TrimSpace(provider.APIKeyCiphertext)
 	return state.Models.NewEmbedder(ctx, runaai.ModelConfig{Protocol: provider.Protocol, Model: selected.ModelName, APIKey: apiKey, BaseURL: provider.BaseURL})
 }
 

@@ -138,7 +138,6 @@ func (benchStubChatModel) WithTools([]*schema.ToolInfo) (einomodel.ToolCallingCh
 }
 
 func BenchmarkResolveModelRoutes_Failover(b *testing.B) {
-	b.Setenv("AULA_AI_ENCRYPTION_KEY", "bench-encryption-key-failover-32bytes!")
 	ctx := context.Background()
 	root := b.TempDir()
 	db, err := aula.OpenDatabase(ctx, root, setup.DatabaseConfig{
@@ -170,10 +169,7 @@ func BenchmarkResolveModelRoutes_Failover(b *testing.B) {
 		b.Fatal(err)
 	}
 
-	encKey, err := svc.Secrets.Encrypt("sk-bench-secret-key")
-	if err != nil {
-		b.Fatal(err)
-	}
+	encKey := "sk-bench-secret-key"
 	prov, err := db.Use[model.Provider]().Create(ctx, &model.Provider{
 		Name:             "BenchProvider",
 		Protocol:         "bench_stub",

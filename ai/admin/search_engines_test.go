@@ -46,7 +46,6 @@ func (d customSearchDriver) Search(_ context.Context, _ aisearch.Config, req ais
 }
 
 func TestSearchEnginesCRUDFailoverAndCustomDriverEvent(t *testing.T) {
-	t.Setenv("AULA_AI_ENCRYPTION_KEY", "test-search-encryption-key-32-bytes!")
 	ctx := context.Background()
 	db, err := aula.OpenDatabase(ctx, t.TempDir(), setup.DatabaseConfig{Driver: "sqlite", DSN: "search_engines.sqlite"})
 	if err != nil {

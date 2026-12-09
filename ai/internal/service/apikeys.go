@@ -22,7 +22,7 @@ import (
 
 const apiKeyPrefix = "aula_sk_"
 
-// GenerateAPIKey creates a new external API key with its prefix, SHA-256 hash, and AEAD ciphertext.
+// GenerateAPIKey creates a new external API key with its prefix, SHA-256 hash, and stored secret value.
 func (state *Service) GenerateAPIKey() (plain, prefix, hash, ciphertext string, err error) {
 	var raw [24]byte
 	if _, err = rand.Read(raw[:]); err != nil {
@@ -32,23 +32,12 @@ func (state *Service) GenerateAPIKey() (plain, prefix, hash, ciphertext string, 
 	prefix = plain[:14] + "..." + plain[len(plain)-4:]
 	sum := sha256.Sum256([]byte(plain))
 	hash = hex.EncodeToString(sum[:])
-	ciphertext, err = state.Secrets.Encrypt(plain)
-	if err != nil {
-		return "", "", "", "", err
-	}
-	return plain, prefix, hash, ciphertext, nil
+	return plain, prefix, hash, plain, nil
 }
 
 // DecryptAPIKey reveals a stored API key for authorized editors.
 func (state *Service) DecryptAPIKey(ciphertext string) string {
-	if strings.TrimSpace(ciphertext) == "" {
-		return ""
-	}
-	plain, err := state.Secrets.Decrypt(ciphertext)
-	if err != nil {
-		return ""
-	}
-	return plain
+	return strings.TrimSpace(ciphertext)
 }
 
 // ExternalAuth holds the resolved external caller and optional API key record.

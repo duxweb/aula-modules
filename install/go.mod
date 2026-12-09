@@ -3,7 +3,7 @@ module github.com/duxweb/aula-modules/install
 go 1.27.3
 
 require (
-	github.com/duxweb/aula v0.1.1
+	github.com/duxweb/aula v0.1.3
 	github.com/duxweb/aula-modules/system v0.1.0
 	github.com/duxweb/runa/route v0.1.6
 )
@@ -33,7 +33,7 @@ require (
 	github.com/aws/smithy-go v1.27.1 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/duxweb/oro v0.1.4 // indirect
-	github.com/duxweb/runa v0.1.5 // indirect
+	github.com/duxweb/runa v0.1.6 // indirect
 	github.com/duxweb/runa/ai/tool v0.1.5 // indirect
 	github.com/duxweb/runa/audit v0.1.5 // indirect
 	github.com/duxweb/runa/auth v0.1.5 // indirect
@@ -41,11 +41,12 @@ require (
 	github.com/duxweb/runa/core v0.1.5 // indirect
 	github.com/duxweb/runa/crud v0.1.5 // indirect
 	github.com/duxweb/runa/crud/orostore v0.1.5 // indirect
+	github.com/duxweb/runa/crypt v0.1.8 // indirect
 	github.com/duxweb/runa/event v0.1.5 // indirect
 	github.com/duxweb/runa/lock v0.1.5 // indirect
 	github.com/duxweb/runa/log v0.1.5 // indirect
 	github.com/duxweb/runa/middleware v0.1.6 // indirect
-	github.com/duxweb/runa/openapi v0.1.5 // indirect
+	github.com/duxweb/runa/openapi v0.1.7 // indirect
 	github.com/duxweb/runa/queue v0.1.5 // indirect
 	github.com/duxweb/runa/resource v0.1.5 // indirect
 	github.com/duxweb/runa/scope v0.1.5 // indirect

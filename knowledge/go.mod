@@ -6,10 +6,10 @@ require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.2
 	github.com/blevesearch/bleve/v2 v2.6.4
 	github.com/dslipak/pdf v0.0.2
-	github.com/duxweb/aula v0.1.1
+	github.com/duxweb/aula v0.1.3
 	github.com/duxweb/aula-modules/ai v0.1.0
 	github.com/duxweb/oro v0.1.4
-	github.com/duxweb/runa v0.1.5
+	github.com/duxweb/runa v0.1.6
 	github.com/duxweb/runa/ai/rag v0.1.5
 	github.com/duxweb/runa/ai/tool v0.1.5
 	github.com/duxweb/runa/auth v0.1.5
@@ -114,8 +114,9 @@ require (
 	github.com/duxweb/runa/core v0.1.5 // indirect
 	github.com/duxweb/runa/crud v0.1.5 // indirect
 	github.com/duxweb/runa/crud/orostore v0.1.5 // indirect
+	github.com/duxweb/runa/crypt v0.1.8 // indirect
 	github.com/duxweb/runa/middleware v0.1.6 // indirect
-	github.com/duxweb/runa/openapi v0.1.5 // indirect
+	github.com/duxweb/runa/openapi v0.1.7 // indirect
 	github.com/duxweb/runa/resource v0.1.5 // indirect
 	github.com/duxweb/runa/scope v0.1.5 // indirect
 	github.com/duxweb/runa/session v0.1.5 // indirect

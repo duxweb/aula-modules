@@ -15,7 +15,6 @@ import (
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/ai"
 	"github.com/duxweb/aula-modules/ai/internal/model"
-	"github.com/duxweb/aula-modules/ai/internal/secret"
 	"github.com/duxweb/aula/setup"
 	"github.com/duxweb/runa/ai/tool"
 	"github.com/duxweb/runa/auth"
@@ -24,7 +23,6 @@ import (
 )
 
 func TestAssistantUsesOwnedHistoryApprovalsAndVerifiedBrowserCalls(t *testing.T) {
-	t.Setenv("AULA_AI_ENCRYPTION_KEY", "a-test-only-encryption-key")
 	var calls atomic.Int64
 	var writes atomic.Int64
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -133,10 +131,7 @@ func TestAssistantUsesOwnedHistoryApprovalsAndVerifiedBrowserCalls(t *testing.T)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = app.Runa().Shutdown(context.Background()) })
-	ciphertext, err := secret.Encrypt("test-provider-key")
-	if err != nil {
-		t.Fatal(err)
-	}
+	ciphertext := "test-provider-key"
 	provider, err := db.Use[model.Provider]().Create(context.Background(), &model.Provider{Name: "Test", Protocol: "openai", BaseURL: api.URL + "/v1", APIKeyCiphertext: ciphertext, Enabled: true})
 	if err != nil {
 		t.Fatal(err)
@@ -325,7 +320,6 @@ func TestAssistantUsesOwnedHistoryApprovalsAndVerifiedBrowserCalls(t *testing.T)
 }
 
 func TestAdminAssistantUsesAdminAPIToolsWithRBACAndApproval(t *testing.T) {
-	t.Setenv("AULA_AI_ENCRYPTION_KEY", "a-test-only-encryption-key")
 	var calls atomic.Int64
 	var targetAssistantID atomic.Uint64
 	var selectedModelID atomic.Uint64
@@ -495,10 +489,7 @@ func TestAdminAssistantUsesAdminAPIToolsWithRBACAndApproval(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = app.Runa().Shutdown(context.Background()) })
 
-	ciphertext, err := secret.Encrypt("sk-test")
-	if err != nil {
-		t.Fatal(err)
-	}
+	ciphertext := "sk-test"
 	provider, err := db.Use[model.Provider]().Create(context.Background(), &model.Provider{Name: "Mock", Protocol: "openai", BaseURL: api.URL + "/v1", APIKeyCiphertext: ciphertext, Enabled: true})
 	if err != nil {
 		t.Fatal(err)

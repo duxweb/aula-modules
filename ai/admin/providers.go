@@ -134,11 +134,7 @@ func registerProviders(kit *aula.Kit) error {
 				if !ctx.IsDirty("APIKeyCiphertext") {
 					return nil
 				}
-				value, err := state.Secrets.Encrypt(ctx.Model.APIKeyCiphertext)
-				if err != nil {
-					return err
-				}
-				ctx.Model.APIKeyCiphertext = value
+				ctx.Model.APIKeyCiphertext = strings.TrimSpace(ctx.Model.APIKeyCiphertext)
 				return nil
 			}, crud.CreateAction, crud.EditAction)
 			// A provider goes with its models, unless an assistant still uses one.

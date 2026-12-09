@@ -14,7 +14,6 @@ import (
 )
 
 func TestAIAdminRoutesExposeOpenAPIAndToolSchemas(t *testing.T) {
-	t.Setenv("AULA_AI_ENCRYPTION_KEY", "a-test-only-encryption-key")
 	ctx := context.Background()
 	db, err := aula.OpenDatabase(ctx, t.TempDir(), setup.DatabaseConfig{Driver: "sqlite", DSN: "ai_schema.sqlite"})
 	if err != nil {

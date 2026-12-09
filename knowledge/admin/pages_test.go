@@ -13,7 +13,6 @@ import (
 )
 
 func TestModulePages(t *testing.T) {
-	t.Setenv("AULA_AI_ENCRYPTION_KEY", "page-check-test-key")
 	ctx := context.Background()
 	db, err := aula.OpenDatabase(ctx, t.TempDir(), setup.DatabaseConfig{Driver: "sqlite", DSN: "pages.db"})
 	if err != nil {

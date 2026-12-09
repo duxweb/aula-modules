@@ -201,11 +201,7 @@ func (state *Service) validateSearchEnginePayload(payload SearchEnginePayload, e
 		ciphertext = existing.APIKeyCiphertext
 	}
 	if rawKey != "" {
-		enc, err := state.Secrets.Encrypt(rawKey)
-		if err != nil {
-			return model.SearchEngine{}, err
-		}
-		ciphertext = enc
+		ciphertext = rawKey
 	}
 	if meta.RequiresKey && ciphertext == "" {
 		return model.SearchEngine{}, inputError(http.StatusUnprocessableEntity, "API key is required for this driver")
@@ -345,14 +341,7 @@ func (state *Service) DeleteSearchEngine(ctx context.Context, id uint64) error {
 }
 
 func (state *Service) runSearchEngine(ctx context.Context, row *model.SearchEngine, req aisearch.Request) (*aisearch.Response, error) {
-	apiKey := ""
-	if strings.TrimSpace(row.APIKeyCiphertext) != "" {
-		plain, err := state.Secrets.Decrypt(row.APIKeyCiphertext)
-		if err != nil {
-			return nil, fmt.Errorf("search engine %s secret decrypt failed: %w", row.Name, err)
-		}
-		apiKey = plain
-	}
+	apiKey := strings.TrimSpace(row.APIKeyCiphertext)
 	var opts map[string]any
 	if strings.TrimSpace(row.Options) != "" {
 		_ = json.Unmarshal([]byte(row.Options), &opts)

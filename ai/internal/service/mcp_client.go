@@ -30,7 +30,7 @@ func ValidateMCPEndpoint(raw string) (string, error) {
 	return trimmed, nil
 }
 
-// EncryptHeaders encrypts a header map for storage using the shared AI secret box.
+// EncryptHeaders encodes a header map as JSON for storage.
 func (state *Service) EncryptHeaders(headers map[string]string) (string, error) {
 	clean := map[string]string{}
 	for k, v := range headers {
@@ -47,20 +47,16 @@ func (state *Service) EncryptHeaders(headers map[string]string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	return state.Secrets.Encrypt(string(raw))
+	return string(raw), nil
 }
 
-// DecryptHeaders decrypts stored MCP server headers.
+// DecryptHeaders decodes stored MCP server headers.
 func (state *Service) DecryptHeaders(ciphertext string) (map[string]string, error) {
 	if strings.TrimSpace(ciphertext) == "" {
 		return map[string]string{}, nil
 	}
-	plain, err := state.Secrets.Decrypt(ciphertext)
-	if err != nil {
-		return nil, err
-	}
 	out := map[string]string{}
-	if err := json.Unmarshal([]byte(plain), &out); err != nil {
+	if err := json.Unmarshal([]byte(ciphertext), &out); err != nil {
 		return nil, err
 	}
 	return out, nil

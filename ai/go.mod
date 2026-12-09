@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/cloudwego/eino v0.9.23
-	github.com/duxweb/aula v0.1.1
+	github.com/duxweb/aula v0.1.3
 	github.com/duxweb/aula-modules/knowledge v0.1.0
 	github.com/duxweb/aula-modules/system v0.1.0
 	github.com/duxweb/oro v0.1.4
@@ -82,14 +82,15 @@ require (
 	github.com/cloudwego/eino-ext/libs/acl/openai v0.1.17 // indirect
 	github.com/cohesion-org/deepseek-go v1.3.4 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
-	github.com/duxweb/runa v0.1.5 // indirect
+	github.com/duxweb/runa v0.1.6 // indirect
 	github.com/duxweb/runa/ai/rag v0.1.5 // indirect
 	github.com/duxweb/runa/ai/vector v0.1.5 // indirect
 	github.com/duxweb/runa/audit v0.1.5 // indirect
 	github.com/duxweb/runa/cache v0.1.5 // indirect
+	github.com/duxweb/runa/crypt v0.1.8 // indirect
 	github.com/duxweb/runa/log v0.1.5 // indirect
 	github.com/duxweb/runa/middleware v0.1.6 // indirect
-	github.com/duxweb/runa/openapi v0.1.5 // indirect
+	github.com/duxweb/runa/openapi v0.1.7 // indirect
 	github.com/duxweb/runa/queue v0.1.5 // indirect
 	github.com/duxweb/runa/resource v0.1.5 // indirect
 	github.com/duxweb/runa/scope v0.1.5 // indirect

@@ -71,7 +71,6 @@ func TestAllJSPagesAreTranslated(t *testing.T) {
 }
 
 func TestAssistantTypesSkillsMCPUsageAndExternalAPIs(t *testing.T) {
-	t.Setenv("AULA_AI_ENCRYPTION_KEY", "full-suite-encryption-key")
 	ctx := context.Background()
 
 	// Mock OpenAI-compatible LLM & Embeddings server supporting failover simulation & tool calling.
