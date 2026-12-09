@@ -3,7 +3,7 @@ module github.com/duxweb/aula-modules/install
 go 1.27.3
 
 require (
-	github.com/duxweb/aula v0.1.4
+	github.com/duxweb/aula v0.1.5
 	github.com/duxweb/aula-modules/system v0.1.0
 	github.com/duxweb/runa/route v0.1.6
 )
@@ -32,7 +32,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.43.3 // indirect
 	github.com/aws/smithy-go v1.27.1 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
-	github.com/duxweb/oro v0.1.4 // indirect
+	github.com/duxweb/oro v0.1.5 // indirect
 	github.com/duxweb/runa v0.1.6 // indirect
 	github.com/duxweb/runa/ai/tool v0.1.5 // indirect
 	github.com/duxweb/runa/audit v0.1.5 // indirect

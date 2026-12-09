@@ -3,8 +3,8 @@ module github.com/duxweb/aula-modules/system
 go 1.27.3
 
 require (
-	github.com/duxweb/aula v0.1.4
-	github.com/duxweb/oro v0.1.4
+	github.com/duxweb/aula v0.1.5
+	github.com/duxweb/oro v0.1.5
 	github.com/duxweb/runa v0.1.6
 	github.com/duxweb/runa/ai/tool v0.1.5
 	github.com/duxweb/runa/audit v0.1.5

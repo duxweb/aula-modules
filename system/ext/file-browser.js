@@ -112,8 +112,8 @@ const STYLE = `
 .aula-fb__foot{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap;padding:var(--lumi-space-2) var(--lumi-space-4);border-top:1px solid var(--border)}
 .aula-fb--picker .aula-fb__foot{padding:var(--lumi-space-2) var(--lumi-space-3)}
 .aula-fb__selected{flex:1;min-width:0;color:var(--muted-foreground);font-size:var(--lumi-fs-label)}
-.aula-fb__detail{position:absolute;inset-block:0;inset-inline-end:0;z-index:2;display:flex;flex-direction:column;width:min(22rem,100%);pointer-events:none}
-.aula-fb__detail-card{box-sizing:border-box;display:flex;flex-direction:column;gap:var(--lumi-space-4);max-height:100%;min-height:0;padding:var(--lumi-space-4);overflow:auto;overscroll-behavior:contain;border:1px solid color-mix(in oklab,var(--border) 60%,var(--card));border-radius:var(--lumi-radius-panel);background:color-mix(in oklab,var(--muted) 65%,var(--card));color:var(--card-foreground,var(--foreground));pointer-events:auto}
+.aula-fb__detail{position:absolute;inset-block:0;inset-inline-end:0;z-index:2;display:flex;flex-direction:column;width:min(22rem,100%);padding:var(--lumi-space-3);pointer-events:none}
+.aula-fb__detail-card{box-sizing:border-box;display:flex;flex-direction:column;gap:var(--lumi-space-4);max-height:100%;min-height:0;padding:var(--lumi-space-4);overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--popover,var(--card));box-shadow:var(--shadow-overlay);color:var(--card-foreground,var(--foreground));pointer-events:auto}
 .aula-fb__detail-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--lumi-space-1) var(--lumi-space-2);align-items:start}
 .aula-fb__detail-head h2{display:-webkit-box;margin:0;padding-top:.3rem;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:4;font-size:var(--lumi-fs-section);font-weight:var(--lumi-font-weight-semibold);line-height:var(--lumi-leading-tight);overflow-wrap:anywhere}
 .aula-fb__detail-meta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 var(--lumi-space-3);margin:0;color:var(--muted-foreground);font-size:var(--lumi-fs-caption);line-height:var(--lumi-leading-body)}
@@ -141,14 +141,18 @@ const STYLE = `
 .aula-fb__skel-body{display:flex;flex-direction:column;gap:var(--lumi-space-2);padding:var(--lumi-space-2) var(--lumi-space-3)}
 .aula-fb__skel-line{height:.75rem;border-radius:var(--lumi-radius-item);background:var(--lumi-surface-subtle)}
 .aula-fb__skel-line--short{width:55%;height:.625rem}
-.aula-fb--page{gap:0;border:1px solid var(--border);border-radius:var(--lumi-radius-card);background:var(--card);box-shadow:var(--lumi-shadow-sm);overflow:hidden}
-.aula-fb--page .aula-fb__main{align-items:stretch;gap:0}
-.aula-fb--page .aula-fb__sidebar{flex:0 0 13.75rem;width:13.75rem;border:0;border-inline-end:1px solid var(--border);border-radius:0;background:var(--lumi-surface-subtle);overflow:hidden}
-.aula-fb--page .aula-fb__sidebar-head{height:3rem;min-height:3rem;padding:0 var(--lumi-space-2) 0 var(--lumi-space-4);border-bottom:1px solid var(--border)}
-.aula-fb--page .aula-fb__sidebar-body{padding:var(--lumi-space-2) var(--lumi-space-2) var(--lumi-space-3)}
-.aula-fb--page .aula-fb__cat[data-active]{background:var(--lumi-selected-bg)}
-.aula-fb--page .aula-fb__pane{gap:0;background:var(--card)}
-.aula-fb__page-tools{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap;min-height:3rem;padding:var(--lumi-space-2) var(--lumi-space-4);border-bottom:1px solid var(--border);background:var(--card);min-width:0}
+.aula-fb--page{gap:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible}
+.aula-fb--page .aula-fb__main{align-items:stretch;gap:var(--lumi-space-5)}
+.aula-fb--page .aula-fb__sidebar{flex:0 0 13rem;width:13rem;border:0;border-radius:0;background:transparent;overflow:visible}
+.aula-fb--page .aula-fb__sidebar-head{height:auto;min-height:1.75rem;padding:0 var(--lumi-space-1) 0 .625rem;margin-bottom:var(--lumi-space-2);border-bottom:0}
+.aula-fb--page .aula-fb__sidebar-body{padding:0}
+.aula-fb--page .aula-fb__sidebar-section{display:flex;align-items:center;min-height:1.5rem;padding:0 .625rem;margin:var(--lumi-space-1) 0 var(--lumi-space-2)}
+.aula-fb--page .aula-fb__cat-sep{height:1px;margin:var(--lumi-space-3) .625rem;background:color-mix(in oklab,var(--border) 55%,transparent)}
+.aula-fb--page .aula-fb__cat-btn{padding:0 .625rem;gap:.625rem;font-size:var(--lumi-fs-body)}
+.aula-fb--page .aula-fb__cat:hover{background:color-mix(in oklab,var(--sidebar-accent) 55%,transparent)}
+.aula-fb--page .aula-fb__cat[data-active]{background:var(--sidebar-accent)}
+.aula-fb--page .aula-fb__pane{gap:0;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card);overflow:hidden}
+.aula-fb__page-tools{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap;min-height:3.5rem;padding:var(--lumi-space-2) var(--lumi-space-4);border-bottom:1px solid color-mix(in oklab,var(--border) 65%,transparent);background:transparent;min-width:0}
 .aula-fb__page-tools-start{display:flex;align-items:center;gap:var(--lumi-space-2);flex:1 1 auto;min-width:0}
 .aula-fb__page-heading{margin:0;color:var(--foreground);font-size:var(--lumi-fs-body);font-weight:var(--lumi-font-weight-medium,500);letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .aula-fb__page-count{color:var(--muted-foreground);font-size:var(--lumi-fs-caption);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -157,11 +161,23 @@ const STYLE = `
 .aula-fb__page-kind-pill:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .aula-fb__page-kind-pill svg{width:.75rem;height:.75rem;color:var(--muted-foreground)}
 .aula-fb__page-views{display:flex;align-items:center;gap:var(--lumi-space-2);flex:0 0 auto;margin-inline-start:auto}
-.aula-fb__page-search{width:14rem;min-width:10rem}
+.aula-fb__page-search{width:15rem;min-width:10rem}
+.aula-fb__search-icon{display:inline-flex;align-items:center;color:var(--muted-foreground)}
+.aula-fb__search-icon svg{width:.875rem;height:.875rem}
+.aula-fb__view-switch{display:inline-flex;align-items:center;gap:2px;height:var(--lumi-control-md,2.25rem);padding:3px;border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:var(--lumi-surface-subtle)}
+.aula-fb__view-switch [data-slot="tooltip-trigger"]{display:inline-flex;height:100%}
+.aula-fb__view-btn{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:1.875rem;height:100%;border-radius:calc(var(--lumi-radius-control) - 3px);color:var(--muted-foreground);cursor:pointer;transition:background-color 120ms ease,color 120ms ease}
+.aula-fb__view-btn:hover{background:var(--lumi-hover-bg);color:var(--foreground)}
+.aula-fb__view-btn[aria-pressed="true"]{background:var(--lumi-selected-bg);color:var(--foreground)}
+.aula-fb__view-btn:focus-visible{outline:2px solid var(--ring);outline-offset:-1px}
+.aula-fb__view-btn svg{width:1rem;height:1rem}
+.aula-fb--picker .aula-fb__view-switch{height:var(--lumi-control-sm,2rem);padding:2px}
+.aula-fb--picker .aula-fb__view-btn{width:1.625rem}
+.aula-fb--picker .aula-fb__view-btn svg{width:.9375rem;height:.9375rem}
 .aula-fb--page .aula-fb__alert{padding:var(--lumi-space-3) var(--lumi-space-4) 0}
 .lumi-admin-page:has(>.aula-files-page){display:flex;flex-direction:column;height:100%;min-height:0}
 .lumi-admin-page:has(>.aula-files-page .aula-fb--page .aula-fb__foot){padding-block-end:var(--lumi-space-1)}
-.aula-files-page{--aula-fb-control:var(--lumi-control-sm,2rem);--aula-fb-font:var(--lumi-fs-control);flex:1;min-height:0}
+.aula-files-page{--aula-fb-control:var(--lumi-control-md,2.25rem);--aula-fb-font:var(--lumi-fs-control);flex:1;min-height:0}
 .lumi-admin-page>.aula-files-page .lumi-page-header__actions>*{min-height:0}
 .lumi-admin-page>.aula-files-page :is(.lumi-page-header__actions,.aula-fb__page-tools,.aula-fb__foot,.aula-fb__more,.aula-fb__detail-card,.aula-fb__sidebar) :is(button,a,input,select,textarea,[role=tab]){min-width:0;min-height:0}
 .aula-fb--page .aula-fb__page-tools,.aula-fb--page .aula-fb__foot{flex:none}
@@ -195,7 +211,8 @@ const STYLE = `
 .aula-fb--page .aula-fb__foot [data-slot="pagination"]{flex:0 1 auto;width:auto;min-width:0;margin-inline:0}
 .aula-fb--picker .aula-fb__sub{min-height:2.25rem;padding:var(--lumi-space-1) var(--lumi-space-3) 0;border-bottom:0;gap:var(--lumi-space-2)}
 .aula-fb--picker .aula-fb__sub .aula-fb__count{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.aula-fb[data-fb-narrow] .aula-fb__sidebar{position:absolute;inset-block:0;inset-inline-start:0;z-index:3;flex:none;width:min(16rem,85%);border:0;border-inline-end:1px solid var(--border);border-radius:0;background:var(--card);box-shadow:var(--shadow-overlay)}
+.aula-fb--page[data-fb-narrow] .aula-fb__main{gap:0}
+.aula-fb[data-fb-narrow] .aula-fb__sidebar{position:absolute;inset-block:0;inset-inline-start:0;z-index:3;flex:none;width:min(16rem,85%);border:0;border-inline-end:1px solid var(--border);border-radius:var(--lumi-radius-panel) 0 0 var(--lumi-radius-panel);padding:var(--lumi-space-2);background:var(--card);box-shadow:var(--shadow-overlay)}
 .aula-fb__scrim{position:absolute;inset:0;z-index:2;background:color-mix(in oklab,var(--background) 55%,transparent)}
 @media (prefers-reduced-motion:no-preference){.aula-fb[data-fb-narrow] .aula-fb__sidebar:not([hidden]),.aula-fb__scrim{animation:aula-fb-fade .14s ease-out}}
 @keyframes aula-fb-fade{from{opacity:0}}
@@ -1539,16 +1556,7 @@ export function fileBrowser(runtime) {
                     },
                     h('span', { className: 'aula-fb__cat-icon', 'aria-hidden': true }, h(ui.LumiIcon, { name: item.icon })),
                     h('span', { className: 'aula-fb__cat-label' }, item.label)))))))
-            : null),
-        !picker
-          ? h('div', { className: 'aula-fb__sidebar-foot' },
-              loaded && canList
-                ? h('span', { className: 'aula-fb__sidebar-foot-count' }, t('system.fileBrowser.total', '{count} files', { count: table.total }))
-                : null,
-              showUpload
-                ? h('span', null, t('system.fileBrowser.dropHint', 'Drop files on the right to upload'))
-                : null)
-          : null)
+            : null))
       : null
 
     const sidebarToggle = canList && narrow
@@ -1596,11 +1604,14 @@ export function fileBrowser(runtime) {
         },
       }))
 
+    const searchPrefix = h('span', { className: 'aula-fb__search-icon', 'aria-hidden': true }, h(ui.LumiIcon, { name: 'search' }))
+
     const searchInput = h('div', { className: 'aula-fb__search' },
       h(ui.LumiInput, {
         type: 'search',
         value: search,
         clearable: true,
+        prefix: searchPrefix,
         size: picker ? 'sm' : 'md',
         autoFocus: picker,
         placeholder: t('system.file.search', 'Search by name'),
@@ -1631,13 +1642,25 @@ export function fileBrowser(runtime) {
         ? t('system.fileBrowser.uncategorized', 'Uncategorized')
         : (categories.find(item => Number(item.id) === Number(category))?.name ?? t('system.fileBrowser.allFiles', 'All files'))
     const fileCount = picker && loaded && canList ? h('span', { className: 'aula-fb__count', 'aria-live': 'polite' }, t('system.fileBrowser.total', '{count} files', { count: table.total })) : null
-    const viewSwitch = h(admin.LumiSegmented, {
-      value: view,
-      size: picker ? undefined : 'sm',
-      ariaLabel: t('system.fileBrowser.view', 'View'),
-      options: [{ value: 'grid', label: t('system.fileBrowser.viewGrid', 'Grid') }, { value: 'list', label: t('system.fileBrowser.viewList', 'List') }],
-      onChange: setView,
-    })
+    const viewOptions = [
+      { value: 'grid', icon: 'grid-view', label: t('system.fileBrowser.viewGrid', 'Grid') },
+      { value: 'list', icon: 'list-view', label: t('system.fileBrowser.viewList', 'List') },
+    ]
+    const viewSwitch = h('div', {
+      className: 'aula-fb__view-switch',
+      role: 'group',
+      'aria-label': t('system.fileBrowser.view', 'View'),
+    }, viewOptions.map((item) => {
+      const btn = h('button', {
+        key: item.value,
+        type: 'button',
+        className: 'aula-fb__view-btn',
+        'aria-pressed': view === item.value,
+        'aria-label': item.label,
+        onClick: () => setView(item.value),
+      }, h(ui.LumiIcon, { name: item.icon }))
+      return ui.LumiTooltip ? h(ui.LumiTooltip, { key: item.value, content: item.label, side: 'bottom' }, btn) : btn
+    }))
 
     const subbar = picker
       ? h('div', { className: 'aula-fb__sub' },
@@ -1666,7 +1689,7 @@ export function fileBrowser(runtime) {
                 type: 'search',
                 value: search,
                 clearable: true,
-                size: 'sm',
+                prefix: searchPrefix,
                 placeholder: t('system.file.search', 'Search by name'),
                 ariaLabel: t('system.file.search', 'Search by name'),
                 onChange: setSearch,
@@ -1677,8 +1700,8 @@ export function fileBrowser(runtime) {
       if (!canList) {
         return h('div', { className: 'aula-fb__state' }, h(admin.LumiEmptyState, {
           kind: 'permission',
-          surface: picker ? 'plain' : 'card',
-          compact: picker,
+          surface: 'plain',
+          compact: true,
           title: t('system.fileBrowser.noAccess', 'You cannot view the file library'),
           reason: t('system.fileBrowser.noAccessReason', 'Viewing files needs the file list permission'),
           nextStep: t('system.fileBrowser.noAccessNext', 'Ask an administrator for access'),
@@ -1698,8 +1721,8 @@ export function fileBrowser(runtime) {
       if (error && !rows.length) {
         return h('div', { className: 'aula-fb__state' }, h(admin.LumiEmptyState, {
           kind: 'error',
-          surface: picker ? 'plain' : 'card',
-          compact: picker,
+          surface: 'plain',
+          compact: true,
           title: t('system.file.loadFailed', 'Could not load files'),
           reason: error,
           nextStep: t('system.file.retryHint', 'Check the connection, then try again'),
@@ -1708,10 +1731,9 @@ export function fileBrowser(runtime) {
         }))
       }
       if (!rows.length) {
-        const surface = picker ? 'plain' : 'dashed'
         return h('div', { className: 'aula-fb__state' }, h(admin.LumiEmptyState, keyword || kind
-          ? { kind: 'empty', surface, compact: picker, title: t('system.file.noMatch', 'No files match'), reason: t('system.fileBrowser.noMatchHint', 'Try another name or file type'), actionLabel: t('system.fileBrowser.clearFilters', 'Clear filters'), onAction: clearFilters }
-          : { kind: 'empty', surface, compact: picker, title: t('system.file.empty', 'No files yet'), reason: showUpload ? t('system.file.emptyHint', 'Upload a file to start') : '' }))
+          ? { kind: 'empty', surface: 'plain', compact: true, title: t('system.file.noMatch', 'No files match'), reason: t('system.fileBrowser.noMatchHint', 'Try another name or file type'), actionLabel: t('system.fileBrowser.clearFilters', 'Clear filters'), onAction: clearFilters }
+          : { kind: 'empty', surface: 'plain', compact: true, title: t('system.file.empty', 'No files yet'), reason: showUpload ? t('system.file.emptyHint', 'Upload a file to start') : '' }))
       }
       return h('ul', { className: 'aula-fb__items aula-fb__items--' + view, 'aria-label': t('system.files', 'Files') },
         rows.map(renderItem))

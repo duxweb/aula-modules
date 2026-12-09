@@ -3,7 +3,7 @@ const STYLE = `
 .aula-dashboard .lumi-metric-cards + .lumi-dashboard-content,.aula-dashboard .lumi-metric-cards + .aula-dashboard__primary{margin-top:0}
 .aula-dashboard__header-actions{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
 .aula-dashboard__alerts{display:flex;flex-direction:column;gap:var(--lumi-space-2)}
-.aula-dashboard__metric-link{cursor:pointer;border-radius:var(--lumi-radius-card);transition:border-color 140ms ease,background-color 140ms ease}
+.aula-dashboard__metric-link{cursor:pointer;border-radius:var(--lumi-radius-panel);transition:border-color 140ms ease,background-color 140ms ease}
 .aula-dashboard__metric-link:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .aula-dashboard__primary{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:stretch;gap:var(--lumi-space-4);width:100%}
 @container dashboard (width < 900px){.aula-dashboard__primary{grid-template-columns:minmax(0,1fr)}}

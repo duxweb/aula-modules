@@ -52,6 +52,19 @@ func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages,
 	}); err != nil {
 		return err
 	}
+	if err := aula.Handle(kit, aula.NoticeAllRecipients, func(ctx context.Context, _ struct{}) ([]uint64, error) {
+		rows, err := kit.DB().Use[model.Administrator]().UsePrimary().Select("ID").Where("Enabled", true).Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		result := make([]uint64, 0, len(rows))
+		for _, row := range rows {
+			result = append(result, row.ID)
+		}
+		return result, nil
+	}); err != nil {
+		return err
+	}
 	if err := aula.Handle(kit, aula.NoticeResolve, func(ctx context.Context, input aula.NoticeResolveInput) (bool, error) {
 		return true, notices.Resolve(ctx, input)
 	}); err != nil {

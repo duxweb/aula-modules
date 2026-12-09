@@ -3,7 +3,7 @@ module github.com/duxweb/aula-modules/extensions
 go 1.27.3
 
 require (
-	github.com/duxweb/aula v0.1.4
+	github.com/duxweb/aula v0.1.5
 	github.com/duxweb/runa/auth v0.1.5
 	github.com/duxweb/runa/core v0.1.5
 	github.com/duxweb/runa/route v0.1.6
@@ -14,7 +14,7 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
-	github.com/duxweb/oro v0.1.4 // indirect
+	github.com/duxweb/oro v0.1.5 // indirect
 	github.com/duxweb/runa v0.1.6 // indirect
 	github.com/duxweb/runa/ai/tool v0.1.5 // indirect
 	github.com/duxweb/runa/cache v0.1.5 // indirect

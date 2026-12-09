@@ -118,7 +118,7 @@ func TestModulesAddSettingsSectionsAndSaveThroughTheSharedEndpoint(t *testing.T)
 	for _, item := range page.Elements["page"]["props"].(map[string]any)["sections"].([]any) {
 		sections = append(sections, item.(map[string]any)["value"].(string))
 	}
-	if fmt.Sprint(sections) != "[site upload notice extra]" || page.State["section"] != "site" {
+	if fmt.Sprint(sections) != "[site upload extra]" || page.State["section"] != "site" {
 		t.Fatalf("sections = %v, opened = %v", sections, page.State["section"])
 	}
 	if visible := fmt.Sprint(page.Elements["extra-form"]["visible"]); visible != "map[$state:/section eq:extra]" {

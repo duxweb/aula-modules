@@ -29,17 +29,11 @@ func systemSections() []aula.SettingsSection {
 				{Key: "login.badge", Label: "Sign-in badge"},
 				{Key: "login.hero_title", Label: "Sign-in headline"},
 				{Key: "login.hero_description", Label: "Sign-in description"},
+				{Key: service.NoticeRetentionKey, Label: "Days notices are kept", Default: strconv.Itoa(service.DefaultNoticeRetention), Type: aula.SettingNumber},
 			},
 		},
 		// Uploads edit the storage configuration through system/config.
 		{Name: "upload", Label: "Uploads", LabelKey: "system.preferences.upload", DescriptionKey: "system.preferences.uploadSection", Icon: "cloud-upload", Sort: 10, Page: "settings/upload.json"},
-		{
-			Name: "notice", Label: "Notices", LabelKey: "system.preferences.notice", DescriptionKey: "system.preferences.noticeSection",
-			Icon: "bell", Sort: 20, Page: "settings/notice.json",
-			Settings: []aula.SettingDefinition{
-				{Key: service.NoticeRetentionKey, Label: "Days notices are kept", Default: strconv.Itoa(service.DefaultNoticeRetention), Type: aula.SettingNumber},
-			},
-		},
 	}
 }
 
