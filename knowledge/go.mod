@@ -6,7 +6,7 @@ require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.2
 	github.com/blevesearch/bleve/v2 v2.6.4
 	github.com/dslipak/pdf v0.0.2
-	github.com/duxweb/aula v0.1.3
+	github.com/duxweb/aula v0.1.4
 	github.com/duxweb/aula-modules/ai v0.1.0
 	github.com/duxweb/oro v0.1.4
 	github.com/duxweb/runa v0.1.6

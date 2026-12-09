@@ -212,14 +212,33 @@ func (s *Service) List(ctx context.Context, in ListInput) (ListOutput, error) {
 	return ListOutput{rows[start:end], int64(len(rows)), page, size}, nil
 }
 
-func (s *Service) PublishedPages(ctx context.Context) ([]aula.ReportPublishedPage, error) {
+func (s *Service) PublishedPages(ctx context.Context) ([]aula.DynamicPage, error) {
 	rows, ds, err := s.listVisible(ctx, ListInput{}, true)
 	if err != nil {
 		return nil, err
 	}
-	pages := make([]aula.ReportPublishedPage, 0, len(rows))
+	const moduleURL = "/admin/assets/data/pages/report/view.js"
+	pages := make([]aula.DynamicPage, 0, len(rows))
 	for _, row := range rows {
-		pages = append(pages, aula.ReportPublishedPage{Slug: row.Slug, Title: row.Name, Icon: row.Icon, MenuParent: row.Publish.MenuParent, MenuSort: row.Publish.MenuSort, Permission: ds[row.DatasetKey].Permission})
+		if len(row.Slug) > 96 || !slugPattern.MatchString(row.Slug) {
+			continue
+		}
+		parent := row.Publish.MenuParent
+		if parent == "" {
+			parent = "data.reports"
+		}
+		pages = append(pages, aula.DynamicPage{
+			Name:       "data.report.published." + row.Slug,
+			Path:       "/data/reports/v/" + row.Slug,
+			Title:      row.Name,
+			Icon:       row.Icon,
+			Owner:      "data",
+			ModuleURL:  moduleURL,
+			Permission: ds[row.DatasetKey].Permission,
+			InMenu:     true,
+			MenuParent: parent,
+			MenuSort:   row.Publish.MenuSort,
+		})
 	}
 	return pages, nil
 }

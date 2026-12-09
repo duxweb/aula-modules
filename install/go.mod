@@ -3,7 +3,7 @@ module github.com/duxweb/aula-modules/install
 go 1.27.3
 
 require (
-	github.com/duxweb/aula v0.1.3
+	github.com/duxweb/aula v0.1.4
 	github.com/duxweb/aula-modules/system v0.1.0
 	github.com/duxweb/runa/route v0.1.6
 )

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/duxweb/aula"
+	datacontract "github.com/duxweb/aula-modules/data/contract"
 	"github.com/duxweb/aula-modules/data/internal/model"
 	"github.com/duxweb/aula/setup"
 	"github.com/duxweb/runa/auth"
@@ -178,9 +179,9 @@ func TestPublicFieldValidationAndSingleton(t *testing.T) {
 	if _, e := s.SaveCollection(ctx, 0, d); e != nil {
 		t.Fatal(e)
 	}
-	s.Kit.Events().On(aula.CMSValidateEventPrefix+"rsvp", func(_ context.Context, e *event.EventOf[*aula.CMSValidation]) error {
+	s.Kit.Events().On(datacontract.CMSValidateEventPrefix+"rsvp", func(_ context.Context, e *event.EventOf[*datacontract.CMSValidation]) error {
 		if e.Payload.Title == "blocked@example.org" {
-			e.Payload.Errors = append(e.Payload.Errors, aula.CMSFieldError{Path: "email", Message: "blocked"})
+			e.Payload.Errors = append(e.Payload.Errors, datacontract.CMSFieldError{Path: "email", Message: "blocked"})
 		}
 		return nil
 	}, event.Isolate(false))

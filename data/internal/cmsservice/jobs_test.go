@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/duxweb/aula"
+	datacontract "github.com/duxweb/aula-modules/data/contract"
 )
 
 func TestWebhookDelivery(t *testing.T) {
@@ -16,15 +17,15 @@ func TestWebhookDelivery(t *testing.T) {
 		conn.Close()
 		t.Fatal("unexpected loopback connection")
 	}
-	if err := sendWebhook(ctx, "http://127.0.0.1:80/hook", aula.CMSEntryCreatedEvent, aula.CMSEntryEventPayload{}); err == nil {
+	if err := sendWebhook(ctx, "http://127.0.0.1:80/hook", datacontract.CMSEntryCreatedEvent, datacontract.CMSEntryEventPayload{}); err == nil {
 		t.Fatal("accepted loopback webhook destination")
 	}
-	if err := sendWebhook(ctx, "file:///unused", aula.CMSEntryCreatedEvent, aula.CMSEntryEventPayload{}); err == nil {
+	if err := sendWebhook(ctx, "file:///unused", datacontract.CMSEntryCreatedEvent, datacontract.CMSEntryEventPayload{}); err == nil {
 		t.Fatal("accepted an invalid destination")
 	}
 	var received struct {
 		Event string
-		Data  aula.CMSEntryEventPayload
+		Data  datacontract.CMSEntryEventPayload
 	}
 	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" || r.Header.Get("Content-Type") != "application/json" {
@@ -41,13 +42,13 @@ func TestWebhookDelivery(t *testing.T) {
 	}))
 	defer sink.Close()
 	client := sink.Client()
-	if err := postWebhook(ctx, client, sink.URL, aula.CMSEntryUpdatedEvent, aula.CMSEntryEventPayload{EntryID: 9}); err != nil {
+	if err := postWebhook(ctx, client, sink.URL, datacontract.CMSEntryUpdatedEvent, datacontract.CMSEntryEventPayload{EntryID: 9}); err != nil {
 		t.Fatal(err)
 	}
-	if received.Event != aula.CMSEntryUpdatedEvent || received.Data.EntryID != 9 {
+	if received.Event != datacontract.CMSEntryUpdatedEvent || received.Data.EntryID != 9 {
 		t.Fatal(received)
 	}
-	if err := postWebhook(ctx, client, sink.URL+"/unavailable", aula.CMSEntryUpdatedEvent, received.Data); err == nil {
+	if err := postWebhook(ctx, client, sink.URL+"/unavailable", datacontract.CMSEntryUpdatedEvent, received.Data); err == nil {
 		t.Fatal("failed delivery must be retried by the queue")
 	}
 }

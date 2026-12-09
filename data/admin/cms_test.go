@@ -16,6 +16,7 @@ import (
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/data"
+	datacontract "github.com/duxweb/aula-modules/data/contract"
 	"github.com/duxweb/aula/aulatest"
 	"github.com/duxweb/aula/setup"
 	"github.com/duxweb/runa/auth"
@@ -28,7 +29,7 @@ type fixture struct {
 	app         *aula.App
 	handler     http.Handler
 	notices     chan aula.Notice
-	submissions chan aula.CMSEntryEventPayload
+	submissions chan datacontract.CMSEntryEventPayload
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -43,7 +44,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { _ = db.Close(ctx) })
 	app := aula.New().Database(db).Use(data.Module{}).Frontend(aula.FrontendConfig{})
 	k := app.Kit()
-	f := &fixture{app: app, notices: make(chan aula.Notice, 4), submissions: make(chan aula.CMSEntryEventPayload, 4)}
+	f := &fixture{app: app, notices: make(chan aula.Notice, 4), submissions: make(chan datacontract.CMSEntryEventPayload, 4)}
 	k.Auth().Auth("default", auth.AuthFunc(func(v any) (*auth.Info, error) {
 		if v.(auth.Context).Request().Header.Get("Authorization") != "Bearer test" {
 			return nil, auth.ErrNoCredentials{}
@@ -56,7 +57,7 @@ func newFixture(t *testing.T) *fixture {
 	if e = aula.Handle(k, aula.NoticeRoleRecipients, func(context.Context, []uint64) ([]uint64, error) { return []uint64{3}, nil }); e != nil {
 		t.Fatal(e)
 	}
-	k.Events().On(aula.CMSFormSubmittedEvent, func(ctx context.Context, ev *event.EventOf[*aula.CMSEntryEventPayload]) error {
+	k.Events().On(datacontract.CMSFormSubmittedEvent, func(ctx context.Context, ev *event.EventOf[*datacontract.CMSEntryEventPayload]) error {
 		f.submissions <- *ev.Payload
 		return nil
 	})

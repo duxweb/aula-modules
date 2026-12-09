@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/duxweb/aula"
+	datacontract "github.com/duxweb/aula-modules/data/contract"
 	"github.com/duxweb/aula-modules/data/internal/model"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/auth"
@@ -392,8 +393,8 @@ func (s *Service) writeEntry(ctx context.Context, slug string, id uint64, in Ent
 	if e = json.Unmarshal(serialized, &validationData); e != nil {
 		return nil, e
 	}
-	hook := aula.CMSValidation{CMSEntryEventPayload: aula.CMSEntryEventPayload{CollectionID: c.ID, CollectionSlug: c.Slug, Kind: c.Kind, EntryID: row.ID, Status: row.Status, Title: row.Title, Data: validationData, OwnerID: row.OwnerID, SubmittedIP: row.SubmittedIP}}
-	if e = s.Kit.Events().Emit(ctx, aula.CMSValidateEventPrefix+c.Slug, &hook); e != nil {
+	hook := datacontract.CMSValidation{CMSEntryEventPayload: datacontract.CMSEntryEventPayload{CollectionID: c.ID, CollectionSlug: c.Slug, Kind: c.Kind, EntryID: row.ID, Status: row.Status, Title: row.Title, Data: validationData, OwnerID: row.OwnerID, SubmittedIP: row.SubmittedIP}}
+	if e = s.Kit.Events().Emit(ctx, datacontract.CMSValidateEventPrefix+c.Slug, &hook); e != nil {
 		return nil, e
 	}
 	if len(hook.Errors) > 0 {
@@ -421,7 +422,7 @@ func (s *Service) writeEntry(ctx context.Context, slug string, id uint64, in Ent
 				return changed()
 			}
 		}
-		event := aula.CMSEntryCreatedEvent
+		event := datacontract.CMSEntryCreatedEvent
 		if target == 0 {
 			if c.Kind == "singleton" {
 				count, e := tx.Use[model.Entry]().Where("SingletonKey", c.ID).Count(ctx)
@@ -434,7 +435,7 @@ func (s *Service) writeEntry(ctx context.Context, slug string, id uint64, in Ent
 			}
 			saved, e = tx.Use[model.Entry]().Create(ctx, row)
 		} else {
-			event = aula.CMSEntryUpdatedEvent
+			event = datacontract.CMSEntryUpdatedEvent
 			_, e = q.Update(ctx, oro.Map{"Status": row.Status, "Title": row.Title, "Data": row.Data, "Sort": row.Sort, "PublishedAt": row.PublishedAt})
 			if e == nil {
 				saved, e = tx.Use[model.Entry]().Where("ID", target).First(ctx)
@@ -529,6 +530,6 @@ func (s *Service) DeleteEntry(ctx context.Context, slug string, id uint64) error
 		if _, e = q.Delete(ctx); e != nil {
 			return e
 		}
-		return s.entryCommitted(ctx, tx, c, row, aula.CMSEntryDeletedEvent, false)
+		return s.entryCommitted(ctx, tx, c, row, datacontract.CMSEntryDeletedEvent, false)
 	})
 }

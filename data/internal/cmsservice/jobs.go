@@ -15,16 +15,17 @@ import (
 	"time"
 
 	"github.com/duxweb/aula"
+	datacontract "github.com/duxweb/aula-modules/data/contract"
 	"github.com/duxweb/aula-modules/data/internal/model"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/task"
 )
 
 type hookJob struct {
-	Event   string                    `json:"event"`
-	Payload aula.CMSEntryEventPayload `json:"payload"`
-	Hooks   model.HooksConfig         `json:"hooks"`
-	Public  bool                      `json:"public"`
+	Event   string                            `json:"event"`
+	Payload datacontract.CMSEntryEventPayload `json:"payload"`
+	Hooks   model.HooksConfig                 `json:"hooks"`
+	Public  bool                              `json:"public"`
 }
 
 func (s *Service) RegisterJobs() error {
@@ -55,7 +56,7 @@ func (s *Service) queueReindex(ctx context.Context, id uint64) error {
 	return err
 }
 func (s *Service) entryCommitted(ctx context.Context, tx *oro.DB, col *model.Collection, row *model.Entry, event string, public bool) error {
-	payload := aula.CMSEntryEventPayload{CollectionID: col.ID, CollectionSlug: col.Slug, Kind: col.Kind, EntryID: row.ID, Status: row.Status, Title: row.Title, OwnerID: row.OwnerID, SubmittedIP: row.SubmittedIP, Data: row.Data}
+	payload := datacontract.CMSEntryEventPayload{CollectionID: col.ID, CollectionSlug: col.Slug, Kind: col.Kind, EntryID: row.ID, Status: row.Status, Title: row.Title, OwnerID: row.OwnerID, SubmittedIP: row.SubmittedIP, Data: row.Data}
 	return tx.OnCommit(func() {
 		done, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
@@ -63,14 +64,14 @@ func (s *Service) entryCommitted(ctx context.Context, tx *oro.DB, col *model.Col
 			s.Kit.Logger().ErrorContext(done, "CMS entry event failed", "event", event, "entry_id", row.ID, "error", err)
 		}
 		if public {
-			if _, err := s.Kit.Tasks().Dispatch(done, "data.entry.notify", hookJob{aula.CMSFormSubmittedEvent, payload, col.Hooks, true}, task.Queue("data")); err != nil {
+			if _, err := s.Kit.Tasks().Dispatch(done, "data.entry.notify", hookJob{datacontract.CMSFormSubmittedEvent, payload, col.Hooks, true}, task.Queue("data")); err != nil {
 				s.Kit.Logger().ErrorContext(done, "CMS notification dispatch failed", "entry_id", row.ID, "error", err)
 			}
 		}
 		if col.Hooks.WebhookURL != "" {
 			webhookEvent := event
 			if public {
-				webhookEvent = aula.CMSFormSubmittedEvent
+				webhookEvent = datacontract.CMSFormSubmittedEvent
 			}
 			if _, err := s.Kit.Tasks().Dispatch(done, "data.entry.webhook", hookJob{webhookEvent, payload, col.Hooks, public}, task.Queue("data")); err != nil {
 				s.Kit.Logger().ErrorContext(done, "CMS webhook dispatch failed", "entry_id", row.ID, "error", err)
@@ -82,7 +83,7 @@ func (s *Service) entryCommitted(ctx context.Context, tx *oro.DB, col *model.Col
 func (s *Service) deliverNotifications(ctx context.Context, job hookJob) error {
 	var err error
 	if job.Public {
-		err = s.Kit.Events().Emit(ctx, aula.CMSFormSubmittedEvent, &job.Payload)
+		err = s.Kit.Events().Emit(ctx, datacontract.CMSFormSubmittedEvent, &job.Payload)
 		ids := slices.Clone(job.Hooks.NotifyAdminIDs)
 		if len(job.Hooks.NotifyRoleIDs) > 0 {
 			roles, e := aula.Request(ctx, s.Kit, aula.NoticeRoleRecipients, job.Hooks.NotifyRoleIDs)
@@ -117,21 +118,21 @@ var hookClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-func sendWebhook(ctx context.Context, rawURL, event string, payload aula.CMSEntryEventPayload) error {
+func sendWebhook(ctx context.Context, rawURL, event string, payload datacontract.CMSEntryEventPayload) error {
 	if _, err := aula.ValidatePublicURL(rawURL); err != nil {
 		return err
 	}
 	return postWebhook(ctx, hookClient, rawURL, event, payload)
 }
 
-func postWebhook(ctx context.Context, client *http.Client, rawURL, event string, payload aula.CMSEntryEventPayload) error {
+func postWebhook(ctx context.Context, client *http.Client, rawURL, event string, payload datacontract.CMSEntryEventPayload) error {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.User != nil || u.Hostname() == "" || !(u.Scheme == "https" || u.Scheme == "http") {
 		return errors.New("invalid webhook URL")
 	}
 	body, err := json.Marshal(struct {
-		Event string                    `json:"event"`
-		Data  aula.CMSEntryEventPayload `json:"data"`
+		Event string                            `json:"event"`
+		Data  datacontract.CMSEntryEventPayload `json:"data"`
 	}{event, payload})
 	if err != nil {
 		return err

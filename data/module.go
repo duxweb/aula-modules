@@ -75,7 +75,7 @@ func (Module) Register(_ context.Context, k *aula.Kit) error {
 	if err := cmsservice.RegisterEcosystem(k); err != nil {
 		return err
 	}
-	k.Events().On(aula.ReportPagesEvent, func(ctx context.Context, item *event.EventOf[*aula.ReportPublishedPages]) error {
+	k.Events().On(aula.DynamicPagesEvent, func(ctx context.Context, item *event.EventOf[*aula.DynamicPages]) error {
 		if k.DB() == nil {
 			return nil
 		}
