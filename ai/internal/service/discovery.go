@@ -309,9 +309,15 @@ func (state *Service) discoverRemote(ctx context.Context, protocol, rawBaseURL, 
 				remote[index].Name = defaults.Name
 			}
 		}
-		remote[index].ContextWindow = defaults.ContextWindow
-		remote[index].MaxTokens = defaults.MaxOutput
-		remote[index].ReasoningEfforts = defaults.ReasoningEfforts
+		if remote[index].ContextWindow <= 0 {
+			remote[index].ContextWindow = defaults.ContextWindow
+		}
+		if remote[index].MaxTokens <= 0 {
+			remote[index].MaxTokens = defaults.MaxOutput
+		}
+		if len(remote[index].ReasoningEfforts) == 0 {
+			remote[index].ReasoningEfforts = defaults.ReasoningEfforts
+		}
 		remote[index].InputModalities = defaults.InputModalities
 		remote[index].OutputModalities = defaults.OutputModalities
 	}
@@ -374,12 +380,23 @@ func discoveryTransportFailure(ctx context.Context, err error) error {
 // parseModelList reads the listing shapes in use: OpenAI and Anthropic
 // {"data":[{"id"}]}, Gemini and Ollama {"models":[{"name"}]}, or a bare array.
 func parseModelList(body []byte) ([]RemoteModel, error) {
+	type reasoningOpt struct {
+		Type   string   `json:"type"`
+		Values []string `json:"values"`
+	}
 	type entry struct {
-		ID          string   `json:"id"`
-		Name        string   `json:"name"`
-		DisplayName string   `json:"display_name"`
-		Title       string   `json:"displayName"`
-		Methods     []string `json:"supportedGenerationMethods"`
+		ID                       string         `json:"id"`
+		Name                     string         `json:"name"`
+		DisplayName              string         `json:"display_name"`
+		Title                    string         `json:"displayName"`
+		Methods                  []string       `json:"supportedGenerationMethods"`
+		ContextWindow            int            `json:"context_window"`
+		ContextLength            int            `json:"context_length"`
+		MaxOutputTokens          int            `json:"max_output_tokens"`
+		MaxTokens                int            `json:"max_tokens"`
+		ReasoningEfforts         []string       `json:"reasoning_efforts"`
+		SupportedReasoningLevels []string       `json:"supported_reasoning_levels"`
+		ReasoningOptions         []reasoningOpt `json:"reasoning_options"`
 	}
 	var envelope struct {
 		Data   []entry `json:"data"`
@@ -426,7 +443,40 @@ func parseModelList(body []byte) ([]RemoteModel, error) {
 				kind = "chat"
 			}
 		}
-		result = append(result, RemoteModel{ID: id, Name: name, Kind: kind})
+		ctxWin := item.ContextWindow
+		if ctxWin <= 0 {
+			ctxWin = item.ContextLength
+		}
+		maxOut := item.MaxOutputTokens
+		if maxOut <= 0 {
+			maxOut = item.MaxTokens
+		}
+		var rawEfforts []string
+		rawEfforts = append(rawEfforts, item.ReasoningEfforts...)
+		rawEfforts = append(rawEfforts, item.SupportedReasoningLevels...)
+		for _, opt := range item.ReasoningOptions {
+			if opt.Type == "" || strings.EqualFold(opt.Type, "effort") {
+				rawEfforts = append(rawEfforts, opt.Values...)
+			}
+		}
+		efforts := make([]string, 0, len(rawEfforts))
+		seenEff := map[string]bool{}
+		for _, raw := range rawEfforts {
+			s := strings.ToLower(strings.TrimSpace(raw))
+			if s == "" || len(s) > 32 || seenEff[s] {
+				continue
+			}
+			seenEff[s] = true
+			efforts = append(efforts, s)
+		}
+		result = append(result, RemoteModel{
+			ID:               id,
+			Name:             name,
+			Kind:             kind,
+			ContextWindow:    ctxWin,
+			MaxTokens:        maxOut,
+			ReasoningEfforts: efforts,
+		})
 	}
 	return result, nil
 }

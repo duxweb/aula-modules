@@ -3,9 +3,8 @@ module github.com/duxweb/aula-modules/system
 go 1.27.3
 
 require (
-	github.com/duxweb/aula v0.1.5
+	github.com/duxweb/aula v0.1.7
 	github.com/duxweb/oro v0.1.5
-	github.com/duxweb/runa v0.1.6
 	github.com/duxweb/runa/ai/tool v0.1.5
 	github.com/duxweb/runa/audit v0.1.5
 	github.com/duxweb/runa/auth v0.1.5
@@ -14,10 +13,11 @@ require (
 	github.com/duxweb/runa/crud/orostore v0.1.5
 	github.com/duxweb/runa/event v0.1.5
 	github.com/duxweb/runa/lock v0.1.5
-	github.com/duxweb/runa/openapi v0.1.7
+	github.com/duxweb/runa/openapi v0.1.8
 	github.com/duxweb/runa/queue v0.1.5
 	github.com/duxweb/runa/resource v0.1.5
-	github.com/duxweb/runa/route v0.1.6
+	github.com/duxweb/runa/route v0.1.7
+	github.com/duxweb/runa/schedule v0.1.7
 	github.com/duxweb/runa/storage v0.1.5
 	github.com/duxweb/runa/storage/s3 v0.1.5
 	github.com/duxweb/runa/task v0.1.5
@@ -51,6 +51,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.43.3 // indirect
 	github.com/aws/smithy-go v1.27.1 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
+	github.com/duxweb/runa v0.1.9 // indirect
 	github.com/duxweb/runa/cache v0.1.5 // indirect
 	github.com/duxweb/runa/crypt v0.1.8 // indirect
 	github.com/duxweb/runa/log v0.1.5 // indirect

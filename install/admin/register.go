@@ -73,7 +73,7 @@ func Register(kit *aula.Kit) error {
 			return ctx.Error(http.StatusNotFound, "Installation is complete")
 		}
 		return ctx.JSON(map[string]any{"data": manager.Environment()})
-	}).Name("install.environment").Summary("Check installation requirements").SkipAuth().SkipPermission()
+	}).Name("install.environment").Summary("Check installation requirements").SkipAuth().SkipPermission().SkipDoc()
 	route.Get[statusInput, statusOutput](admin, "/install/status", func(_ *route.Context, _ *statusInput) (*statusOutput, error) {
 		state, err := manager.State()
 		if err != nil {
@@ -82,7 +82,7 @@ func Register(kit *aula.Kit) error {
 		result := &statusOutput{}
 		result.Data.State = string(state)
 		return result, nil
-	}).Name("install.status").Summary("Read installation state").SkipAuth().SkipPermission()
+	}).Name("install.status").Summary("Read installation state").SkipAuth().SkipPermission().SkipDoc()
 	route.Post[databaseInput, databaseOutput](admin, "/install/database", func(ctx *route.Context, input *databaseInput) (*databaseOutput, error) {
 		config := setup.DatabaseConfig{Driver: input.Driver, DSN: input.DSN, TablePrefix: input.TablePrefix}
 		err := manager.Configure(ctx.Context(), config, func(ctx context.Context, value setup.DatabaseConfig) error {
@@ -99,7 +99,7 @@ func Register(kit *aula.Kit) error {
 		result.Data.RestartRequired = true
 		kit.RestartAfterResponse(ctx)
 		return result, nil
-	}).Use(requireNotInstalled(manager)).Name("install.database.configure").Summary("Configure the project database").SkipAuth().SkipPermission()
+	}).Use(requireNotInstalled(manager)).Name("install.database.configure").Summary("Configure the project database").SkipAuth().SkipPermission().SkipDoc()
 	route.Post[administratorInput, administratorOutput](admin, "/install/complete", func(ctx *route.Context, input *administratorInput) (*administratorOutput, error) {
 		err := manager.Complete(ctx.Context(), func(ctx context.Context) error {
 			_, err := aula.Request(ctx, kit, contract.CreateAdmin, contract.CreateAdminInput{
@@ -114,7 +114,7 @@ func Register(kit *aula.Kit) error {
 		}
 		kit.RestartAfterResponse(ctx)
 		return &administratorOutput{Data: map[string]bool{"restart_required": true}}, nil
-	}).Use(requireNotInstalled(manager)).Name("install.complete").Summary("Create the first administrator").SkipAuth().SkipPermission()
+	}).Use(requireNotInstalled(manager)).Name("install.complete").Summary("Create the first administrator").SkipAuth().SkipPermission().SkipDoc()
 
 	return nil
 }

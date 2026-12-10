@@ -474,5 +474,11 @@
   "ai.dashboard.requests": "调用次数",
   "ai.dashboard.tokens": "令牌消耗",
   "ai.dashboard.agents": "启用智能体",
-  "ai.dashboard.errors": "失败请求"
+  "ai.dashboard.errors": "失败请求",
+  "lumi.agent.tool.admin.api.list": "查看可用接口",
+  "lumi.agent.tool.admin.api.get": "查询后台数据",
+  "lumi.agent.tool.admin.api.write": "修改后台数据",
+  "lumi.agent.tool.admin.api.delete": "删除后台数据",
+  "lumi.agent.tool.skill.load": "加载专业技能",
+  "lumi.agent.tool.skill.read_file": "读取技能文档"
 }

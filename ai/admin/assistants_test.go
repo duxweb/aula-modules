@@ -653,13 +653,13 @@ func TestAdminAssistantUsesAdminAPIToolsWithRBACAndApproval(t *testing.T) {
 		t.Fatalf("regenerate-message after orphaned tool call failed: %d %s", regenCorrupt.Code, regenCorrupt.Body.String())
 	}
 
-	// 7. User message context tags (e.g. current page @智能体管理) persist across page refresh.
+	// 7. User message context tags (e.g. current page @Assistants) persist across page refresh.
 	ctxChat := request("POST", "/api/admin/ai/chat", map[string]any{
 		"sessionId": "s-context", "assistantId": asst.ID, "trigger": "submit-message",
 		"messages": []any{map[string]any{
 			"id": "u-ctx", "role": "user",
 			"parts": []any{
-				map[string]any{"type": "context", "items": []any{map[string]any{"id": "page:/ai/assistants", "label": "智能体管理", "kind": "page"}}},
+				map[string]any{"type": "context", "items": []any{map[string]any{"id": "page:/ai/assistants", "label": "Assistants", "kind": "page"}}},
 				map[string]any{"type": "text", "text": "hello"},
 			},
 		}},
@@ -668,14 +668,14 @@ func TestAdminAssistantUsesAdminAPIToolsWithRBACAndApproval(t *testing.T) {
 		t.Fatalf("context chat status=%d body=%s", ctxChat.Code, ctxChat.Body.String())
 	}
 	ctxHist := request("GET", "/api/admin/agent-sessions/s-context", nil, "super")
-	if ctxHist.Code != 200 || !strings.Contains(ctxHist.Body.String(), `"type":"context"`) || !strings.Contains(ctxHist.Body.String(), `"智能体管理"`) {
+	if ctxHist.Code != 200 || !strings.Contains(ctxHist.Body.String(), `"type":"context"`) || !strings.Contains(ctxHist.Body.String(), `"Assistants"`) {
 		t.Fatalf("expected persisted context part in session history, got %d %s", ctxHist.Code, ctxHist.Body.String())
 	}
 	if strings.Contains(ctxHist.Body.String(), "[Referenced context") {
 		t.Fatalf("stored user history must not be polluted with model-only context suffix: %s", ctxHist.Body.String())
 	}
 	promptSent, _ := lastUserPrompt.Load().(string)
-	if !strings.Contains(promptSent, "[Referenced context") || !strings.Contains(promptSent, "@智能体管理") || !strings.Contains(promptSent, "id=page:/ai/assistants") {
+	if !strings.Contains(promptSent, "[Referenced context") || !strings.Contains(promptSent, "@Assistants") || !strings.Contains(promptSent, "id=page:/ai/assistants") {
 		t.Fatalf("expected model input to include @ context summary, got %q", promptSent)
 	}
 

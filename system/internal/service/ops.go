@@ -17,9 +17,9 @@ import (
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/ai/tool"
-	"github.com/duxweb/runa/host"
 	"github.com/duxweb/runa/lock"
 	"github.com/duxweb/runa/queue"
+	"github.com/duxweb/runa/schedule"
 	"github.com/duxweb/runa/task"
 	"github.com/robfig/cron/v3"
 )
@@ -28,14 +28,11 @@ var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month 
 
 // OpsService manages dynamic cron schedules, queue job history, multi-worker stats, and ops AI tools.
 type OpsService struct {
-	kit       *aula.Kit
-	mu        sync.Mutex
-	reloadMu  sync.Mutex
-	reloadGen uint64
-	runner    *cron.Cron
-	runCtx    context.Context
-	started   bool
-	running   map[uint64]bool
+	kit     *aula.Kit
+	mu      sync.Mutex
+	syncMu  sync.Mutex
+	unit    *schedule.Unit
+	running map[uint64]bool
 }
 
 // NewOps creates an OpsService bound to kit.
@@ -415,154 +412,79 @@ func extractTaskName(job *queue.JobMessage) string {
 	return job.Name
 }
 
-// HostUnit returns a Runa host.Unit that runs the DB-backed dynamic cron scheduler during serve.
-func (s *OpsService) HostUnit() host.Unit {
-	return &opsScheduleHost{ops: s, status: host.Created}
-}
-
-type opsScheduleHost struct {
-	ops    *OpsService
-	mu     sync.Mutex
-	status host.Status
-}
-
-func (*opsScheduleHost) Name() string { return "system.schedule" }
-
-func (h *opsScheduleHost) Status() host.Status {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.status
-}
-
-func (h *opsScheduleHost) Start(ctx context.Context) error {
-	h.mu.Lock()
-	if h.status == host.Running || h.status == host.Starting {
-		h.mu.Unlock()
+// SyncSchedules loads enabled scheduled jobs from the database into Runa's shared schedule registry.
+func (s *OpsService) SyncSchedules(ctx context.Context) error {
+	if s.kit == nil || s.kit.DB() == nil || s.kit.Schedules() == nil {
 		return nil
-	}
-	h.status = host.Starting
-	h.mu.Unlock()
-
-	if err := h.ops.StartScheduler(ctx); err != nil {
-		h.mu.Lock()
-		h.status = host.Failed
-		h.mu.Unlock()
-		return err
-	}
-	h.mu.Lock()
-	h.status = host.Running
-	h.mu.Unlock()
-	return nil
-}
-
-func (h *opsScheduleHost) Stop(ctx context.Context) error {
-	h.mu.Lock()
-	h.status = host.Stopping
-	h.mu.Unlock()
-	err := h.ops.StopScheduler(ctx)
-	h.mu.Lock()
-	if err != nil {
-		h.status = host.Failed
-	} else {
-		h.status = host.Stopped
-	}
-	h.mu.Unlock()
-	return err
-}
-
-// StartScheduler loads enabled scheduled jobs from the database and starts the cron loop.
-func (s *OpsService) StartScheduler(ctx context.Context) error {
-	s.mu.Lock()
-	s.started = true
-	s.runCtx = ctx
-	s.mu.Unlock()
-	return s.ReloadScheduler(ctx)
-}
-
-// StopScheduler stops the cron loop and waits for active jobs or ctx cancellation.
-func (s *OpsService) StopScheduler(ctx context.Context) error {
-	s.mu.Lock()
-	s.reloadGen++
-	runner := s.runner
-	s.runner = nil
-	s.started = false
-	s.mu.Unlock()
-	if runner == nil {
-		return nil
-	}
-	stopped := runner.Stop()
-	select {
-	case <-stopped.Done():
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// ReloadScheduler rebuilds the active cron runner from database records when the scheduler is running.
-// Concurrent reloads are serialized and guarded by a monotonic generation counter so stale schedules
-// can never overwrite newer state or resurrect a stopped scheduler.
-func (s *OpsService) ReloadScheduler(ctx context.Context) error {
-	s.reloadMu.Lock()
-	defer s.reloadMu.Unlock()
-
-	s.mu.Lock()
-	started := s.started
-	runCtx := s.runCtx
-	if !started || s.kit.DB() == nil {
-		s.mu.Unlock()
-		return nil
-	}
-	s.reloadGen++
-	gen := s.reloadGen
-	s.mu.Unlock()
-	if runCtx == nil {
-		runCtx = context.Background()
 	}
 	jobs, err := s.kit.DB().Use[model.ScheduledJob]().Where(oro.Field("Enabled").Eq(true)).Get(ctx)
 	if err != nil {
 		return err
 	}
-	nextRunner := cron.New(cron.WithParser(cronParser))
+	entries := make([]schedule.DynamicEntry, 0, len(jobs))
 	for _, job := range jobs {
-		loc := time.Local
-		if tz := strings.TrimSpace(job.Timezone); tz != "" {
-			if loaded, tzErr := time.LoadLocation(tz); tzErr == nil {
-				loc = loaded
-			}
-		}
-		sched, parseErr := cronParser.Parse(strings.TrimSpace(job.CronExpr))
-		if parseErr != nil {
+		if job == nil {
 			continue
 		}
 		jobID := job.ID
-		nextRunner.Schedule(&locSchedule{sched: sched, loc: loc}, cron.FuncJob(func() {
-			_, _ = s.RunJob(runCtx, jobID, "cron")
-		}))
+		entries = append(entries, schedule.DynamicEntry{
+			Name:     fmt.Sprintf("system:job:%d", jobID),
+			Spec:     strings.TrimSpace(job.CronExpr),
+			Task:     strings.TrimSpace(job.TaskKey),
+			Timezone: strings.TrimSpace(job.Timezone),
+			Mode:     strings.TrimSpace(job.Mode),
+			Queue:    strings.TrimSpace(job.Queue),
+			Enabled:  true,
+			Handler: func(runCtx context.Context) {
+				_, _ = s.RunJob(runCtx, jobID, "cron")
+			},
+		})
 	}
-
-	s.mu.Lock()
-	if !s.started || s.reloadGen != gen {
-		s.mu.Unlock()
-		return nil
-	}
-	nextRunner.Start()
-	prev := s.runner
-	s.runner = nextRunner
-	s.mu.Unlock()
-	if prev != nil {
-		prev.Stop()
-	}
+	s.kit.Schedules().ReplaceByPrefix("system:job:", entries...)
 	return nil
 }
 
-type locSchedule struct {
-	sched cron.Schedule
-	loc   *time.Location
+// StartScheduler loads enabled scheduled jobs from the database and starts a Runa schedule.Unit.
+func (s *OpsService) StartScheduler(ctx context.Context) error {
+	if s.kit == nil || s.kit.Schedules() == nil {
+		return nil
+	}
+	if err := s.SyncSchedules(ctx); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	unit := s.unit
+	if unit == nil {
+		unit = schedule.NewUnit(s.kit.Schedules(), s.kit.Tasks())
+		s.unit = unit
+	}
+	s.mu.Unlock()
+	return unit.Start(ctx)
 }
 
-func (l *locSchedule) Next(t time.Time) time.Time {
-	return l.sched.Next(t.In(l.loc))
+// StopScheduler stops the scheduler unit started by StartScheduler.
+func (s *OpsService) StopScheduler(ctx context.Context) error {
+	s.mu.Lock()
+	unit := s.unit
+	s.unit = nil
+	s.mu.Unlock()
+	if unit == nil {
+		return nil
+	}
+	return unit.Stop(ctx)
+}
+
+// ReloadScheduler syncs enabled scheduled jobs from the database and hot-reloads Runa's schedule unit.
+func (s *OpsService) ReloadScheduler(ctx context.Context) error {
+	if s.kit == nil || s.kit.Schedules() == nil {
+		return nil
+	}
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	if err := s.SyncSchedules(ctx); err != nil {
+		return err
+	}
+	return s.kit.Schedules().Reload(ctx)
 }
 
 // ListTasks returns all event-registered and runa/task-registered schedulable tasks.

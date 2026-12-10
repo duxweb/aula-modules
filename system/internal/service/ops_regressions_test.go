@@ -231,14 +231,10 @@ func TestReloadSchedulerSerializedAndGenerationGuarded(t *testing.T) {
 	}
 	wg.Wait()
 
-	ops.mu.Lock()
-	runner := ops.runner
-	gen := ops.reloadGen
-	ops.mu.Unlock()
-	if runner == nil || len(runner.Entries()) != 3 {
-		t.Fatalf("expected 3 active cron entries after concurrent reloads, got runner=%v entries=%d", runner != nil, len(runner.Entries()))
+	if entries := kit.Schedules().ActiveEntries(); entries != 3 {
+		t.Fatalf("expected 3 active cron entries after concurrent reloads, got entries=%d", entries)
 	}
-	if gen < 12 {
+	if gen := kit.Schedules().ReloadGeneration(); gen < 12 {
 		t.Fatalf("expected monotonic generation >= 12, got %d", gen)
 	}
 
@@ -248,11 +244,8 @@ func TestReloadSchedulerSerializedAndGenerationGuarded(t *testing.T) {
 	if err := ops.ReloadScheduler(ctx); err != nil {
 		t.Fatal(err)
 	}
-	ops.mu.Lock()
-	stoppedRunner := ops.runner
-	ops.mu.Unlock()
-	if stoppedRunner != nil {
-		t.Fatal("ReloadScheduler must not install a runner after StopScheduler")
+	if entries := kit.Schedules().ActiveEntries(); entries != 0 {
+		t.Fatalf("ReloadScheduler must not install a runner after StopScheduler, got entries=%d", entries)
 	}
 }
 

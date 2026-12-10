@@ -56,7 +56,7 @@ type controller struct {
 
 func Register(k *aula.Kit, s *cmsservice.Service) {
 	c := controller{k, s}
-	g := k.RouteRegistry().Group("/api/data").SkipAuth().SkipPermission()
+	g := k.RouteRegistry().Group("/api/data").SkipDoc().SkipAuth().SkipPermission()
 	g.Get("/{slug}", c.list).Name("data.public.list").Summary("List published public entries").Schema(route.TypedSchema[publicList, map[string]any]())
 	g.Get("/{slug}/{id}", c.show).Name("data.public.show").Summary("Read a published public entry").Schema(route.TypedSchema[entryPath, map[string]any]())
 	g.Get("/{slug}/form.json", c.form).Name("data.public.form").Summary("Read a public submission form").Schema(route.TypedSchema[slugInput, spec.Spec]())

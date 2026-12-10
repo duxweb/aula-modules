@@ -29,7 +29,7 @@ const KIND_ICONS = { group: 'folder-01', route: 'file-02', link: 'link-square-02
 const ROOT = 'root'
 
 export default function (runtime) {
-  const { createElement: h, Fragment, useCallback, useEffect, useMemo, useState } = runtime.React
+  const { createElement: h, Fragment, useCallback, useEffect, useMemo, useRef, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
   // Refreshing the shell's navigation after a write reloads this page, module
@@ -62,6 +62,55 @@ export default function (runtime) {
     return result
   }
 
+  function collectGroupIds(nodes, result = []) {
+    for (const node of nodes) {
+      if (node.children?.length) {
+        result.push(String(node.id))
+        collectGroupIds(node.children, result)
+      }
+    }
+    return result
+  }
+
+  function moveTreeNode(nodes, id, parentId, beforeId) {
+    let detached = null
+    const detach = (list) => {
+      const out = []
+      for (const node of list) {
+        if (node.id === id) {
+          detached = { ...node, parent_id: parentId }
+          continue
+        }
+        const children = node.children?.length ? detach(node.children) : node.children
+        out.push(children === node.children ? node : { ...node, children })
+      }
+      return out
+    }
+    const pruned = detach(nodes)
+    if (!detached) return nodes
+    if (parentId && flatten([detached]).some(entry => entry.node.id === parentId)) return nodes
+    const insertInto = (list) => {
+      const next = [...list]
+      const index = beforeId ? next.findIndex(item => item.id === beforeId) : -1
+      if (index >= 0) next.splice(index, 0, detached)
+      else next.push(detached)
+      return next
+    }
+    if (!parentId) return insertInto(pruned)
+    let inserted = false
+    const attach = (list) => list.map((node) => {
+      if (node.id === parentId) {
+        inserted = true
+        return { ...node, children: insertInto(node.children ?? []) }
+      }
+      if (!node.children?.length) return node
+      const children = attach(node.children)
+      return children === node.children ? node : { ...node, children }
+    })
+    const result = attach(pruned)
+    return inserted ? result : nodes
+  }
+
   function blank(kind, parent) {
     return { id: null, kind, parent_id: parent ?? 0, route: '', translations: {}, icon: '', url: '', hidden: false }
   }
@@ -77,6 +126,10 @@ export default function (runtime) {
     const toast = runtime.lumi.useToast()
     const [tree, setTree] = useState([])
     const [query, setQuery] = useState('')
+    const [expanded, setExpanded] = useState(null)
+    const expandedRef = useRef(null)
+    const queryRef = useRef('')
+    const treeBoxRef = useRef(null)
     const [locales, setLocales] = useState([])
     const [routes, setRoutes] = useState([])
     const [actions, setActions] = useState([])
@@ -103,10 +156,27 @@ export default function (runtime) {
       load()
         .then((menus) => {
           const pending = resume.take()
-          if (!active || !pending) return
+          if (!active) return
+          const validIds = new Set(flatten(menus).map(entry => String(entry.node.id)))
+          const nextExpanded = pending && Array.isArray(pending.expanded)
+            ? pending.expanded.map(String).filter(id => validIds.has(id))
+            : collectGroupIds(menus)
+          expandedRef.current = nextExpanded
+          setExpanded(nextExpanded)
+          if (pending?.query) {
+            queryRef.current = pending.query
+            setQuery(pending.query)
+          }
+          if (!pending) return
           const saved = flatten(menus).find(entry => entry.node.id === pending.id)?.node
           setSelected(saved?.id ?? null)
           setDraft(saved ? draftOf(saved) : null)
+          if (typeof pending.scrollTop === 'number' && pending.scrollTop > 0) {
+            requestAnimationFrame(() => {
+              const viewport = treeBoxRef.current?.querySelector('.lumi-scroll-area__viewport')
+              if (viewport) viewport.scrollTop = pending.scrollTop
+            })
+          }
         })
         .catch(failure => { if (active) setError(failure.message) })
         .finally(() => { if (active) setLoading(false) })
@@ -174,11 +244,13 @@ export default function (runtime) {
         setSelected(saved?.id ?? null)
         setDraft(saved ? draftOf(saved) : null)
         if (next.notice) toast.open({ tone: 'success', message: next.notice })
-        // The toast outlives a remount, so only the selection is carried over.
-        resume.set({ id: next.id })
+        // The toast outlives a remount, so selection, expansion, query and scroll carry over.
+        const scrollTop = treeBoxRef.current?.querySelector('.lumi-scroll-area__viewport')?.scrollTop ?? 0
+        resume.set({ id: next.id, expanded: expandedRef.current, query: queryRef.current, scrollTop })
         await window.LumiAdmin?.current?.refresh?.()
       }
       catch (failure) {
+        if (key === 'move') void load().catch(() => {})
         const fields = {}
         for (const item of failure.errors ?? []) {
           if (item?.path) fields[item.path] = item.message
@@ -213,8 +285,22 @@ export default function (runtime) {
     }
 
     function move(event) {
-      run('move', () => request('/move', 'POST', { id: Number(event.id), parent_id: event.parentId == null ? 0 : Number(event.parentId), before_id: event.beforeId == null ? 0 : Number(event.beforeId) }),
+      const id = Number(event.id)
+      const parentId = event.parentId == null ? 0 : Number(event.parentId)
+      const beforeId = event.beforeId == null ? 0 : Number(event.beforeId)
+      setTree(previous => moveTreeNode(previous, id, parentId, beforeId))
+      run('move', () => request('/move', 'POST', { id, parent_id: parentId, before_id: beforeId }),
         () => ({ id: draft?.id ?? null }))
+    }
+
+    const updateQuery = (next) => {
+      queryRef.current = next
+      setQuery(next)
+    }
+
+    const updateExpanded = (next) => {
+      expandedRef.current = next
+      setExpanded(next)
     }
 
     const kindLabel = {
@@ -403,15 +489,16 @@ export default function (runtime) {
       h('style', { href: 'aula-menus', precedence: 'default' }, STYLE),
       header,
       h('div', { className: 'aula-menus' },
-        h('section', { className: 'aula-menus__panel aula-menus__tree', 'aria-label': t('system.menu.tree', 'Navigation tree') },
+        h('section', { ref: treeBoxRef, className: 'aula-menus__panel aula-menus__tree', 'aria-label': t('system.menu.tree', 'Navigation tree') },
           // The search band stays put; only the tree below it scrolls.
           h('div', { className: 'aula-menus__search' },
-            h(ui.LumiInput, { type: 'search', value: query, clearable: true, placeholder: t('system.menu.search', 'Search menus'), ariaLabel: t('system.menu.search', 'Search menus'), onChange: setQuery })),
+            h(ui.LumiInput, { type: 'search', value: query, clearable: true, placeholder: t('system.menu.search', 'Search menus'), ariaLabel: t('system.menu.search', 'Search menus'), onChange: updateQuery })),
           h(ui.LumiScrollArea, { className: 'aula-menus__tree-box', contentClassName: 'aula-menus__tree-body' },
             h(ui.LumiTree, {
               items,
               value: selected == null ? null : String(selected),
-              defaultExpandAll: true,
+              expandedValue: expanded ?? [],
+              onExpandedChange: updateExpanded,
               query,
               draggable: can('system.menu.edit'),
               disabled: busy === 'move',

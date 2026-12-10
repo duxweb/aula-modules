@@ -474,5 +474,11 @@
   "ai.dashboard.requests": "Requests",
   "ai.dashboard.tokens": "Tokens",
   "ai.dashboard.agents": "Active agents",
-  "ai.dashboard.errors": "Failed calls"
+  "ai.dashboard.errors": "Failed calls",
+  "lumi.agent.tool.admin.api.list": "List admin APIs",
+  "lumi.agent.tool.admin.api.get": "Query admin data",
+  "lumi.agent.tool.admin.api.write": "Update admin data",
+  "lumi.agent.tool.admin.api.delete": "Delete admin data",
+  "lumi.agent.tool.skill.load": "Load skill",
+  "lumi.agent.tool.skill.read_file": "Read skill reference"
 }

@@ -72,7 +72,7 @@ func (Module) Register(_ context.Context, kit *aula.Kit) error {
 		return err
 	}
 	kit.SetAPIAppResolver(apiApps.ResolveApp)
-	kit.Host(ops.HostUnit())
+	kit.Schedules().OnStart(ops.SyncSchedules)
 	if err := admin.Register(kit, menus, languages, dictionaries, notices, ops, apiApps); err != nil {
 		return err
 	}

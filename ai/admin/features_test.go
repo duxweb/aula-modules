@@ -482,11 +482,11 @@ func TestAssistantTypesSkillsMCPUsageAndExternalAPIs(t *testing.T) {
 		t.Fatalf("assistant options=%d %s", optRes.Code, optRes.Body)
 	}
 	adminPrompt := service.BuildAssistantInstruction(&model.Assistant{Name: "Ops", Type: "admin", Instruction: "Focus on orders"}, nil)
-	if !strings.Contains(adminPrompt, "审批") || !strings.Contains(adminPrompt, "Focus on orders") {
+	if !strings.Contains(adminPrompt, "approval") || !strings.Contains(adminPrompt, "Focus on orders") {
 		t.Fatalf("unexpected admin prompt: %s", adminPrompt)
 	}
 	userPrompt := service.BuildAssistantInstruction(&model.Assistant{Name: "CS", Type: "user"}, nil)
-	if !strings.Contains(userPrompt, "隐私") || strings.Contains(userPrompt, "附加指令") {
+	if !strings.Contains(userPrompt, "Privacy") || strings.Contains(userPrompt, "Additional Instructions") {
 		t.Fatalf("unexpected user prompt: %s", userPrompt)
 	}
 }
