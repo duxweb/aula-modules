@@ -182,5 +182,7 @@
   "knowledge.dashboard.bases": "知识库数",
   "knowledge.dashboard.documents": "文档总数",
   "knowledge.dashboard.chunks": "索引切片",
-  "knowledge.dashboard.failed": "异常文档"
+  "knowledge.dashboard.failed": "异常文档",
+  "knowledge.error.invalidRequest": "请求参数无效",
+  "knowledge.error.urlImportFailed": "导入网页链接失败"
 }

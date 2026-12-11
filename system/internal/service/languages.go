@@ -272,6 +272,38 @@ func (languages *Languages) known(code string) bool {
 	return false
 }
 
+func (languages *Languages) describe(registry *assets.Registry, rows *languageRows, source map[string]string, code string) (Language, int, error) {
+	item := Language{Code: code, Enabled: true, Builtin: registry.BuiltinLocale(code), Total: len(source), Fallback: code == assets.FallbackLocale}
+	if item.Builtin {
+		item.DefaultName = defaultLanguageName(code)
+	}
+	item.Name, item.Deletable = item.DefaultName, !item.Builtin && !item.Fallback
+	sortOrder := 0
+	if row := rows.languages[code]; row != nil {
+		item.Enabled, sortOrder = row.Enabled || item.Fallback, row.Sort
+		if row.Name != "" {
+			item.Name = row.Name
+		}
+	}
+	if item.Name == "" {
+		item.Name = code
+	}
+	defaults, err := registry.ModuleMessages(code)
+	if err != nil {
+		return Language{}, 0, err
+	}
+	overrides := rows.overrides[code]
+	for key := range source {
+		if overrides[key] != "" {
+			item.Overridden++
+			item.Translated++
+		} else if defaults[key] != "" {
+			item.Translated++
+		}
+	}
+	return item, sortOrder, nil
+}
+
 // List returns every language, built-in ones first stored or not, with how
 // far each is translated.
 func (languages *Languages) List(ctx context.Context) ([]Language, error) {
@@ -290,34 +322,11 @@ func (languages *Languages) List(ctx context.Context) ([]Language, error) {
 	}
 	items := []ranked{}
 	for _, code := range registry.AllLocales() {
-		item := ranked{Language: Language{Code: code, Enabled: true, Builtin: registry.BuiltinLocale(code), Total: len(source), Fallback: code == assets.FallbackLocale}}
-		if item.Builtin {
-			item.DefaultName = defaultLanguageName(code)
-		}
-		item.Name, item.Deletable = item.DefaultName, !item.Builtin && !item.Fallback
-		if row := rows.languages[code]; row != nil {
-			item.Enabled, item.sort = row.Enabled || item.Fallback, row.Sort
-			if row.Name != "" {
-				item.Name = row.Name
-			}
-		}
-		if item.Name == "" {
-			item.Name = code
-		}
-		defaults, err := registry.ModuleMessages(code)
+		item, sortOrder, err := languages.describe(registry, rows, source, code)
 		if err != nil {
 			return nil, err
 		}
-		overrides := rows.overrides[code]
-		for key := range source {
-			if overrides[key] != "" {
-				item.Overridden++
-				item.Translated++
-			} else if defaults[key] != "" {
-				item.Translated++
-			}
-		}
-		items = append(items, item)
+		items = append(items, ranked{Language: item, sort: sortOrder})
 	}
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].Builtin != items[j].Builtin {
@@ -337,16 +346,23 @@ func (languages *Languages) List(ctx context.Context) ([]Language, error) {
 
 // Get returns one language as List describes it.
 func (languages *Languages) Get(ctx context.Context, code string) (Language, error) {
-	items, err := languages.List(ctx)
+	rows, err := languages.rows(ctx)
 	if err != nil {
 		return Language{}, err
 	}
-	for _, item := range items {
-		if item.Code == code {
-			return item, nil
-		}
+	if !languages.known(code) {
+		return Language{}, missingLanguage()
 	}
-	return Language{}, missingLanguage()
+	registry := languages.kit.AssetRegistry()
+	source, err := registry.ModuleMessages(assets.FallbackLocale)
+	if err != nil {
+		return Language{}, err
+	}
+	item, _, err := languages.describe(registry, rows, source, code)
+	if err != nil {
+		return Language{}, err
+	}
+	return item, nil
 }
 
 func languageName(name string, required bool) (string, error) {

@@ -18,7 +18,7 @@ func LongColumns(ctx context.Context, db *oro.DB) error {
 	if err != nil {
 		return err
 	}
-	if dialect.Name() != "mysql" {
+	if !oro.IsMySQL(dialect.Name()) {
 		return nil
 	}
 	sqlDB, err := db.SQLDB()

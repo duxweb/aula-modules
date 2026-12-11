@@ -46,7 +46,7 @@ func administratorNames(ctx *crud.Context[model.Administrator], kit *aula.Kit) r
 
 func registerAdministrators(kit *aula.Kit, authSvc *service.Service) error {
 	registerSessionRevocation(kit, authSvc)
-	return aula.Resource[model.Administrator](kit, "system.administrator", "/administrators").
+	if err := aula.Resource[model.Administrator](kit, "system.administrator", "/administrators").
 		Summary("Administrator").
 		Label("Administrators", "system.administrators").
 		Parent("system.access").Icon("user-multiple").
@@ -126,7 +126,7 @@ func registerAdministrators(kit *aula.Kit, authSvc *service.Service) error {
 			// Deleting a superuser or oneself would lock the panel out, as disabling would.
 			userCRUD.Before(func(ctx *crud.Context[model.Administrator]) error {
 				if ctx.Model.Superuser || ctx.Model.ID == signedInID(ctx.Context) {
-					return ctx.Error(http.StatusConflict, kit.Translator(ctx.Context)("system.error.administrator_undeletable", "A superuser or your own account cannot be deleted"))
+					return ctx.Error(http.StatusConflict, "system.error.administrator_undeletable")
 				}
 				return nil
 			}, crud.DeleteAction)
@@ -154,7 +154,11 @@ func registerAdministrators(kit *aula.Kit, authSvc *service.Service) error {
 			// Last, so the transform does not replace the documented list schema.
 			configureCRUDDocs(userCRUD, "administrator", "administrators")
 
-		}).Register()
+		}).Register(); err != nil {
+		return err
+	}
+	markRoutesRequireApproval(kit, "system.administrator.create", "system.administrator.edit")
+	return nil
 }
 
 // signedInID is the administrator making the request, or 0 when unknown.

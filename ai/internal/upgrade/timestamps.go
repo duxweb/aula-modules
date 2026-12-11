@@ -17,7 +17,8 @@ func Timestamps(ctx context.Context, db *oro.DB) error {
 		return err
 	}
 	name := dialect.Name()
-	if name != "mysql" && name != "postgres" {
+	isPostgres := oro.IsPostgres(name)
+	if !oro.IsMySQL(name) && !isPostgres {
 		return nil
 	}
 	sqlDB, err := db.SQLDB()
@@ -32,7 +33,7 @@ func Timestamps(ctx context.Context, db *oro.DB) error {
 	} {
 		table := db.TableName(column.table)
 		query := "SELECT data_type FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?"
-		if name == "postgres" {
+		if isPostgres {
 			query = "SELECT data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2"
 		}
 		var kind string
@@ -46,7 +47,7 @@ func Timestamps(ctx context.Context, db *oro.DB) error {
 		created := dialect.QuoteIdent("created_at")
 		// A time-only expiry has lost its date. Keep it expired; a revocation
 		// remains revoked. Creation time also gives old audits a stable date.
-		if name == "postgres" {
+		if isPostgres {
 			statement := fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s TYPE TIMESTAMP USING (CASE WHEN %s IS NULL THEN NULL ELSE %s END)", quotedTable, quotedField, quotedField, created)
 			if _, err := sqlDB.ExecContext(ctx, statement); err != nil {
 				return err

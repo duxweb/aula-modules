@@ -723,7 +723,7 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 }
 
 func sqlUsageDurationMsExpr(dialectName string) string {
-	if dialectName == "mysql" {
+	if oro.IsMySQL(dialectName) {
 		return "(duration DIV 1000000)"
 	}
 	return "(duration / 1000000)"
@@ -732,8 +732,8 @@ func sqlUsageDurationMsExpr(dialectName string) string {
 const mysqlUTCCreatedAt = "IFNULL(CONVERT_TZ(created_at, @@session.time_zone, '+00:00'), created_at)"
 
 func sqlUsageBucketExpr(dialectName, granularity string) string {
-	switch dialectName {
-	case "mysql":
+	switch oro.NormalizeDialectName(dialectName) {
+	case oro.DialectMySQL:
 		switch granularity {
 		case "hour":
 			return "DATE_FORMAT(" + mysqlUTCCreatedAt + ", '%Y-%m-%d %H')"
@@ -742,7 +742,7 @@ func sqlUsageBucketExpr(dialectName, granularity string) string {
 		default:
 			return "DATE_FORMAT(" + mysqlUTCCreatedAt + ", '%Y-%m-%d')"
 		}
-	case "pgsql", "postgres", "postgresql":
+	case oro.DialectPgSQL:
 		switch granularity {
 		case "hour":
 			return "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24')"
@@ -764,10 +764,10 @@ func sqlUsageBucketExpr(dialectName, granularity string) string {
 }
 
 func sqlUsageHourlyExpr(dialectName string) (string, string) {
-	switch dialectName {
-	case "mysql":
+	switch oro.NormalizeDialectName(dialectName) {
+	case oro.DialectMySQL:
 		return "(DAYOFWEEK(" + mysqlUTCCreatedAt + ") - 1)", "HOUR(" + mysqlUTCCreatedAt + ")"
-	case "pgsql", "postgres", "postgresql":
+	case oro.DialectPgSQL:
 		return "CAST(EXTRACT(DOW FROM (created_at AT TIME ZONE 'UTC')) AS INTEGER)", "CAST(EXTRACT(HOUR FROM (created_at AT TIME ZONE 'UTC')) AS INTEGER)"
 	default:
 		return "CAST(COALESCE(strftime('%w', created_at), strftime('%w', substr(created_at, 1, 19))) AS INTEGER)", "CAST(COALESCE(strftime('%H', created_at), strftime('%H', substr(created_at, 1, 19))) AS INTEGER)"

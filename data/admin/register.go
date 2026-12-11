@@ -132,6 +132,10 @@ func (c controller) parents(ctx *route.Context) error {
 	if !c.kit.ReportAllowed(ctx.Context(), "data.report.create") && !c.kit.ReportAllowed(ctx.Context(), "data.report.edit") {
 		return aula.ReportPermissionDenied("data.report.edit")
 	}
-	choices, err := c.kit.MenuParentOptions(ctx.Context(), c.kit.Locale(ctx.Request().Header.Get("Accept-Language")))
+	locale := ctx.Lang()
+	if locale == "" {
+		locale = c.kit.Locale(ctx.Request().Header.Get("Accept-Language"))
+	}
+	choices, err := c.kit.MenuParentOptions(ctx.Context(), locale)
 	return write(ctx, items[aula.MenuParentOption]{choices}, err)
 }

@@ -69,7 +69,7 @@ func New(kit *aula.Kit, extra map[string]rag.Parser, indexPath string, extraScop
 		scopes.Register(spec)
 	}
 	resolved := resolveIndexPath(indexPath)
-	engine, err := OpenBleveEngine(resolved)
+	engine, err := NewLazyBleveEngine(resolved)
 	if err != nil {
 		return nil, err
 	}

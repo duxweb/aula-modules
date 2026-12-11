@@ -28,7 +28,7 @@ func Register(kit *aula.Kit, assets, views fs.FS) error {
 		header.Set("X-Frame-Options", "DENY")
 		header.Set("Referrer-Policy", "no-referrer")
 		header.Set("Content-Type", "text/html; charset=utf-8")
-		return page.render(ctx.Response(), ctx.Request(), string(state), manager.Environment())
+		return page.render(ctx.Response(), ctx, string(state), manager.Environment())
 	}).Name("install.page").Summary("Standalone installation wizard").SkipAuth().SkipPermission()
 
 	return nil

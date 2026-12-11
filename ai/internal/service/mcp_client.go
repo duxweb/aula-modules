@@ -335,7 +335,9 @@ func (state *Service) InvokeMCPTool(ctx context.Context, server *model.MCPServer
 	}
 	args := map[string]any{}
 	if len(bytes.TrimSpace(input)) > 0 {
-		_ = json.Unmarshal(input, &args)
+		if err := json.Unmarshal(input, &args); err != nil {
+			return nil, fmt.Errorf("mcp tool %q invalid JSON arguments: %w", toolName, err)
+		}
 	}
 	result, _, err := state.mcpCall(ctx, server, headers, sid, mcpRPCRequest{
 		JSONRPC: "2.0",
@@ -367,8 +369,11 @@ func (state *Service) registerBoundMCPTools(ctx context.Context, registry *tool.
 			_ = json.Unmarshal([]byte(`{"type":"object","properties":{}}`), &schema)
 		}
 		risk := tool.Read
-		if item.risk == string(tool.Write) {
+		switch item.risk {
+		case string(tool.Write):
 			risk = tool.Write
+		case string(tool.Destructive):
+			risk = tool.Destructive
 		}
 		server := item.server
 		headers := item.headers
@@ -440,6 +445,7 @@ func (state *Service) loadBoundMCPToolsCached(ctx context.Context, bound []strin
 			return nil, err
 		}
 		out := make([]resolvedMCPTool, 0, len(mcpTools))
+		usedNames := map[string]int{}
 		for _, item := range mcpTools {
 			server := serverMap[item.ServerID]
 			if server == nil || !wanted[item.ServerID][item.Name] {
@@ -449,10 +455,16 @@ func (state *Service) loadBoundMCPToolsCached(ctx context.Context, bound []strin
 			if desc == "" {
 				desc = fmt.Sprintf("MCP tool %s on %s", item.Name, server.Name)
 			}
+			baseName := fmt.Sprintf("mcp_%d_%s", server.ID, sanitizeMCPToolName(item.Name))
+			regName := baseName
+			if n := usedNames[baseName]; n > 0 {
+				regName = fmt.Sprintf("%s_%d", baseName, n+1)
+			}
+			usedNames[baseName]++
 			out = append(out, resolvedMCPTool{
 				server:         server,
 				headers:        headerMap[server.ID],
-				registeredName: fmt.Sprintf("mcp_%d_%s", server.ID, sanitizeMCPToolName(item.Name)),
+				registeredName: regName,
 				remoteName:     item.Name,
 				description:    desc,
 				risk:           item.Risk,
@@ -469,16 +481,27 @@ func (state *Service) loadBoundMCPToolsCached(ctx context.Context, bound []strin
 
 func sanitizeMCPToolName(name string) string {
 	var b strings.Builder
-	for _, r := range name {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
+	prevSep := false
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
 			b.WriteRune(r)
-		} else {
-			b.WriteByte('_')
+			prevSep = false
+		case r == '_' || r == '-' || r == '.':
+			if b.Len() > 0 && !prevSep {
+				b.WriteRune(r)
+				prevSep = true
+			}
+		default:
+			if b.Len() > 0 && !prevSep {
+				b.WriteByte('_')
+				prevSep = true
+			}
 		}
 	}
-	out := b.String()
+	out := strings.Trim(b.String(), "_-.")
 	if len(out) > 48 {
-		out = out[:48]
+		out = strings.TrimRight(out[:48], "_-.")
 	}
 	if out == "" {
 		return "tool"

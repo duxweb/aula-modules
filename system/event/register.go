@@ -122,6 +122,7 @@ func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages,
 	}); err != nil {
 		return err
 	}
+	kit.OnLoadLanguages(languages.Load)
 	if err := aula.Handle(kit, service.LoadLanguages, func(ctx context.Context, _ struct{}) (bool, error) {
 		return true, languages.Load(ctx)
 	}); err != nil {

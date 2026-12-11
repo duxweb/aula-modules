@@ -42,7 +42,11 @@ func (c controller) specs() {
 				if field.Dictionary == "" {
 					continue
 				}
-				options, err := c.cms.DictionaryOptions(r.Context(), field.Dictionary, r.Request().Header.Get("Accept-Language"))
+				locale := r.Lang()
+				if locale == "" {
+					locale = r.Request().Header.Get("Accept-Language")
+				}
+				options, err := c.cms.DictionaryOptions(r.Context(), field.Dictionary, locale)
 				if err != nil {
 					return err
 				}

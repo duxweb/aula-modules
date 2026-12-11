@@ -27,7 +27,7 @@ func (Module) Boot(ctx context.Context, kit *aula.Kit) error {
 	if _, err := aula.Request(ctx, kit, service.InstallMenus, struct{}{}); err != nil {
 		return err
 	}
-	_, err := aula.Request(ctx, kit, service.LoadLanguages, struct{}{})
+	_, err := kit.LoadLanguages(ctx)
 	return err
 }
 

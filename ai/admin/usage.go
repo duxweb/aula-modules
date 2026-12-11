@@ -66,8 +66,8 @@ func registerUsage(kit *aula.Kit) error {
 		if !aula.Allowed(kit, ctx, "ai.usage.list") {
 			return ctx.Error(403, "Permission denied")
 		}
-		assistants, _ := state.Kit.DB().Use[model.Assistant]().OrderBy("Name").Get(ctx.Context())
-		models, _ := state.Kit.DB().Use[model.Model]().OrderBy("ModelName").Get(ctx.Context())
+		assistants, _ := state.Kit.DB().Use[model.Assistant]().Select("ID", "Name").OrderBy("Name").Get(ctx.Context())
+		models, _ := state.Kit.DB().Use[model.Model]().Select("ID", "ModelName").OrderBy("ModelName").Get(ctx.Context())
 		assistantOpts := make([]map[string]any, 0, len(assistants))
 		for _, a := range assistants {
 			assistantOpts = append(assistantOpts, map[string]any{"value": strconv.FormatUint(a.ID, 10), "label": a.Name})

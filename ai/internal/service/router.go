@@ -53,6 +53,37 @@ func newModelRouterState() *modelRouterState {
 	}
 }
 
+const routerHealthSweepThreshold = 256
+
+// ResetAssistantRouter removes per-assistant routing state (round-robin cursor
+// and smooth weighted counters) when an assistant is updated or deleted.
+func (state *Service) ResetAssistantRouter(assistantID uint64) {
+	if state.router == nil || assistantID == 0 {
+		return
+	}
+	state.router.mu.Lock()
+	delete(state.router.rrCursor, assistantID)
+	delete(state.router.smoothWeights, assistantID)
+	state.router.mu.Unlock()
+}
+
+// ResetModelRouter removes per-model health and smooth weight entries when a
+// model is deleted.
+func (state *Service) ResetModelRouter(modelID uint64) {
+	if state.router == nil || modelID == 0 {
+		return
+	}
+	state.router.mu.Lock()
+	delete(state.router.health, modelID)
+	for assistantID, weights := range state.router.smoothWeights {
+		delete(weights, modelID)
+		if len(weights) == 0 {
+			delete(state.router.smoothWeights, assistantID)
+		}
+	}
+	state.router.mu.Unlock()
+}
+
 // RecordModelSuccess clears failure backoff for a model.
 func (state *Service) RecordModelSuccess(modelID uint64) {
 	if state.router == nil || modelID == 0 {
@@ -71,6 +102,13 @@ func (state *Service) RecordModelFailure(ctx context.Context, modelID uint64) {
 	cooldown := time.Duration(state.FailoverCooldownSeconds(ctx)) * time.Second
 	now := time.Now()
 	state.router.mu.Lock()
+	if len(state.router.health) > routerHealthSweepThreshold {
+		for id, existing := range state.router.health {
+			if existing == nil || !now.Before(existing.cooldownUntil) {
+				delete(state.router.health, id)
+			}
+		}
+	}
 	entry := state.router.health[modelID]
 	if entry == nil {
 		entry = &modelHealth{}
@@ -90,7 +128,14 @@ func (state *Service) isModelCooling(modelID uint64, now time.Time) bool {
 	state.router.mu.Lock()
 	defer state.router.mu.Unlock()
 	entry := state.router.health[modelID]
-	return entry != nil && now.Before(entry.cooldownUntil)
+	if entry == nil {
+		return false
+	}
+	if !now.Before(entry.cooldownUntil) {
+		delete(state.router.health, modelID)
+		return false
+	}
+	return true
 }
 
 // AssistantModels returns an assistant's configured model routes ordered by sort.
@@ -413,6 +458,17 @@ func (state *Service) pickSmoothWeighted(assistantID uint64, pool []model.Assist
 	if weights == nil {
 		weights = map[uint64]int{}
 		state.router.smoothWeights[assistantID] = weights
+	}
+	if len(weights) > len(pool) {
+		active := make(map[uint64]struct{}, len(pool))
+		for _, item := range pool {
+			active[item.ModelID] = struct{}{}
+		}
+		for id := range weights {
+			if _, ok := active[id]; !ok {
+				delete(weights, id)
+			}
+		}
 	}
 	total := 0
 	bestIdx := 0

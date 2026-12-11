@@ -136,7 +136,7 @@ func (notices *Notices) Send(ctx context.Context, notice aula.Notice) error {
 // Resolve marks the unread notices sent under key as read, for the given
 // recipients or everyone.
 func (notices *Notices) Resolve(ctx context.Context, input aula.NoticeResolveInput) error {
-	query := notices.kit.DB().Use[model.Notice]().Where("Key", input.Key).Where("Read", false)
+	query := notices.kit.DB().Use[model.Notice]().Select("ID", "RecipientID").Where("Key", input.Key).Where("Read", false)
 	rows, err := query.Get(ctx)
 	if err != nil {
 		return err
@@ -212,7 +212,7 @@ func (notices *Notices) List(ctx context.Context, recipient string, unreadOnly b
 // Read marks some of an administrator's notices read; no ids means all of them.
 func (notices *Notices) Read(ctx context.Context, recipient string, ids []uint64) error {
 	if len(ids) == 0 {
-		rows, err := notices.kit.DB().Use[model.Notice]().Where("RecipientID", recipient).Where("Read", false).Get(ctx)
+		rows, err := notices.kit.DB().Use[model.Notice]().Select("ID", "RecipientID").Where("RecipientID", recipient).Where("Read", false).Get(ctx)
 		if err != nil {
 			return err
 		}

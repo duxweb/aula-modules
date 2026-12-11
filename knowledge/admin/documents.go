@@ -67,13 +67,13 @@ func registerDocuments(kit *aula.Kit) error {
 	return kit.Menus().Add(menu.Preset("knowledge.document.list").Icon("file-02").Parent("knowledge.content").Sort(20))
 }
 
-func writeServiceError(ctx *route.Context, err error) error {
+func (state *controller) writeServiceError(ctx *route.Context, err error) error {
 	if errors.Is(err, service.ErrBaseNotFound) || errors.Is(err, service.ErrDocumentNotFound) || errors.Is(err, service.ErrChunkNotFound) {
 		return ctx.Error(http.StatusNotFound, err)
 	}
 	var writeErr *service.WriteError
 	if errors.As(err, &writeErr) {
-		return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
+		return ctx.Error(writeErr.ErrorStatus(), state.Kit.Translator(ctx)("knowledge.error.invalidRequest", "Invalid request"))
 	}
 	return err
 }
@@ -469,7 +469,7 @@ func (state *controller) importText(ctx *route.Context) error {
 			Metadata:        input.Metadata,
 		})
 		if err != nil {
-			return writeServiceError(ctx, err)
+			return state.writeServiceError(ctx, err)
 		}
 		if res.Duplicate {
 			ctx.Status(http.StatusOK)
@@ -540,7 +540,7 @@ func (state *controller) importURLs(ctx *route.Context) error {
 		if len(created) == 0 && firstErr != nil {
 			var writeErr *service.WriteError
 			if errors.As(firstErr, &writeErr) {
-				return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
+				return ctx.Error(writeErr.ErrorStatus(), state.Kit.Translator(ctx)("knowledge.error.urlImportFailed", "Failed to import URL"))
 			}
 			return ctx.Error(http.StatusBadRequest, firstErr)
 		}
@@ -571,7 +571,7 @@ func (state *controller) importURLs(ctx *route.Context) error {
 		if len(created) == 0 && firstErr != nil {
 			var writeErr *service.WriteError
 			if errors.As(firstErr, &writeErr) {
-				return ctx.Error(writeErr.ErrorStatus(), writeErr.Error())
+				return ctx.Error(writeErr.ErrorStatus(), state.Kit.Translator(ctx)("knowledge.error.urlImportFailed", "Failed to import URL"))
 			}
 			return ctx.Error(http.StatusBadRequest, firstErr)
 		}
@@ -618,7 +618,7 @@ func (state *controller) importQA(ctx *route.Context) error {
 			Metadata:        input.Metadata,
 		})
 		if err != nil {
-			return writeServiceError(ctx, err)
+			return state.writeServiceError(ctx, err)
 		}
 		if res.Duplicate {
 			ctx.Status(http.StatusOK)
@@ -681,7 +681,7 @@ func (state *controller) uploadQAFile(ctx *route.Context) error {
 		}
 		res, err := state.IngestQAWithOptions(ctx.Context(), base, title, pairs, ingestOpts)
 		if err != nil {
-			return writeServiceError(ctx, err)
+			return state.writeServiceError(ctx, err)
 		}
 		if res.Duplicate {
 			ctx.Status(http.StatusOK)
@@ -742,7 +742,7 @@ func (state *controller) updateDocument(ctx *route.Context) error {
 		SyncInterval: input.SyncInterval,
 	})
 	if err != nil {
-		return writeServiceError(ctx, err)
+		return state.writeServiceError(ctx, err)
 	}
 	return ctx.JSON(map[string]any{"data": doc})
 }
@@ -760,7 +760,7 @@ func (state *controller) batchDocuments(ctx *route.Context) error {
 	}
 	affected, err := state.BatchDocuments(ctx.Context(), input.Action, input.IDs, input.TargetBaseID)
 	if err != nil {
-		return writeServiceError(ctx, err)
+		return state.writeServiceError(ctx, err)
 	}
 	return ctx.JSON(map[string]any{"data": map[string]any{"affected": affected}})
 }
@@ -786,14 +786,14 @@ func (state *controller) rechunkDocument(ctx *route.Context) error {
 	if wantsAsync(ctx, asyncFlag) {
 		doc, jobID, err := state.QueueRechunkDocument(ctx.Context(), id, opts)
 		if err != nil {
-			return writeServiceError(ctx, err)
+			return state.writeServiceError(ctx, err)
 		}
 		ctx.Status(http.StatusAccepted)
 		return ctx.JSON(map[string]any{"data": doc, "job_id": jobID, "status": "processing"})
 	}
 	doc, err := state.RechunkDocument(ctx.Context(), id, opts)
 	if err != nil {
-		return writeServiceError(ctx, err)
+		return state.writeServiceError(ctx, err)
 	}
 	return ctx.JSON(map[string]any{"data": doc})
 }
@@ -877,7 +877,7 @@ func (state *controller) createChunk(ctx *route.Context) error {
 	}
 	ch, err := state.CreateChunk(ctx.Context(), docID, hp, content, answer)
 	if err != nil {
-		return writeServiceError(ctx, err)
+		return state.writeServiceError(ctx, err)
 	}
 	ctx.Status(http.StatusCreated)
 	return ctx.JSON(map[string]any{"data": ch})
@@ -891,7 +891,7 @@ func (state *controller) updateChunk(ctx *route.Context) error {
 	}
 	ch, err := state.UpdateChunk(ctx.Context(), id, input.HeadingPath, input.Content, input.Answer, input.Enabled)
 	if err != nil {
-		return writeServiceError(ctx, err)
+		return state.writeServiceError(ctx, err)
 	}
 	return ctx.JSON(map[string]any{"data": ch})
 }

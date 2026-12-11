@@ -603,13 +603,13 @@ func firstNonEmpty(values ...string) string {
 }
 
 func sqlLocalDayExpr(dialectName, col string, offsetSec int) string {
-	switch dialectName {
-	case "mysql":
+	switch oro.NormalizeDialectName(dialectName) {
+	case oro.DialectMySQL:
 		if offsetSec == 0 {
 			return fmt.Sprintf("DATE_FORMAT(%s, '%%Y-%%m-%%d')", col)
 		}
 		return fmt.Sprintf("DATE_FORMAT(DATE_ADD(%s, INTERVAL %d SECOND), '%%Y-%%m-%%d')", col, offsetSec)
-	case "postgres":
+	case oro.DialectPgSQL:
 		if offsetSec == 0 {
 			return fmt.Sprintf("TO_CHAR(%s AT TIME ZONE 'UTC', 'YYYY-MM-DD')", col)
 		}
@@ -623,7 +623,7 @@ func sqlLocalDayExpr(dialectName, col string, offsetSec int) string {
 }
 
 func sqlFileDayIdxExpr(dialectName string, sinceUnix int64) string {
-	if dialectName == "mysql" {
+	if oro.IsMySQL(dialectName) {
 		return fmt.Sprintf("FLOOR(((CASE WHEN uploaded_at > 1000000000000 THEN FLOOR(uploaded_at / 1000) ELSE uploaded_at END) - %d) / 86400)", sinceUnix)
 	}
 	return fmt.Sprintf("((CASE WHEN uploaded_at > 1000000000000 THEN uploaded_at / 1000 ELSE uploaded_at END) - %d) / 86400", sinceUnix)

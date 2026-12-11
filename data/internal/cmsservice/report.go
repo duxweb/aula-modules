@@ -138,8 +138,8 @@ func documentProjection(dialect oro.Dialect, key, typ string) (oro.RawExpr, erro
 	data := dialect.QuoteIdent("data")
 	var expr, guard string
 	arg := "$." + key
-	switch dialect.Name() {
-	case "sqlite":
+	switch oro.NormalizeDialectName(dialect.Name()) {
+	case oro.DialectSQLite:
 		expr = "json_extract(" + data + ", ?)"
 		t := "json_type(" + data + ", ?)"
 		switch typ {
@@ -150,7 +150,7 @@ func documentProjection(dialect oro.Dialect, key, typ string) (oro.RawExpr, erro
 		case "boolean":
 			guard = t + " IN ('true','false')"
 		}
-	case "pgsql":
+	case oro.DialectPgSQL:
 		arg = key
 		doc := "CAST(" + data + " AS jsonb)"
 		expr = "(" + doc + " ->> CAST(? AS text))"
@@ -173,7 +173,7 @@ func documentProjection(dialect oro.Dialect, key, typ string) (oro.RawExpr, erro
 				expr = "CAST(" + expr + " AS TIMESTAMPTZ)"
 			}
 		}
-	case "mysql":
+	case oro.DialectMySQL:
 		v := "JSON_EXTRACT(" + data + ", ?)"
 		expr = "JSON_UNQUOTE(" + v + ")"
 		switch typ {

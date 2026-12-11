@@ -1238,12 +1238,18 @@ func (state *Service) RechunkDocument(ctx context.Context, id uint64, override *
 			}
 		}
 	case "qa":
-		chunks, _ := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).OrderBy("Seq").Get(ctx)
+		chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).OrderBy("Seq").Get(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("load existing chunks: %w", err)
+		}
 		for _, ch := range chunks {
 			pairs = append(pairs, QAPair{Question: ch.Content, Answer: ch.Answer})
 		}
 	default:
-		chunks, _ := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).OrderBy("Seq").Get(ctx)
+		chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", doc.ID).OrderBy("Seq").Get(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("load existing chunks: %w", err)
+		}
 		parts := make([]string, 0, len(chunks))
 		for _, ch := range chunks {
 			parts = append(parts, ch.Content)

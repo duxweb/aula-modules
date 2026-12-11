@@ -12,18 +12,23 @@ import (
 	"github.com/duxweb/runa/ai/tool"
 )
 
-// requiredToolApproval applies a module's approval requirement in auto mode.
-// In ask mode Runa already checkpoints every write with the same approval protocol.
+// requiredToolApproval applies a module's approval requirement in both auto and ask modes.
+// In ask mode Runa already checkpoints Write/Destructive tools, so this middleware only guards
+// Read tools that explicitly declare RequireApproval=true; in auto mode it guards Read & Write.
 type requiredToolApproval struct {
 	adk.BaseChatModelAgentMiddleware
 	kit   *aula.Kit
 	tools *tool.Registry
 	audit func(context.Context, aiagent.AuditRecord) error
+	mode  aiagent.ApprovalMode
 }
 
 func (m *requiredToolApproval) WrapInvokableToolCall(_ context.Context, next adk.InvokableToolCallEndpoint, call *adk.ToolContext) (adk.InvokableToolCallEndpoint, error) {
 	def, err := m.tools.Get(call.Name)
 	if err != nil || def.Risk == tool.Destructive {
+		return next, nil
+	}
+	if m.mode == aiagent.ApprovalAsk && def.Risk == tool.Write {
 		return next, nil
 	}
 	return func(ctx context.Context, arguments string, opts ...einotool.Option) (string, error) {

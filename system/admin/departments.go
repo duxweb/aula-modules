@@ -39,7 +39,7 @@ func registerDepartments(kit *aula.Kit, authSvc *service.Service) error {
 					return err
 				}
 				if members > 0 || children > 0 {
-					return ctx.Error(http.StatusConflict, kit.Translator(ctx.Context)("system.error.department_in_use", "Move its administrators and sub-departments out first"))
+					return ctx.Error(http.StatusConflict, "system.error.department_in_use")
 				}
 				return nil
 			}, crud.DeleteAction)

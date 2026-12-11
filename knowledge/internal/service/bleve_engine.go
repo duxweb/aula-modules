@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -187,40 +188,78 @@ func buildBleveMapping() mapping.IndexMapping {
 	return idxMapping
 }
 
+// ErrIndexLocked is returned when the disk-backed Bleve bbolt file lock is held by another process.
+var ErrIndexLocked = errors.New("knowledge index locked by another process")
+
 // BleveEngine wraps a Bleve v2 full-text index with thread-safe lifecycle management.
 type BleveEngine struct {
-	mu    sync.RWMutex
-	path  string
-	index bleve.Index
+	mu     sync.RWMutex
+	path   string
+	lazy   bool
+	closed bool
+	index  bleve.Index
 }
 
-// OpenBleveEngine opens or creates a Bleve index (in-memory if path is empty or ":memory:").
-func OpenBleveEngine(indexPath string) (*BleveEngine, error) {
+func openBleveIndex(indexPath string) (bleve.Index, error) {
 	m := buildBleveMapping()
-	var idx bleve.Index
-	var err error
 	if indexPath == "" || indexPath == ":memory:" {
-		idx, err = bleve.NewMemOnly(m)
-	} else {
-		idx, err = bleve.Open(indexPath)
-		if errors.Is(err, bleve.ErrorIndexPathDoesNotExist) {
-			if mkErr := os.MkdirAll(filepath.Dir(indexPath), 0o755); mkErr != nil {
-				return nil, mkErr
-			}
-			idx, err = bleve.New(indexPath, m)
-		} else if err != nil {
-			return nil, err
-		}
+		return bleve.NewMemOnly(m)
 	}
+	idx, err := bleve.OpenUsing(indexPath, map[string]any{"bolt_timeout": "500ms"})
+	if errors.Is(err, bleve.ErrorIndexPathDoesNotExist) {
+		if mkErr := os.MkdirAll(filepath.Dir(indexPath), 0o755); mkErr != nil {
+			return nil, mkErr
+		}
+		return bleve.New(indexPath, m)
+	}
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "timeout") {
+		return nil, fmt.Errorf("%w: %v", ErrIndexLocked, err)
+	}
+	return idx, err
+}
+
+// OpenBleveEngine opens or creates a Bleve index eagerly (in-memory if path is empty or ":memory:").
+func OpenBleveEngine(indexPath string) (*BleveEngine, error) {
+	idx, err := openBleveIndex(indexPath)
 	if err != nil {
 		return nil, err
 	}
 	return &BleveEngine{path: indexPath, index: idx}, nil
 }
 
+// NewLazyBleveEngine defers opening a disk-backed Bleve index until first use so CLI commands
+// (e.g. db:sync, event:list, i18n:audit) do not block on bbolt.flock while the server is running.
+func NewLazyBleveEngine(indexPath string) (*BleveEngine, error) {
+	if indexPath == "" || indexPath == ":memory:" {
+		return OpenBleveEngine(indexPath)
+	}
+	return &BleveEngine{path: indexPath, lazy: true}, nil
+}
+
+func (e *BleveEngine) ensureOpen() error {
+	e.mu.RLock()
+	ready := e.index != nil || e.closed || !e.lazy
+	e.mu.RUnlock()
+	if ready {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.index != nil || e.closed || !e.lazy {
+		return nil
+	}
+	idx, err := openBleveIndex(e.path)
+	if err != nil {
+		return err
+	}
+	e.index = idx
+	return nil
+}
+
 func (e *BleveEngine) Close() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.closed = true
 	if e.index == nil {
 		return nil
 	}
@@ -241,6 +280,9 @@ func parseChunkBleveID(id string) uint64 {
 func (e *BleveEngine) IndexChunks(chunks []*model.Chunk, scope, scopeID, docTitle, sourceType string, tags ...string) error {
 	if len(chunks) == 0 {
 		return nil
+	}
+	if err := e.ensureOpen(); err != nil {
+		return err
 	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
@@ -290,6 +332,9 @@ func (e *BleveEngine) IndexChunks(chunks []*model.Chunk, scope, scopeID, docTitl
 }
 
 func (e *BleveEngine) DeleteChunk(chunkID uint64) error {
+	if err := e.ensureOpen(); err != nil {
+		return err
+	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.index == nil {
@@ -301,6 +346,9 @@ func (e *BleveEngine) DeleteChunk(chunkID uint64) error {
 func (e *BleveEngine) DeleteChunks(chunkIDs []uint64) error {
 	if len(chunkIDs) == 0 {
 		return nil
+	}
+	if err := e.ensureOpen(); err != nil {
+		return err
 	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
@@ -325,6 +373,9 @@ func (e *BleveEngine) DeleteChunks(chunkIDs []uint64) error {
 }
 
 func (e *BleveEngine) DeleteByField(field, value string) error {
+	if err := e.ensureOpen(); err != nil {
+		return err
+	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.index == nil {
@@ -358,6 +409,9 @@ func (e *BleveEngine) DeleteRawIDs(ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
+	if err := e.ensureOpen(); err != nil {
+		return err
+	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.index == nil {
@@ -381,6 +435,9 @@ func (e *BleveEngine) DeleteRawIDs(ids []string) error {
 }
 
 func (e *BleveEngine) ClearAll() error {
+	if err := e.ensureOpen(); err != nil {
+		return err
+	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.index == nil {
@@ -410,6 +467,9 @@ func (e *BleveEngine) ClearAll() error {
 }
 
 func (e *BleveEngine) AllDocIDs() (map[string]struct{}, error) {
+	if err := e.ensureOpen(); err != nil {
+		return nil, err
+	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.index == nil {
@@ -435,6 +495,9 @@ func (e *BleveEngine) AllDocIDs() (map[string]struct{}, error) {
 }
 
 func (e *BleveEngine) DocCount() (uint64, error) {
+	if err := e.ensureOpen(); err != nil {
+		return 0, err
+	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.index == nil {
@@ -615,6 +678,9 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 		return req
 	}
 
+	if err := state.Index.ensureOpen(); err != nil {
+		return nil, err
+	}
 	state.Index.mu.RLock()
 	idx := state.Index.index
 	if idx == nil {
@@ -938,7 +1004,7 @@ func buildChunkHitUpdateSQL(table, dialectName string, delta int64, ids []uint64
 	placeholders := make([]string, len(ids))
 	args := make([]any, 0, len(ids)+1)
 	args = append(args, delta)
-	isPostgres := dialectName == "pgsql" || dialectName == "postgres" || dialectName == "postgresql"
+	isPostgres := oro.IsPostgres(dialectName)
 	deltaPlaceholder := "?"
 	if isPostgres {
 		deltaPlaceholder = "$1"
@@ -1017,7 +1083,10 @@ func (state *Service) SyncFromDB(ctx context.Context) error {
 		baseMap[b.ID] = b
 		baseIDs = append(baseIDs, b.ID)
 	}
-	docs, err := state.Kit.DB().Use[model.Document]().Where("Enabled", true).Where("Status", "ready").Where(oro.Field("KnowledgeBaseID").In(baseIDs...)).Get(ctx)
+	docs, err := state.Kit.DB().Use[model.Document]().
+		Select("ID", "KnowledgeBaseID", "Title", "Filename", "SourceType", "Tags").
+		Where("Enabled", true).Where("Status", "ready").
+		Where(oro.Field("KnowledgeBaseID").In(baseIDs...)).Get(ctx)
 	if err != nil {
 		return err
 	}
@@ -1041,15 +1110,12 @@ func (state *Service) SyncFromDB(ctx context.Context) error {
 		return err
 	}
 	expectedIDs := make(map[string]struct{}, len(sqlChunks))
-	missingByDoc := make(map[uint64]map[uint64]struct{})
+	missingIDs := make([]uint64, 0)
 	for _, ch := range sqlChunks {
 		bid := chunkBleveID(ch.ID)
 		expectedIDs[bid] = struct{}{}
 		if _, exists := bleveIDs[bid]; !exists {
-			if missingByDoc[ch.DocumentID] == nil {
-				missingByDoc[ch.DocumentID] = make(map[uint64]struct{})
-			}
-			missingByDoc[ch.DocumentID][ch.ID] = struct{}{}
+			missingIDs = append(missingIDs, ch.ID)
 		}
 	}
 
@@ -1065,26 +1131,39 @@ func (state *Service) SyncFromDB(ctx context.Context) error {
 		}
 	}
 
-	if len(missingByDoc) == 0 {
+	if len(missingIDs) == 0 {
 		return nil
 	}
-	for _, d := range docs {
-		missingSet := missingByDoc[d.ID]
-		if len(missingSet) == 0 {
-			continue
+	const chunkBatchSize = 500
+	chunksByDoc := make(map[uint64][]*model.Chunk)
+	for start := 0; start < len(missingIDs); start += chunkBatchSize {
+		end := start + chunkBatchSize
+		if end > len(missingIDs) {
+			end = len(missingIDs)
 		}
-		chunks, err := state.Kit.DB().Use[model.Chunk]().Where("DocumentID", d.ID).Where("Enabled", true).OrderBy("Seq").Get(ctx)
+		batchIDs := make([]any, 0, end-start)
+		for _, id := range missingIDs[start:end] {
+			batchIDs = append(batchIDs, id)
+		}
+		batchChunks, err := state.Kit.DB().Use[model.Chunk]().
+			Where("Enabled", true).
+			Where(oro.Field("ID").In(batchIDs...)).
+			OrderBy("Seq").
+			Get(ctx)
 		if err != nil {
 			return err
 		}
-		toIndex := make([]*model.Chunk, 0, len(missingSet))
-		for _, ch := range chunks {
-			if _, missing := missingSet[ch.ID]; missing {
-				toIndex = append(toIndex, ch)
-			}
+		for _, ch := range batchChunks {
+			chunksByDoc[ch.DocumentID] = append(chunksByDoc[ch.DocumentID], ch)
 		}
+	}
+	for _, d := range docs {
+		toIndex := chunksByDoc[d.ID]
 		if len(toIndex) == 0 {
 			continue
+		}
+		if len(toIndex) > 1 {
+			sort.Slice(toIndex, func(i, j int) bool { return toIndex[i].Seq < toIndex[j].Seq })
 		}
 		title := d.Title
 		if title == "" {

@@ -134,7 +134,7 @@ func registerAssistants(kit *aula.Kit) error {
 	}).Name("ai.assistant.meta").Summary("Load assistant editor options").SkipPermission().Schema(route.TypedSchema[struct{}, map[string]any]())
 
 	admin.Get("/ai/assistants/options", func(ctx *route.Context) error {
-		rows, err := state.Kit.DB().Use[model.Assistant]().Where("Enabled", true).OrderBy("ID").Get(ctx.Context())
+		rows, err := state.Kit.DB().Use[model.Assistant]().Select("ID", "Name", "Type").Where("Enabled", true).OrderBy("ID").Get(ctx.Context())
 		if err != nil {
 			return err
 		}
@@ -160,6 +160,12 @@ func registerAssistants(kit *aula.Kit) error {
 		} else if en == "false" {
 			query = query.Where("Enabled", false)
 		}
+		if search := strings.TrimSpace(q.Search); search != "" {
+			query = query.Where(oro.Or(
+				oro.Field("Name").ContainsFold(search),
+				oro.Field("Description").ContainsFold(search),
+			))
+		}
 		rows, err := query.Get(ctx.Context())
 		if err != nil {
 			return nil, err
@@ -167,15 +173,6 @@ func registerAssistants(kit *aula.Kit) error {
 		views, err := state.buildAssistantViews(ctx.Context(), rows)
 		if err != nil {
 			return nil, err
-		}
-		if search := strings.ToLower(strings.TrimSpace(q.Search)); search != "" {
-			filtered := make([]assistantView, 0, len(views))
-			for _, item := range views {
-				if strings.Contains(strings.ToLower(item.Name), search) || strings.Contains(strings.ToLower(item.Description), search) {
-					filtered = append(filtered, item)
-				}
-			}
-			views = filtered
 		}
 		out := map[string]any{"data": views, "meta": map[string]int{"total": len(views)}}
 		return &out, nil
@@ -224,6 +221,7 @@ func registerAssistants(kit *aula.Kit) error {
 			return nil, ctx.Error(http.StatusNotFound, "Assistant not found")
 		}
 		_, _ = state.Kit.DB().Use[model.AssistantModel]().Where("AssistantID", in.ID).Delete(ctx.Context())
+		state.ResetAssistantRouter(in.ID)
 		state.InvalidateAssistantMetaCache()
 		out := map[string]any{"deleted": true}
 		return &out, nil
@@ -233,8 +231,10 @@ func registerAssistants(kit *aula.Kit) error {
 }
 
 func (state *controller) assistantEditorMeta(ctx context.Context) map[string]any {
-	chatModels, _ := state.Kit.DB().Use[model.Model]().Where("Kind", "chat").Where("Enabled", true).OrderBy("ProviderID").OrderBy("ModelName").Get(ctx)
-	providers, _ := state.Kit.DB().Use[model.Provider]().Get(ctx)
+	chatModels, _ := state.Kit.DB().Use[model.Model]().
+		Select("ID", "ModelName", "Name", "ProviderID", "ReasoningEfforts").
+		Where("Kind", "chat").Where("Enabled", true).OrderBy("ProviderID").OrderBy("ModelName").Get(ctx)
+	providers, _ := state.Kit.DB().Use[model.Provider]().Select("ID", "Name", "Enabled").Get(ctx)
 	provMap := map[uint64]*model.Provider{}
 	for _, p := range providers {
 		provMap[p.ID] = p
@@ -258,7 +258,9 @@ func (state *controller) assistantEditorMeta(ctx context.Context) map[string]any
 			"reasoning_efforts": efforts,
 		})
 	}
-	skills, _ := state.Kit.DB().Use[model.Skill]().Where("Enabled", true).OrderBy("Name").Get(ctx)
+	skills, _ := state.Kit.DB().Use[model.Skill]().
+		Select("ID", "Slug", "Name", "Icon", "Color", "Description", "InjectMode").
+		Where("Enabled", true).OrderBy("Name").Get(ctx)
 	skillItems := make([]map[string]any, 0, len(skills))
 	for _, sk := range skills {
 		skillItems = append(skillItems, map[string]any{
@@ -271,8 +273,10 @@ func (state *controller) assistantEditorMeta(ctx context.Context) map[string]any
 			"inject_mode": sk.InjectMode,
 		})
 	}
-	servers, _ := state.Kit.DB().Use[model.MCPServer]().Where("Enabled", true).OrderBy("Name").Get(ctx)
-	mcpTools, _ := state.Kit.DB().Use[model.MCPTool]().Where("Enabled", true).OrderBy("Name").Get(ctx)
+	servers, _ := state.Kit.DB().Use[model.MCPServer]().Select("ID", "Name").Where("Enabled", true).OrderBy("Name").Get(ctx)
+	mcpTools, _ := state.Kit.DB().Use[model.MCPTool]().
+		Select("ServerID", "Name", "Description", "Risk").
+		Where("Enabled", true).OrderBy("Name").Get(ctx)
 	toolsByServer := map[uint64][]map[string]any{}
 	for _, t := range mcpTools {
 		toolsByServer[t.ServerID] = append(toolsByServer[t.ServerID], map[string]any{
@@ -314,18 +318,41 @@ func (state *controller) buildAssistantViews(ctx context.Context, rows []*model.
 	if len(rows) == 0 {
 		return []assistantView{}, nil
 	}
-	routes, err := state.Kit.DB().Use[model.AssistantModel]().OrderBy("Sort").OrderBy("ID").Get(ctx)
+	assistantIDs := make([]any, 0, len(rows))
+	modelIDSet := make(map[uint64]struct{}, len(rows))
+	for _, row := range rows {
+		assistantIDs = append(assistantIDs, row.ID)
+		if row.ModelID != 0 {
+			modelIDSet[row.ModelID] = struct{}{}
+		}
+	}
+	routes, err := state.Kit.DB().Use[model.AssistantModel]().
+		Select("AssistantID", "ModelID", "Weight", "ReasoningEffort", "Enabled").
+		Where(oro.Field("AssistantID").In(assistantIDs...)).
+		OrderBy("Sort").OrderBy("ID").Get(ctx)
 	if err != nil {
 		return nil, err
 	}
 	routesByAssistant := map[uint64][]*model.AssistantModel{}
 	for _, r := range routes {
 		routesByAssistant[r.AssistantID] = append(routesByAssistant[r.AssistantID], r)
+		if r.ModelID != 0 {
+			modelIDSet[r.ModelID] = struct{}{}
+		}
 	}
-	models, _ := state.Kit.DB().Use[model.Model]().Get(ctx)
 	modelNames := map[uint64]string{}
-	for _, m := range models {
-		modelNames[m.ID] = m.ModelName
+	if len(modelIDSet) > 0 {
+		modelIDs := make([]any, 0, len(modelIDSet))
+		for id := range modelIDSet {
+			modelIDs = append(modelIDs, id)
+		}
+		models, _ := state.Kit.DB().Use[model.Model]().
+			Select("ID", "ModelName").
+			Where(oro.Field("ID").In(modelIDs...)).
+			Get(ctx)
+		for _, m := range models {
+			modelNames[m.ID] = m.ModelName
+		}
 	}
 
 	out := make([]assistantView, 0, len(rows))
@@ -666,6 +693,7 @@ func (state *controller) saveAssistant(ctx *route.Context, id uint64, input assi
 	if err != nil {
 		return assistantView{}, err
 	}
+	state.ResetAssistantRouter(saved.ID)
 	state.InvalidateAssistantMetaCache()
 	views, err := state.buildAssistantViews(callCtx, []*model.Assistant{saved})
 	if err != nil {

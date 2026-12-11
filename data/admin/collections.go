@@ -75,7 +75,11 @@ func (c controller) collections(mw route.Middleware) {
 		if err := c.can(r.Context(), "data.collection.create", "data.collection.edit"); err != nil {
 			return err
 		}
-		opts, err := c.kit.MenuParentOptions(r.Context(), c.kit.Locale(r.Request().Header.Get("Accept-Language")))
+		locale := r.Lang()
+		if locale == "" {
+			locale = c.kit.Locale(r.Request().Header.Get("Accept-Language"))
+		}
+		opts, err := c.kit.MenuParentOptions(r.Context(), locale)
 		if err != nil {
 			return err
 		}
@@ -85,7 +89,11 @@ func (c controller) collections(mw route.Middleware) {
 		if err := c.can(r.Context(), "data.collection.create", "data.collection.edit"); err != nil {
 			return err
 		}
-		opts := c.kit.ResourceOptions(r.Context(), c.kit.Locale(r.Request().Header.Get("Accept-Language")))
+		locale := r.Lang()
+		if locale == "" {
+			locale = c.kit.Locale(r.Request().Header.Get("Accept-Language"))
+		}
+		opts := c.kit.ResourceOptions(r.Context(), locale)
 		return r.JSON(listResult[aula.ResourceOption]{opts, pageMeta{int64(len(opts))}})
 	}).Summary("List registered admin resources for relations").SkipPermission().Schema(route.TypedSchema[empty, listResult[aula.ResourceOption]]())
 }

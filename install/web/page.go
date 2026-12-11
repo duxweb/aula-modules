@@ -13,6 +13,7 @@ import (
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula/assets"
 	"github.com/duxweb/aula/setup"
+	"github.com/duxweb/runa/route"
 )
 
 const (
@@ -68,7 +69,7 @@ func loadFallbackLocales(assetFS fs.FS) (map[string]map[string]string, error) {
 	return messages, nil
 }
 
-func (page *installPage) localePayload(r *http.Request) (defaultLocale string, hasAccept bool, choices []localeChoice, messages map[string]map[string]string) {
+func (page *installPage) localePayload(ctx *route.Context) (defaultLocale string, hasAccept bool, choices []localeChoice, messages map[string]map[string]string) {
 	enabled := page.kit.Locales()
 	if len(enabled) == 0 {
 		for loc := range page.fallback {
@@ -93,15 +94,26 @@ func (page *installPage) localePayload(r *http.Request) (defaultLocale string, h
 		}
 	}
 
+	var r *http.Request
+	if ctx != nil {
+		r = ctx.Request()
+	}
 	accept := ""
 	if r != nil {
 		accept = strings.TrimSpace(r.Header.Get("Accept-Language"))
 	}
 	hasAccept = accept != ""
-	if hasAccept {
-		defaultLocale = page.kit.Locale(accept)
-	} else {
-		defaultLocale = assets.FallbackLocale
+	if ctx != nil {
+		if lang := strings.TrimSpace(ctx.Lang()); lang != "" {
+			defaultLocale = lang
+		}
+	}
+	if defaultLocale == "" {
+		if hasAccept {
+			defaultLocale = page.kit.Locale(accept)
+		} else {
+			defaultLocale = page.kit.DefaultLocale()
+		}
 	}
 	return defaultLocale, hasAccept, choices, messages
 }
@@ -127,8 +139,8 @@ func (page *installPage) installMessagesFor(locale string) map[string]string {
 	return out
 }
 
-func (page *installPage) render(w io.Writer, r *http.Request, state string, checks []setup.EnvironmentCheck) error {
-	defaultLocale, hasAccept, choices, messages := page.localePayload(r)
+func (page *installPage) render(w io.Writer, ctx *route.Context, state string, checks []setup.EnvironmentCheck) error {
+	defaultLocale, hasAccept, choices, messages := page.localePayload(ctx)
 	return page.template.Execute(w, map[string]any{
 		"AdminURL": adminURL,
 		"Boot": map[string]any{

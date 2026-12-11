@@ -119,11 +119,11 @@ func (state *Service) Providers(ctx context.Context, includeSecrets bool) ([]Pro
 // assistantUsage counts, per model, the assistants that reference it in
 // ai_assistant_models (or legacy ModelID/FallbackModelID).
 func assistantUsage(ctx context.Context, db *oro.DB) (map[uint64]int, error) {
-	assistants, err := db.Use[model.Assistant]().Get(ctx)
+	assistants, err := db.Use[model.Assistant]().Select("ID", "ModelID").Get(ctx)
 	if err != nil {
 		return nil, err
 	}
-	routes, err := db.Use[model.AssistantModel]().Get(ctx)
+	routes, err := db.Use[model.AssistantModel]().Select("AssistantID", "ModelID").Get(ctx)
 	if err != nil {
 		return nil, err
 	}

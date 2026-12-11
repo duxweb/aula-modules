@@ -209,7 +209,9 @@ func (state *Service) UpsertMCPServer(ctx context.Context, in aula.MCPServerInst
 // pluggable modules such as aula-modules/extensions can integrate without importing ai.
 func (state *Service) RegisterExtensionContracts(kit *aula.Kit) error {
 	if err := aula.Handle(kit, aula.SkillsListRequest, func(ctx context.Context, _ struct{}) ([]aula.SkillSummary, error) {
-		rows, err := state.Kit.DB().Use[model.Skill]().OrderByDesc("ID").Get(ctx)
+		rows, err := state.Kit.DB().Use[model.Skill]().
+			Select("ID", "Slug", "Name", "Description", "Version", "SourceType", "SourceURL", "SourceRef", "Enabled").
+			OrderByDesc("ID").Get(ctx)
 		if err != nil {
 			return nil, err
 		}

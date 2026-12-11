@@ -67,7 +67,8 @@ func registerAPIApps(kit *aula.Kit, apiApps *service.APIAppService) error {
 
 	res.List(func(ctx *route.Context) error {
 		queryParams := ctx.Request().URL.Query()
-		q := kit.DB().Use[model.APIApp]().SelectHidden("SecretCiphertext")
+		reveal := strings.EqualFold(queryParams.Get("reveal"), "true") && aula.Allowed(kit, ctx, "system.api-app.edit")
+		q := kit.DB().Use[model.APIApp]()
 		kw := strings.TrimSpace(queryParams.Get("keyword"))
 		if kw == "" {
 			kw = strings.TrimSpace(queryParams.Get("search"))
@@ -80,27 +81,30 @@ func registerAPIApps(kit *aula.Kit, apiApps *service.APIAppService) error {
 				q = q.Where("Enabled", enabled)
 			}
 		}
-		rows, err := q.OrderByDesc("ID").Get(ctx.Context())
+		total, err := q.Count(ctx.Context())
 		if err != nil {
 			return err
 		}
-		total := len(rows)
 		page, _ := strconv.Atoi(queryParams.Get("page"))
 		pageSize, _ := strconv.Atoi(queryParams.Get("pageSize"))
 		if page <= 0 {
 			page = 1
 		}
+		if pageSize > 100 {
+			pageSize = 100
+		}
+		if reveal {
+			q = q.SelectHidden("SecretCiphertext")
+		}
+		q = q.OrderByDesc("ID")
 		if pageSize > 0 {
-			start := (page - 1) * pageSize
-			if start >= len(rows) {
-				rows = nil
-			} else {
-				end := min(start+pageSize, len(rows))
-				rows = rows[start:end]
-			}
+			q = q.Limit(pageSize).Offset((page - 1) * pageSize)
+		}
+		rows, err := q.Get(ctx.Context())
+		if err != nil {
+			return err
 		}
 		counts := apiApps.Requests7dByApp(ctx.Context())
-		reveal := strings.EqualFold(queryParams.Get("reveal"), "true") && aula.Allowed(kit, ctx, "system.api-app.edit")
 		items := make([]service.APIAppView, 0, len(rows))
 		for _, row := range rows {
 			items = append(items, apiApps.ToView(row, reveal, counts[row.AppKey]))

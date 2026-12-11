@@ -77,6 +77,11 @@ func (state *Service) BuildToolRegistry(ctx context.Context, assistant *model.As
 	for _, name := range explicitTools {
 		allowed[name] = true
 	}
+	if len(decodeUint64List(assistant.KnowledgeBaseIDs)) > 0 {
+		allowed["knowledge.search"] = true
+		allowed["knowledge.toc"] = true
+		allowed["knowledge.read"] = true
+	}
 
 	// Legacy compatibility: admin assistants created before tool whitelists existed
 	// with empty Tools field (`""`) keep access to all admin-audience tools.

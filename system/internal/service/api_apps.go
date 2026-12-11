@@ -15,7 +15,11 @@ import (
 	"github.com/duxweb/oro"
 )
 
-const apiAppCacheTTL = 60 * time.Second
+const (
+	apiAppCacheTTL         = 60 * time.Second
+	apiAppNegativeCacheTTL = 10 * time.Second
+	apiAppCacheMaxEntries  = 1024
+)
 
 type cachedAPIApp struct {
 	app       *aula.APIApp
@@ -47,6 +51,37 @@ func (s *APIAppService) Invalidate(appKey string) {
 	s.mu.Unlock()
 }
 
+func (s *APIAppService) putCache(appKey string, entry cachedAPIApp, now time.Time) {
+	if _, exists := s.cache[appKey]; exists {
+		s.cache[appKey] = entry
+		return
+	}
+	if len(s.cache) >= apiAppCacheMaxEntries {
+		for k, v := range s.cache {
+			if !now.Before(v.expiresAt) {
+				delete(s.cache, k)
+			}
+		}
+	}
+	if len(s.cache) >= apiAppCacheMaxEntries {
+		var victimKey string
+		var victimExp time.Time
+		victimNegative := false
+		for k, v := range s.cache {
+			isNeg := v.app == nil
+			if victimKey == "" || (isNeg && !victimNegative) || (isNeg == victimNegative && v.expiresAt.Before(victimExp)) {
+				victimKey = k
+				victimExp = v.expiresAt
+				victimNegative = isNeg
+			}
+		}
+		if victimKey != "" {
+			delete(s.cache, victimKey)
+		}
+	}
+	s.cache[appKey] = entry
+}
+
 // ResolveApp implements aula.APIAppResolver with a short-lived cache for high-QPS /api traffic.
 func (s *APIAppService) ResolveApp(ctx context.Context, appKey string) (*aula.APIApp, error) {
 	appKey = strings.TrimSpace(appKey)
@@ -71,7 +106,7 @@ func (s *APIAppService) ResolveApp(ctx context.Context, appKey string) (*aula.AP
 	}
 	if row == nil {
 		s.mu.Lock()
-		s.cache[appKey] = cachedAPIApp{app: nil, expiresAt: now.Add(10 * time.Second)}
+		s.putCache(appKey, cachedAPIApp{app: nil, expiresAt: now.Add(apiAppNegativeCacheTTL)}, now)
 		s.mu.Unlock()
 		return nil, nil
 	}
@@ -89,7 +124,7 @@ func (s *APIAppService) ResolveApp(ctx context.Context, appKey string) (*aula.AP
 		ExpiresAt:      row.ExpiresAt,
 	}
 	s.mu.Lock()
-	s.cache[appKey] = cachedAPIApp{app: resolved, expiresAt: now.Add(apiAppCacheTTL)}
+	s.putCache(appKey, cachedAPIApp{app: resolved, expiresAt: now.Add(apiAppCacheTTL)}, now)
 	s.mu.Unlock()
 	copied := *resolved
 	return &copied, nil

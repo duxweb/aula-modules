@@ -457,7 +457,7 @@ func (state *Service) chatTurn(ctx context.Context, owner string, input ChatInpu
 		return err
 	}
 	canFn := func(permission string) bool {
-		if assistantType == "user" || permission == "ai.skill.read" || permission == "ai.mcp.invoke" || permission == "ai.search.use" || (assistantType == "admin" && permission == aula.AdminAPIPermission) {
+		if assistantType == "user" || permission == "ai.skill.read" || permission == "ai.mcp.invoke" || permission == "ai.search.use" || (assistantType == "admin" && caller.Kind == aula.CallerAdmin && permission == aula.AdminAPIPermission) {
 			return true
 		}
 		if opts.Can == nil {
@@ -494,12 +494,10 @@ func (state *Service) chatTurn(ctx context.Context, owner string, input ChatInpu
 			if !record.Success {
 				status = "failed"
 			}
-			return state.WriteAudit(callCtx, model.ToolAudit{OwnerID: owner, ToolName: record.Name, Permission: record.Permission, Risk: string(record.Risk), Arguments: string(record.Arguments), Status: status, StartedAt: record.StartedAt, Duration: record.Duration, Error: record.Error})
+			return state.WriteAudit(callCtx, model.ToolAudit{OwnerID: owner, ToolName: record.Name, Permission: record.Permission, Risk: string(record.Risk), Arguments: redactAuditArguments(record.Arguments), Status: status, StartedAt: record.StartedAt, Duration: record.Duration, Error: record.Error})
 		},
 	}
-	if config.Approval == aiagent.ApprovalAuto {
-		config.Middleware = append(config.Middleware, &requiredToolApproval{kit: state.Kit, tools: toolRegistry, audit: config.Audit})
-	}
+	config.Middleware = append(config.Middleware, &requiredToolApproval{kit: state.Kit, tools: toolRegistry, audit: config.Audit, mode: config.Approval})
 	if len(candidates) > 1 {
 		nextIdx := 1
 		config.Failover = &adk.ModelFailoverConfig[*schema.Message]{
@@ -749,7 +747,9 @@ func (state *Service) chatTurn(ctx context.Context, owner string, input ChatInpu
 	if streamErr != nil {
 		usage.Status = "error"
 		usage.Error = streamErr.Error()
-		state.RecordModelFailure(saveCtx, finalActive.ModelID)
+		if ctx.Err() == nil && !isNonModelError(streamErr) {
+			state.RecordModelFailure(saveCtx, finalActive.ModelID)
+		}
 	} else {
 		state.RecordModelSuccess(finalActive.ModelID)
 	}
@@ -979,7 +979,33 @@ func (state *Service) Chat(ctx context.Context, owner string, input ChatInput, c
 		Caller: aula.Caller{Kind: aula.CallerAdmin, UID: owner},
 		Source: "admin_chat",
 		Can:    can,
+		AllowedAssistant: func(a *model.Assistant) bool {
+			return a != nil && (a.Type == "" || a.Type == "admin")
+		},
 	}, write)
+}
+
+func isNonModelError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var inputErr *InputError
+	if errors.As(err, &inputErr) {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "admin api ") && strings.Contains(msg, " denied (HTTP ")
+}
+
+func redactAuditArguments(raw json.RawMessage) string {
+	trimmed := strings.TrimSpace(string(raw))
+	if len(trimmed) == 0 {
+		return ""
+	}
+	return string(aula.RedactSensitiveJSON([]byte(trimmed)))
 }
 
 // ChatWithOptions executes a full agent turn for either back-office admins or external/user callers.

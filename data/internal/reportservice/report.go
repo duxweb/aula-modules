@@ -155,6 +155,8 @@ func (s *Service) listVisible(ctx context.Context, in ListInput, published bool)
 	q := s.Kit.DB().Use[model.Report]().UsePrimary().OrderByDesc("ID")
 	if published {
 		q = q.Select("ID", "Name", "Slug", "Icon", "Publish", "DatasetKey", "Visibility", "OwnerID", "RoleIDs")
+	} else {
+		q = q.Select("ID", "DatasetKey", "Visibility", "OwnerID", "RoleIDs")
 	}
 	if published || !s.Kit.ReportAllowed(ctx, "data.report.edit") {
 		q = q.Where("Enabled", true)
@@ -207,9 +209,33 @@ func (s *Service) List(ctx context.Context, in ListInput) (ListOutput, error) {
 	if size < 1 {
 		size = 20
 	}
-	size = min(size, 200)
+	size = min(size, 100)
 	start, end := pageBounds(page, size, len(rows))
-	return ListOutput{rows[start:end], int64(len(rows)), page, size}, nil
+	pageRows := rows[start:end]
+	if len(pageRows) == 0 {
+		return ListOutput{[]*model.Report{}, int64(len(rows)), page, size}, nil
+	}
+	ids := make([]any, len(pageRows))
+	for i, row := range pageRows {
+		ids[i] = row.ID
+	}
+	fullRows, err := s.Kit.DB().Use[model.Report]().UsePrimary().Where(oro.Field("ID").In(ids...)).Get(ctx)
+	if err != nil {
+		return ListOutput{}, err
+	}
+	byID := make(map[uint64]*model.Report, len(fullRows))
+	for _, row := range fullRows {
+		if row != nil {
+			byID[row.ID] = row
+		}
+	}
+	items := make([]*model.Report, 0, len(pageRows))
+	for _, row := range pageRows {
+		if full := byID[row.ID]; full != nil {
+			items = append(items, full)
+		}
+	}
+	return ListOutput{items, int64(len(rows)), page, size}, nil
 }
 
 func (s *Service) PublishedPages(ctx context.Context) ([]aula.DynamicPage, error) {

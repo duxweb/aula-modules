@@ -79,6 +79,60 @@ func registerPreferences(kit *aula.Kit) error {
 	}
 
 	admin := kit.Admin()
+	admin.Get("/system/preferences", func(ctx *route.Context) error {
+		if !aula.Allowed(kit, ctx, "system.preference.show", "system.preference.edit") {
+			return ctx.Error(http.StatusForbidden, "Settings permission is required")
+		}
+		sections, err := kit.CollectSettingsSections(ctx.Context())
+		if err != nil {
+			return err
+		}
+		tr := kit.Translator(ctx)
+		items := make([]map[string]any, 0, len(sections))
+		for _, section := range sections {
+			if section.Permission != "" && !aula.Allowed(kit, ctx, section.Permission) {
+				continue
+			}
+			groupSet := map[string]struct{}{}
+			groups := make([]string, 0)
+			fields := make([]map[string]any, 0, len(section.Settings))
+			for _, setting := range section.Settings {
+				grp, field := aula.SettingGroup(setting.Key)
+				if grp != "" {
+					if _, ok := groupSet[grp]; !ok {
+						groupSet[grp] = struct{}{}
+						groups = append(groups, grp)
+					}
+				}
+				fields = append(fields, map[string]any{
+					"key":     setting.Key,
+					"group":   grp,
+					"field":   field,
+					"label":   setting.Label,
+					"type":    setting.Type,
+					"default": setting.Default,
+				})
+			}
+			sort.Strings(groups)
+			secLabel := section.Label
+			if section.LabelKey != "" {
+				secLabel = tr(section.LabelKey, secLabel)
+			}
+			secDesc := section.Description
+			if section.DescriptionKey != "" {
+				secDesc = tr(section.DescriptionKey, secDesc)
+			}
+			items = append(items, map[string]any{
+				"name":        section.Name,
+				"label":       secLabel,
+				"description": secDesc,
+				"page":        section.Page,
+				"groups":      groups,
+				"settings":    fields,
+			})
+		}
+		return ctx.JSON(map[string]any{"data": items})
+	}).Name("system.preference.list").Summary("List all settings sections, groups, and field definitions").Meta("module", "system").Schema(route.TypedSchema[struct{}, map[string]any]()).SkipPermission()
 	admin.Get("/system/preferences/home-options", func(ctx *route.Context) error {
 		if !aula.Allowed(kit, ctx, "system.preference.show", "system.preference.edit") {
 			return ctx.Error(http.StatusForbidden, "Settings permission is required")
@@ -109,10 +163,14 @@ func registerPreferences(kit *aula.Kit) error {
 		if err := ctx.Bind(&request); err != nil {
 			return ctx.Error(http.StatusBadRequest, err)
 		}
+		rawValues := request.Values
+		if nested, ok := rawValues["json"].(map[string]any); ok && len(rawValues) == 1 {
+			rawValues = nested
+		}
 		values := map[string]string{}
 		for _, setting := range fields {
 			_, field := aula.SettingGroup(setting.Key)
-			value, present := request.Values[field]
+			value, present := rawValues[field]
 			if !present {
 				continue
 			}
@@ -142,7 +200,7 @@ func registerPreferences(kit *aula.Kit) error {
 			return err
 		}
 		return ctx.JSON(map[string]any{"data": saved})
-	}).Name("system.preference.edit").Summary("Save a settings group").Meta("module", "system").Schema(route.TypedSchema[preferenceUpdateInput, map[string]any]())
+	}).Name("system.preference.edit").Summary("Save a settings group (pass flat JSON object of setting field keys to values)").Meta("module", "system").Meta(aula.AdminAPIRequireApproval, true).Schema(route.TypedSchema[preferenceUpdateInput, map[string]any]())
 
 	if err := kit.Permissions().Resource("system.preference", "Settings", "system.settings"); err != nil {
 		return err

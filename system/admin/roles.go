@@ -26,7 +26,7 @@ func registerRoles(kit *aula.Kit, authSvc *service.Service) error {
 	// Choices share the role editor's permissions, rather than requiring a second grant.
 	kit.Admin().Get("/system/roles/permissions", c.permissions).Name("system.role.permissions").Summary("List role permission choices").Meta("module", "system").SkipPermission().Schema(route.TypedSchema[emptyInput, core.Map]())
 	kit.Admin().Get("/system/roles/data-scope-options", c.dataScopeOptions).Name("system.role.data_scope_options").Summary("List role data scope choices").Meta("module", "system").SkipPermission().Schema(route.TypedSchema[emptyInput, core.Map]())
-	return aula.Resource[model.Role](kit, "system.role", "/roles").
+	if err := aula.Resource[model.Role](kit, "system.role", "/roles").
 		Summary("Role").Label("Roles", "system.roles").Parent("system.access").Icon("shield-01").
 		FrontendPath("/system/roles").Page("pages/roles.json").Search("Name").Group(auditResource(kit)).
 		CRUD(func(builder *crud.Builder[model.Role, *oro.ModelQuery[model.Role]]) {
@@ -37,7 +37,7 @@ func registerRoles(kit *aula.Kit, authSvc *service.Service) error {
 					return err
 				}
 				if used > 0 {
-					return ctx.Error(http.StatusConflict, kit.Translator(ctx.Context)("system.error.role_in_use", "Administrators still hold this role"))
+					return ctx.Error(http.StatusConflict, "system.error.role_in_use")
 				}
 				return nil
 			}, crud.DeleteAction)
@@ -53,7 +53,34 @@ func registerRoles(kit *aula.Kit, authSvc *service.Service) error {
 				authSvc.InvalidateRole(ctx.Model.ID)
 				return nil
 			}, crud.CreateAction, crud.EditAction, crud.DeleteAction).TransformMap(c.describe)
-		}).Register()
+		}).Register(); err != nil {
+		return err
+	}
+	markRoutesRequireApproval(kit, "system.role.create", "system.role.edit")
+	return nil
+}
+
+func markRoutesRequireApproval(kit *aula.Kit, names ...string) {
+	if kit == nil || len(names) == 0 {
+		return
+	}
+	want := make(map[string]struct{}, len(names))
+	for _, n := range names {
+		want[n] = struct{}{}
+	}
+	changed := false
+	for _, r := range kit.RouteRegistry().Routes() {
+		if r == nil {
+			continue
+		}
+		if _, ok := want[r.RouteName]; ok {
+			r.Meta(aula.AdminAPIRequireApproval, true)
+			changed = true
+		}
+	}
+	if changed {
+		kit.InvalidateCapabilities()
+	}
 }
 
 func (c *roleController) describe(_ *crud.Context[model.Role], record *model.Role) core.Map {

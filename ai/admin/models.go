@@ -118,6 +118,10 @@ func registerModels(kit *aula.Kit) error {
 			builder.Before(func(ctx *crud.Context[model.Model]) error {
 				return service.ModelRemovable(ctx.Context.Context(), crudorostore.Database(ctx, state.Kit.DB()), ctx.Model.ID)
 			}, crud.DeleteAction)
+			builder.After(func(ctx *crud.Context[model.Model]) error {
+				state.ResetModelRouter(ctx.Model.ID)
+				return nil
+			}, crud.DeleteAction)
 			if list := builder.Route(crud.ListAction); list != nil {
 				list.Summary("List AI models")
 			}

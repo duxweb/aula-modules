@@ -500,20 +500,24 @@ func (s *OpsService) ListJobs(ctx context.Context, keyword, status string) ([]mo
 	} else if status == "disabled" {
 		q = q.Where(oro.Field("Enabled").Eq(false))
 	}
+	if kw := strings.TrimSpace(keyword); kw != "" {
+		pattern := "%" + kw + "%"
+		q = q.Where(oro.Or(
+			oro.Field("Name").Like(pattern),
+			oro.Field("TaskKey").Like(pattern),
+			oro.Field("Description").Like(pattern),
+		))
+	}
 	rows, err := q.Get(ctx)
 	if err != nil {
 		return nil, err
 	}
-	kw := strings.ToLower(strings.TrimSpace(keyword))
 	out := make([]model.ScheduledJob, 0, len(rows))
 	for _, row := range rows {
 		if row == nil {
 			continue
 		}
 		item := *row
-		if kw != "" && !strings.Contains(strings.ToLower(item.Name), kw) && !strings.Contains(strings.ToLower(item.TaskKey), kw) && !strings.Contains(strings.ToLower(item.Description), kw) {
-			continue
-		}
 		if item.Enabled {
 			if runs, err := ValidateAndPreviewCron(item.CronExpr, item.Timezone, 1); err == nil && len(runs) > 0 {
 				next := runs[0]
@@ -1095,14 +1099,27 @@ func (s *OpsService) QueueOverview(ctx context.Context) (*QueueOverview, error) 
 		}
 	}
 	if s.kit.DB() != nil {
+		const (
+			overviewChunkSize  = 1000
+			maxDurationSamples = 4096
+		)
 		now := time.Now()
 		since := now.Add(-24 * time.Hour)
 		hourAgo := now.Add(-time.Hour)
-		recent, qErr := s.kit.DB().Use[model.QueueJobRecord]().Select("Status", "QueuedAt", "DurationMs").Where(oro.Field("QueuedAt").Gte(since)).Get(ctx)
-		if qErr == nil {
-			var durSum int64
-			durations := make([]int64, 0, len(recent))
-			for _, rec := range recent {
+		var durSum int64
+		var durCount int64
+		durations := make([]int64, 0, 256)
+		var qErr error
+		for chunk, err := range s.kit.DB().Use[model.QueueJobRecord]().
+			Select("ID", "Status", "QueuedAt", "DurationMs").
+			Where(oro.Field("QueuedAt").Gte(since)).
+			OrderBy("ID").
+			ChunkSeq(ctx, overviewChunkSize) {
+			if err != nil {
+				qErr = err
+				break
+			}
+			for _, rec := range chunk {
 				if rec == nil {
 					continue
 				}
@@ -1127,11 +1144,20 @@ func (s *OpsService) QueueOverview(ctx context.Context) (*QueueOverview, error) 
 				}
 				if rec.DurationMs > 0 {
 					durSum += rec.DurationMs
-					durations = append(durations, rec.DurationMs)
+					durCount++
+					if len(durations) < maxDurationSamples {
+						durations = append(durations, rec.DurationMs)
+					} else {
+						durations[int(durCount-1)%maxDurationSamples] = rec.DurationMs
+					}
 				}
 			}
+		}
+		if qErr == nil {
+			if durCount > 0 {
+				overview.Summary.AvgDurationMs = durSum / durCount
+			}
 			if len(durations) > 0 {
-				overview.Summary.AvgDurationMs = durSum / int64(len(durations))
 				sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
 				p95Idx := int(float64(len(durations)-1) * 0.95)
 				overview.Summary.P95DurationMs = durations[p95Idx]

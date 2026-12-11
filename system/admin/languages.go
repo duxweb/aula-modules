@@ -79,10 +79,11 @@ func languageFailure(kit *aula.Kit, ctx *route.Context, err error) error {
 	if !errors.As(err, &invalid) {
 		return err
 	}
-	message := kit.Translator(ctx)("system.language.error."+invalid.Code, invalid.Message)
+	key := "system.language.error." + invalid.Code
 	if invalid.Missing {
-		return ctx.Error(http.StatusNotFound, message)
+		return ctx.Error(http.StatusNotFound, key)
 	}
+	message := kit.Translator(ctx)(key, invalid.Message)
 	return aula.FieldErrors(message, map[string]string{invalid.Field: message})
 }
 
@@ -169,13 +170,16 @@ func (c *languageController) importPack(ctx *route.Context) error {
 		return errors.As(err, &limit)
 	}
 	large := func() error {
-		return ctx.Error(http.StatusRequestEntityTooLarge, translate("system.language.error.packLarge", "The language pack is larger than 2 MiB"))
+		return ctx.Error(http.StatusRequestEntityTooLarge, "system.language.error.packLarge")
 	}
 	request := ctx.Request()
 	request.Body = http.MaxBytesReader(ctx.Response(), request.Body, maxLanguagePack)
 	var reader io.Reader = request.Body
 	if mediaType, _, _ := mime.ParseMediaType(request.Header.Get("Content-Type")); strings.HasPrefix(mediaType, "multipart/") {
 		file, _, err := request.FormFile("file")
+		if request.MultipartForm != nil {
+			defer request.MultipartForm.RemoveAll()
+		}
 		if tooLarge(err) {
 			return large()
 		}

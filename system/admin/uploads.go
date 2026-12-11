@@ -441,7 +441,7 @@ func registerUploads(kit *aula.Kit) error {
 		}
 		settings, err := state.service.Settings(ctx.Context())
 		return &uploadSettingsOutput{Data: settings}, err
-	}).Name("system.config.edit").Summary("Select default storage, upload mode and file limits")
+	}).Name("system.config.edit").Summary("Select default storage, upload mode and file limits").Meta(aula.AdminAPIRequireApproval, true)
 	admin.Post("/upload", state.upload).Name("system.upload.create").Summary("Upload a file through the backend").
 		Schema(route.TypedSchema[struct {
 			File core.UploadFile `file:"file" required:"true" desc:"File to upload"`

@@ -415,15 +415,24 @@ func (s *Service) CleanupSnapshots(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if len(reports) == 0 {
+		return nil
+	}
+	retainByReport := make(map[uint64]int, len(reports))
 	for _, d := range reports {
-		rows, err := s.Kit.DB().Use[model.ReportSnapshot]().Where("ReportID", d.ID).Select("ScopeKey").GroupBy("ScopeKey").Get(ctx)
-		if err != nil {
-			return err
+		retainByReport[d.ID] = d.Refresh.RetainSnapshots
+	}
+	rows, err := s.Kit.DB().Use[model.ReportSnapshot]().Select("ReportID", "ScopeKey").GroupBy("ReportID", "ScopeKey").Get(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		retain, ok := retainByReport[row.ReportID]
+		if !ok {
+			continue
 		}
-		for _, row := range rows {
-			if err = s.prune(ctx, d.ID, row.ScopeKey, d.Refresh.RetainSnapshots); err != nil {
-				return fmt.Errorf("report %d: %w", d.ID, err)
-			}
+		if err = s.prune(ctx, row.ReportID, row.ScopeKey, retain); err != nil {
+			return fmt.Errorf("report %d: %w", row.ReportID, err)
 		}
 	}
 	return nil

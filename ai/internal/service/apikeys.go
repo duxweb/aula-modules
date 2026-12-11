@@ -204,6 +204,8 @@ type dailyBucket struct {
 	tokens int64
 }
 
+const rpmSweepThreshold = 256
+
 type rpmLimiter struct {
 	mu      sync.Mutex
 	buckets map[uint64][]time.Time
@@ -217,12 +219,35 @@ func newRPMLimiter() *rpmLimiter {
 	}
 }
 
+func (l *rpmLimiter) sweepLocked(now time.Time) {
+	if len(l.buckets) > rpmSweepThreshold {
+		cutoff := now.Add(-time.Minute)
+		for id, entries := range l.buckets {
+			if len(entries) == 0 || !entries[len(entries)-1].After(cutoff) {
+				delete(l.buckets, id)
+			}
+		}
+	}
+	if len(l.daily) > rpmSweepThreshold {
+		day := now.UTC().Format("2006-01-02")
+		for id, bucket := range l.daily {
+			if bucket.day != day {
+				delete(l.daily, id)
+			}
+		}
+	}
+}
+
 func (l *rpmLimiter) dailyUsed(keyID uint64, now time.Time) int64 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	day := now.UTC().Format("2006-01-02")
-	bucket := l.daily[keyID]
+	bucket, ok := l.daily[keyID]
+	if !ok {
+		return 0
+	}
 	if bucket.day != day {
+		delete(l.daily, keyID)
 		return 0
 	}
 	return bucket.tokens
@@ -232,6 +257,7 @@ func (l *rpmLimiter) addDailyLocked(keyID uint64, tokens int64, now time.Time) {
 	if tokens <= 0 {
 		return
 	}
+	l.sweepLocked(now)
 	day := now.UTC().Format("2006-01-02")
 	bucket := l.daily[keyID]
 	if bucket.day != day {
@@ -244,6 +270,7 @@ func (l *rpmLimiter) addDailyLocked(keyID uint64, tokens int64, now time.Time) {
 func (l *rpmLimiter) allow(keyID uint64, limit int, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.sweepLocked(now)
 	cutoff := now.Add(-time.Minute)
 	entries := l.buckets[keyID]
 	kept := entries[:0]
@@ -252,8 +279,17 @@ func (l *rpmLimiter) allow(keyID uint64, limit int, now time.Time) bool {
 			kept = append(kept, ts)
 		}
 	}
+	if len(kept) > 0 && cap(kept) > 64 && cap(kept) > len(kept)*2 {
+		shrunk := make([]time.Time, len(kept))
+		copy(shrunk, kept)
+		kept = shrunk
+	}
 	if len(kept) >= limit {
-		l.buckets[keyID] = kept
+		if len(kept) == 0 {
+			delete(l.buckets, keyID)
+		} else {
+			l.buckets[keyID] = kept
+		}
 		return false
 	}
 	l.buckets[keyID] = append(kept, now)

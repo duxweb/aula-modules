@@ -2,6 +2,7 @@ package event
 
 import (
 	"context"
+	"errors"
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/knowledge/contract"
@@ -77,6 +78,11 @@ func Boot(ctx context.Context, kit *aula.Kit) error {
 		return err
 	}
 	if err := state.SyncFromDB(ctx); err != nil {
+		// When another live server process holds the Bleve bbolt flock (e.g. during CLI commands
+		// such as i18n:audit / db:sync / event:list), skip index sync instead of blocking forever.
+		if errors.Is(err, service.ErrIndexLocked) {
+			return nil
+		}
 		return err
 	}
 	return state.RecoverStalledDocuments(ctx)

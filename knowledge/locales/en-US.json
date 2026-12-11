@@ -182,5 +182,7 @@
   "knowledge.dashboard.bases": "Bases",
   "knowledge.dashboard.documents": "Documents",
   "knowledge.dashboard.chunks": "Indexed chunks",
-  "knowledge.dashboard.failed": "Failed docs"
+  "knowledge.dashboard.failed": "Failed docs",
+  "knowledge.error.invalidRequest": "Invalid request",
+  "knowledge.error.urlImportFailed": "Failed to import URL"
 }

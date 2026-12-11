@@ -180,8 +180,9 @@ func registerMCPServers(kit *aula.Kit) error {
 		}
 		for _, item := range input.Tools {
 			risk := "read"
-			if item.Risk == "write" {
-				risk = "write"
+			switch item.Risk {
+			case "write", "destructive":
+				risk = item.Risk
 			}
 			_, err := state.Kit.DB().Use[model.MCPTool]().Where("ID", item.ID).Where("ServerID", serverID).Update(ctx.Context(), oro.Map{
 				"Risk":    risk,

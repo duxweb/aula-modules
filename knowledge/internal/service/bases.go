@@ -224,21 +224,31 @@ func (state *Service) ListBaseSummaries(ctx context.Context, input contract.Base
 	for _, b := range bases {
 		baseIDs = append(baseIDs, b.ID)
 	}
-	docs, err := state.Kit.DB().Use[model.Document]().Where(oro.Field("KnowledgeBaseID").In(baseIDs...)).Get(ctx)
+	rows, err := state.Kit.DB().Table("knowledge_documents").
+		Select(
+			"knowledge_base_id",
+			oro.Raw("COUNT(*) AS doc_count"),
+			oro.Raw("COALESCE(SUM(chunk_count), 0) AS chunk_count"),
+			oro.Raw("COALESCE(SUM(char_count), 0) AS char_count"),
+		).
+		Where(oro.Field("knowledge_base_id").In(baseIDs...)).
+		GroupBy("knowledge_base_id").
+		Get(ctx)
 	if err != nil {
 		return nil, err
 	}
 	type stat struct{ docs, chunks, chars int64 }
-	stats := make(map[uint64]*stat, len(bases))
-	for _, d := range docs {
-		s := stats[d.KnowledgeBaseID]
-		if s == nil {
-			s = &stat{}
-			stats[d.KnowledgeBaseID] = s
+	stats := make(map[uint64]*stat, len(rows))
+	for _, row := range rows {
+		id := parseUint64Val(row["knowledge_base_id"])
+		if id == 0 {
+			continue
 		}
-		s.docs++
-		s.chunks += int64(d.ChunkCount)
-		s.chars += int64(d.CharCount)
+		stats[id] = &stat{
+			docs:   parseInt64Val(row["doc_count"]),
+			chunks: parseInt64Val(row["chunk_count"]),
+			chars:  parseInt64Val(row["char_count"]),
+		}
 	}
 	out := make([]contract.BaseSummary, 0, len(bases))
 	for _, b := range bases {
@@ -257,3 +267,59 @@ type WriteError struct{ Cause error }
 func (err *WriteError) Error() string    { return err.Cause.Error() }
 func (err *WriteError) Unwrap() error    { return err.Cause }
 func (err *WriteError) ErrorStatus() int { return 400 }
+
+func parseInt64Val(v any) int64 {
+	switch x := v.(type) {
+	case int64:
+		return x
+	case int:
+		return int64(x)
+	case uint64:
+		return int64(x)
+	case float64:
+		return int64(x)
+	case []byte:
+		if n, err := strconv.ParseInt(string(x), 10, 64); err == nil {
+			return n
+		}
+		if f, err := strconv.ParseFloat(string(x), 64); err == nil {
+			return int64(f)
+		}
+	case string:
+		if n, err := strconv.ParseInt(x, 10, 64); err == nil {
+			return n
+		}
+		if f, err := strconv.ParseFloat(x, 64); err == nil {
+			return int64(f)
+		}
+	}
+	return 0
+}
+
+func parseUint64Val(v any) uint64 {
+	switch x := v.(type) {
+	case uint64:
+		return x
+	case int64:
+		if x > 0 {
+			return uint64(x)
+		}
+	case int:
+		if x > 0 {
+			return uint64(x)
+		}
+	case float64:
+		if x > 0 {
+			return uint64(x)
+		}
+	case []byte:
+		if n, err := strconv.ParseUint(string(x), 10, 64); err == nil {
+			return n
+		}
+	case string:
+		if n, err := strconv.ParseUint(x, 10, 64); err == nil {
+			return n
+		}
+	}
+	return 0
+}
