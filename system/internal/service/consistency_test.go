@@ -138,6 +138,10 @@ func TestStatStoreLiveRankingAndExtrema(t *testing.T) {
 	if err := stats.Flush(ctx); err != nil {
 		t.Fatal(err)
 	}
+	filtered, err := NewStatsStore(kit).QueryStatDimensions(ctx, aula.StatQuery{Domain: "posts", Dim: "target", Limit: 1}, []string{"b"})
+	if err != nil || len(filtered) != 1 || filtered[0].DimValue != "b" {
+		t.Fatalf("dimension filter before limit: %+v err=%v", filtered, err)
+	}
 	hit.Count = 2
 	hit.Value = 5
 	stats.Record(ctx, hit)

@@ -75,6 +75,11 @@ func statConflict(d oro.Dialect, table string) oro.WriteOption {
 }
 
 func (s *StatsStore) QueryStats(ctx context.Context, q aula.StatQuery) ([]aula.StatPoint, error) {
+	return s.QueryStatDimensions(ctx, q, nil)
+}
+
+// QueryStatDimensions applies the dimension filter before the SQL limit.
+func (s *StatsStore) QueryStatDimensions(ctx context.Context, q aula.StatQuery, dimensions []string) ([]aula.StatPoint, error) {
 	if s == nil || s.kit == nil || s.kit.DB() == nil {
 		return nil, nil
 	}
@@ -91,9 +96,9 @@ func (s *StatsStore) QueryStats(ctx context.Context, q aula.StatQuery) ([]aula.S
 	if q.DimValue != "" {
 		query = query.Where("DimValue", q.DimValue)
 	}
-	if len(q.DimValues) > 0 {
-		values := make([]any, len(q.DimValues))
-		for i, v := range q.DimValues {
+	if len(dimensions) > 0 {
+		values := make([]any, len(dimensions))
+		for i, v := range dimensions {
 			values[i] = v
 		}
 		query = query.Where(oro.Field("DimValue").In(values...))

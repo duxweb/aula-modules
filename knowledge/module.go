@@ -40,7 +40,7 @@ func (module Module) Register(_ context.Context, kit *aula.Kit) error {
 	if err := state.RegisterJobs(); err != nil {
 		return err
 	}
-	if err := moduleevent.Register(kit, state); err != nil {
+	if err := moduleevent.RegisterHandlers(kit, state); err != nil {
 		return err
 	}
 	if parent, ok := kit.MenuRegistry().Lookup("ai"); ok && parent.Kind == menu.Directory {

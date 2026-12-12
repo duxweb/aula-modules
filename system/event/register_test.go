@@ -27,7 +27,7 @@ func TestSettingsSelectionAndRoleOptionsByID(t *testing.T) {
 	}
 	app := aula.New().Database(db)
 	kit := app.Kit()
-	if err := Register(kit, service.NewMenus(kit), service.NewLanguages(kit), nil, nil, nil, &service.Service{DB: db}); err != nil {
+	if err := Register(kit, service.NewMenus(kit), service.NewLanguages(kit), nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.Freeze(ctx); err != nil {

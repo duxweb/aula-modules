@@ -9,7 +9,16 @@ import (
 	"github.com/duxweb/aula-modules/knowledge/internal/service"
 )
 
-func Register(kit *aula.Kit, state *service.Service) error {
+// Register preserves the original callback signature.
+// Deprecated: use RegisterHandlers to propagate registration errors to the caller.
+func Register(kit *aula.Kit, state *service.Service) {
+	if err := RegisterHandlers(kit, state); err != nil {
+		kit.Logger().Error("Knowledge handler registration failed", "error", err)
+	}
+}
+
+// RegisterHandlers registers the knowledge contracts and returns the first registration error.
+func RegisterHandlers(kit *aula.Kit, state *service.Service) error {
 	kit.DeclareSourceEvents(contract.ParserDrivers, contract.ScopeDrivers)
 	if err := aula.Handle(kit, contract.BasesList, state.ListBaseSummaries); err != nil {
 		return err

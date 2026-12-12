@@ -74,10 +74,10 @@ func (Module) Register(_ context.Context, kit *aula.Kit) error {
 	kit.SetAPIAppResolver(apiApps.ResolveApp)
 	kit.Schedules().OnStart(ops.SyncSchedules)
 	authService := &service.Service{DB: kit.DB()}
-	if err := admin.Register(kit, menus, languages, dictionaries, notices, ops, apiApps, authService); err != nil {
+	if err := admin.RegisterWithService(kit, menus, languages, dictionaries, notices, ops, apiApps, authService); err != nil {
 		return err
 	}
-	if err := moduleevent.Register(kit, menus, languages, dictionaries, notices, ops, authService); err != nil {
+	if err := moduleevent.RegisterWithService(kit, menus, languages, dictionaries, notices, ops, authService); err != nil {
 		return err
 	}
 	return kit.Assets(assets)

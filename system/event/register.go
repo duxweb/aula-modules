@@ -12,7 +12,12 @@ import (
 	"github.com/duxweb/runa/event"
 )
 
-func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages, dicts *service.Dictionaries, notices *service.Notices, ops *service.OpsService, svc *service.Service) error {
+func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages, dicts *service.Dictionaries, notices *service.Notices, ops *service.OpsService) error {
+	return RegisterWithService(kit, menus, languages, dicts, notices, ops, &service.Service{DB: kit.DB()})
+}
+
+// RegisterWithService shares the module authentication service across registrations.
+func RegisterWithService(kit *aula.Kit, menus *service.Menus, languages *service.Languages, dicts *service.Dictionaries, notices *service.Notices, ops *service.OpsService, svc *service.Service) error {
 	if err := aula.Handle(kit, aula.ReportAdminIdentity, svc.ReportAdministrator); err != nil {
 		return err
 	}

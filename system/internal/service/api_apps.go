@@ -370,14 +370,13 @@ func (s *APIAppService) Requests7dByApp(ctx context.Context, keys ...string) map
 		return counts
 	}
 	from := time.Now().AddDate(0, 0, -6).Format("2006-01-02")
-	pts, err := s.kit.Stats().Query(ctx, aula.StatQuery{
+	pts, err := s.kit.Stats().QueryDimensions(ctx, aula.StatQuery{
 		Domain:      "api",
 		Metric:      "request",
 		Dim:         "app",
-		DimValues:   keys,
 		Granularity: aula.StatDay,
 		From:        from,
-	})
+	}, keys)
 	if err != nil {
 		return counts
 	}
