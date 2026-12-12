@@ -5,12 +5,12 @@ import (
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/system/internal/model"
-	"github.com/duxweb/aula-modules/system/internal/service"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/crud"
+	"github.com/duxweb/runa/crud/orostore"
 )
 
-func registerDepartments(kit *aula.Kit, authSvc *service.Service) error {
+func registerDepartments(kit *aula.Kit) error {
 	return aula.Resource[model.Department](kit, "system.department", "/departments").
 		Summary("Department").
 		Label("Departments", "system.departments").
@@ -30,23 +30,22 @@ func registerDepartments(kit *aula.Kit, authSvc *service.Service) error {
 				fields.Field("sort").To(&ctx.Model.Sort)
 			})
 			builder.Before(func(ctx *crud.Context[model.Department]) error {
-				members, err := kit.DB().Use[model.Administrator]().Where("DepartmentID", ctx.Model.ID).Count(ctx.Context.Context())
+				db := orostore.Database(ctx, kit.DB())
+				members, err := db.Use[model.Administrator]().UsePrimary().Where("DepartmentID", ctx.Model.ID).Exists(ctx.Context.Context())
 				if err != nil {
 					return err
 				}
-				children, err := kit.DB().Use[model.Department]().Where("ParentID", ctx.Model.ID).Count(ctx.Context.Context())
+				if members {
+					return ctx.Error(http.StatusConflict, "system.error.department_in_use")
+				}
+				children, err := db.Use[model.Department]().UsePrimary().Where("ParentID", ctx.Model.ID).Exists(ctx.Context.Context())
 				if err != nil {
 					return err
 				}
-				if members > 0 || children > 0 {
+				if children {
 					return ctx.Error(http.StatusConflict, "system.error.department_in_use")
 				}
 				return nil
 			}, crud.DeleteAction)
-			builder.After(func(_ *crud.Context[model.Department]) error {
-				authSvc.InvalidateDepartments()
-				return nil
-			}, crud.CreateAction, crud.EditAction, crud.DeleteAction)
-
 		}).Register()
 }

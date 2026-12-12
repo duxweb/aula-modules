@@ -56,9 +56,6 @@ func registerAuthentication(kit *aula.Kit, svc *service.Service) error {
 	route.Post[emptyInput, successOutput](admin, "/logout", func(ctx *route.Context, _ *emptyInput) (*successOutput, error) {
 		tokenHash := service.TokenHash(auth.Header("Authorization").Token(ctx))
 		_, err := kit.DB().Use[model.Session]().Where("TokenHash", tokenHash).Delete(ctx.Context())
-		if err == nil {
-			svc.InvalidateSession(tokenHash)
-		}
 		return &successOutput{Data: map[string]bool{"ok": true}}, err
 	}).Name("system.auth.logout").Summary("Sign out").SkipPermission()
 	admin.Get("/permissions", func(ctx *route.Context) error {

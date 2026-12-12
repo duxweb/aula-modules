@@ -14,6 +14,7 @@ import (
 	"github.com/duxweb/aula-modules/system/internal/service"
 	"github.com/duxweb/aula/setup"
 	"github.com/duxweb/oro"
+	"github.com/duxweb/runa/runtime"
 	"github.com/duxweb/runa/storage"
 )
 
@@ -81,7 +82,7 @@ func TestFileFolderLegacyMigrationDefaultsToRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := open()
-	app := aula.New().Setup(aula.SetupConfig{Root: root}).Database(db).Frontend(aula.FrontendConfig{}).Use(system.Module{})
+	app := aula.New(runtime.BasePath(root)).Setup(aula.SetupConfig{Root: root}).Database(db).Frontend(aula.FrontendConfig{}).Use(system.Module{})
 	t.Cleanup(func() { _ = app.Runa().Shutdown(ctx); _ = db.Close(ctx) })
 	manager := app.Kit().Setup()
 	if err := manager.Configure(ctx, config, func(context.Context, setup.DatabaseConfig) error { return nil }); err != nil {

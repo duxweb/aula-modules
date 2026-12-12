@@ -23,8 +23,8 @@ func CanRevokeSessions(actorID uint64, actorSuperuser bool, target *model.Admini
 
 func (svc *Service) RevokeSessions(ctx context.Context, actorID, targetID uint64, token, ip string) (int64, error) {
 	var revoked int64
-	err := svc.DB.Transaction(ctx, func(tx *oro.DB) error {
-		actor, err := tx.Use[model.Administrator]().Where("ID", actorID).First(ctx)
+	err := svc.DB.TransactionContext(ctx, func(ctx context.Context) error {
+		actor, err := svc.DB.Use[model.Administrator]().Where("ID", actorID).First(ctx)
 		if err != nil {
 			return err
 		}
@@ -33,7 +33,7 @@ func (svc *Service) RevokeSessions(ctx context.Context, actorID, targetID uint64
 		}
 		target := actor
 		if targetID != actorID {
-			target, err = tx.Use[model.Administrator]().Where("ID", targetID).First(ctx)
+			target, err = svc.DB.Use[model.Administrator]().Where("ID", targetID).First(ctx)
 			if err != nil {
 				return err
 			}
@@ -45,7 +45,7 @@ func (svc *Service) RevokeSessions(ctx context.Context, actorID, targetID uint64
 			return ErrSessionRevocationForbidden
 		}
 
-		sessions := tx.Use[model.Session]().Where("AdminID", target.ID).Where(oro.Field("Expires").Gt(time.Now().Unix()))
+		sessions := svc.DB.Use[model.Session]().Where("AdminID", target.ID).Where(oro.Field("Expires").Gt(time.Now().Unix()))
 		if target.ID == actor.ID {
 			sessions = sessions.Where(oro.Field("TokenHash").NotEq(TokenHash(token)))
 		}
@@ -53,7 +53,7 @@ func (svc *Service) RevokeSessions(ctx context.Context, actorID, targetID uint64
 		if err != nil {
 			return err
 		}
-		_, err = tx.Use[model.Log]().Create(ctx, &model.Log{
+		_, err = svc.DB.Use[model.Log]().Create(ctx, &model.Log{
 			Kind: "operation", AdminID: actor.ID,
 			Action: fmt.Sprintf("%s target=%d revoked=%d", SessionRevocationAction, target.ID, revoked),
 			IP:     ip, Success: true,
@@ -63,6 +63,5 @@ func (svc *Service) RevokeSessions(ctx context.Context, actorID, targetID uint64
 	if err != nil {
 		return 0, err
 	}
-	svc.InvalidateAdminSessions(targetID)
 	return revoked, nil
 }

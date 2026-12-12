@@ -15,13 +15,14 @@ import (
 	"github.com/duxweb/runa/auth"
 	"github.com/duxweb/runa/core"
 	"github.com/duxweb/runa/crud"
+	"github.com/duxweb/runa/crud/orostore"
 	"github.com/duxweb/runa/route"
 	"github.com/duxweb/runa/validate"
 )
 
 type roleController struct{ kit *aula.Kit }
 
-func registerRoles(kit *aula.Kit, authSvc *service.Service) error {
+func registerRoles(kit *aula.Kit) error {
 	c := &roleController{kit: kit}
 	// Choices share the role editor's permissions, rather than requiring a second grant.
 	kit.Admin().Get("/system/roles/permissions", c.permissions).Name("system.role.permissions").Summary("List role permission choices").Meta("module", "system").SkipPermission().Schema(route.TypedSchema[emptyInput, core.Map]())
@@ -32,11 +33,11 @@ func registerRoles(kit *aula.Kit, authSvc *service.Service) error {
 		CRUD(func(builder *crud.Builder[model.Role, *oro.ModelQuery[model.Role]]) {
 			configureCRUDDocs(builder, "role", "roles")
 			builder.Before(func(ctx *crud.Context[model.Role]) error {
-				used, err := kit.DB().Use[model.Administrator]().Where("RoleID", ctx.Model.ID).Count(ctx.Context.Context())
+				used, err := orostore.Database(ctx, kit.DB()).Use[model.Administrator]().UsePrimary().Where("RoleID", ctx.Model.ID).Exists(ctx.Context.Context())
 				if err != nil {
 					return err
 				}
-				if used > 0 {
+				if used {
 					return ctx.Error(http.StatusConflict, "system.error.role_in_use")
 				}
 				return nil
@@ -49,10 +50,7 @@ func registerRoles(kit *aula.Kit, authSvc *service.Service) error {
 					if ctx.Has("data_scopes") {
 						fields.Field("data_scopes").To(&ctx.Model.DataScopes).Set(func() oro.JSONRaw { return ctx.Get[oro.JSONRaw]("data_scopes") })
 					}
-				}).After(func(ctx *crud.Context[model.Role]) error {
-				authSvc.InvalidateRole(ctx.Model.ID)
-				return nil
-			}, crud.CreateAction, crud.EditAction, crud.DeleteAction).TransformMap(c.describe)
+				}).TransformMap(c.describe)
 		}).Register(); err != nil {
 		return err
 	}
@@ -138,7 +136,7 @@ func (c *roleController) validate(ctx *crud.Context[model.Role], validator *vali
 }
 
 func (c *roleController) enforceRolePrivilege(ctx *crud.Context[model.Role]) error {
-	actor, err := actorPrivileges(ctx.Context, c.kit)
+	actor, err := actorPrivileges(ctx.Context, c.kit, orostore.Database(ctx, c.kit.DB()))
 	if err != nil {
 		return err
 	}
@@ -210,7 +208,7 @@ type actorPrivilege struct {
 	scopes      map[string]service.RoleDataScope
 }
 
-func actorPrivileges(ctx *route.Context, kit *aula.Kit) (actorPrivilege, error) {
+func actorPrivileges(ctx *route.Context, kit *aula.Kit, db *oro.DB) (actorPrivilege, error) {
 	result := actorPrivilege{
 		id:          signedInID(ctx),
 		permissions: map[string]bool{},
@@ -228,14 +226,14 @@ func actorPrivileges(ctx *route.Context, kit *aula.Kit) (actorPrivilege, error) 
 	var admin *model.Administrator
 	if result.id != 0 {
 		var err error
-		admin, err = kit.DB().Use[model.Administrator]().UsePrimary().Where("ID", result.id).First(ctx.Context())
+		admin, err = db.Use[model.Administrator]().UsePrimary().Where("ID", result.id).First(ctx.Context())
 		if err != nil {
 			return result, err
 		}
 	}
 	if admin != nil {
 		if !admin.Enabled {
-			return result, nil
+			return result, ctx.Error(http.StatusForbidden, "Administrator is disabled")
 		}
 		if admin.Superuser && (!hasSuperuserFlag || infoSuperuser) {
 			result.superuser = true
@@ -246,7 +244,7 @@ func actorPrivileges(ctx *route.Context, kit *aula.Kit) (actorPrivilege, error) 
 			return result, nil
 		}
 		if admin.RoleID != 0 {
-			role, err := kit.DB().Use[model.Role]().UsePrimary().Where("ID", admin.RoleID).First(ctx.Context())
+			role, err := db.Use[model.Role]().UsePrimary().Where("ID", admin.RoleID).First(ctx.Context())
 			if err != nil {
 				return result, err
 			}
@@ -276,11 +274,11 @@ func actorPrivileges(ctx *route.Context, kit *aula.Kit) (actorPrivilege, error) 
 	return result, nil
 }
 
-func (actor actorPrivilege) canGrantRole(ctx context.Context, kit *aula.Kit, roleID uint64) (bool, error) {
+func (actor actorPrivilege) canGrantRole(ctx context.Context, db *oro.DB, roleID uint64) (bool, error) {
 	if actor.superuser || roleID == 0 {
 		return true, nil
 	}
-	role, err := kit.DB().Use[model.Role]().UsePrimary().Where("ID", roleID).First(ctx)
+	role, err := db.Use[model.Role]().UsePrimary().Where("ID", roleID).First(ctx)
 	if err != nil || role == nil {
 		return role != nil, err
 	}

@@ -9,7 +9,7 @@ import (
 // navigation store the module also serves the manifest from; languages is
 // the store the asset registry takes added languages and changed texts from.
 func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages, dictionaries *service.Dictionaries, notices *service.Notices, ops *service.OpsService, apiApps *service.APIAppService) error {
-	return RegisterWithService(kit, menus, languages, dictionaries, notices, ops, apiApps, &service.Service{DB: kit.DB()})
+	return RegisterWithService(kit, menus, languages, dictionaries, notices, ops, apiApps, service.NewAuth(kit))
 }
 
 // RegisterWithService shares the module authentication service across registrations.
@@ -20,8 +20,8 @@ func RegisterWithService(kit *aula.Kit, menus *service.Menus, languages *service
 	for _, register := range []func(*aula.Kit) error{
 		func(kit *aula.Kit) error { return registerAuthentication(kit, authSvc) },
 		func(kit *aula.Kit) error { return registerAdministrators(kit, authSvc) },
-		func(kit *aula.Kit) error { return registerRoles(kit, authSvc) },
-		func(kit *aula.Kit) error { return registerDepartments(kit, authSvc) },
+		registerRoles,
+		registerDepartments,
 		registerStorages, registerUploads, registerFiles,
 		func(kit *aula.Kit) error { return registerDictionaries(kit, dictionaries) },
 		func(kit *aula.Kit) error { return registerMenus(kit, menus) },

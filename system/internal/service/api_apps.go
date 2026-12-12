@@ -27,7 +27,7 @@ type cachedAPIApp struct {
 	expiresAt time.Time
 }
 
-// APIAppService manages system_api_apps and resolves apps for kit.API() with an in-memory cache.
+// APIAppService manages system_api_apps and resolves apps for kit.API() with optional local caching.
 type APIAppService struct {
 	kit *aula.Kit
 
@@ -37,28 +37,43 @@ type APIAppService struct {
 }
 
 func NewAPIApps(kit *aula.Kit) (*APIAppService, error) {
-	return &APIAppService{
-		kit:   kit,
-		cache: make(map[string]cachedAPIApp),
-	}, nil
+	svc := &APIAppService{kit: kit}
+	if localAuthCache(kit) {
+		svc.cache = make(map[string]cachedAPIApp)
+	}
+	return svc, nil
 }
 
 func (s *APIAppService) Invalidate(appKey string) {
+	if s.cache == nil {
+		return
+	}
 	s.mu.Lock()
 	s.generation++
 	if appKey == "" {
-		s.cache = make(map[string]cachedAPIApp)
+		clear(s.cache)
 	} else {
 		delete(s.cache, appKey)
 	}
 	s.mu.Unlock()
 }
 
+func (s *APIAppService) invalidateAfterWrite(ctx context.Context, key string) error {
+	if s.cache == nil {
+		return nil
+	}
+	if tx := oro.TxFromContext(ctx, s.kit.DB()); tx != nil {
+		return tx.OnCommit(func() { s.Invalidate(key) })
+	}
+	s.Invalidate(key)
+	return nil
+}
+
 func (s *APIAppService) putCache(appKey string, entry cachedAPIApp, now time.Time, generation uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A read started before a revocation must never repopulate invalidated credentials.
-	if s.generation != generation {
+	if s.cache == nil || s.generation != generation {
 		return
 	}
 	if _, exists := s.cache[appKey]; exists {
@@ -106,19 +121,25 @@ func cloneAPIApp(value *aula.APIApp) *aula.APIApp {
 	return &copied
 }
 
-// ResolveApp implements aula.APIAppResolver with a short-lived cache for high-QPS /api traffic.
+// ResolveApp always uses the primary for cache misses. Transactional reads
+// must neither consume nor populate the process-local cache.
 func (s *APIAppService) ResolveApp(ctx context.Context, appKey string) (*aula.APIApp, error) {
 	appKey = strings.TrimSpace(appKey)
 	if appKey == "" || s.kit == nil || s.kit.DB() == nil {
 		return nil, nil
 	}
-	now := time.Now()
-	s.mu.RLock()
-	hit, ok := s.cache[appKey]
-	generation := s.generation
-	s.mu.RUnlock()
-	if ok && now.Before(hit.expiresAt) {
-		return cloneAPIApp(hit.app), nil
+	cacheable := s.cache != nil && oro.TxFromContext(ctx, s.kit.DB()) == nil
+	var generation uint64
+	var now time.Time
+	if cacheable {
+		now = time.Now()
+		s.mu.RLock()
+		hit, ok := s.cache[appKey]
+		generation = s.generation
+		s.mu.RUnlock()
+		if ok && now.Before(hit.expiresAt) {
+			return cloneAPIApp(hit.app), nil
+		}
 	}
 
 	row, err := s.kit.DB().Use[model.APIApp]().UsePrimary().SelectHidden("SecretCiphertext").Where("AppKey", appKey).First(ctx)
@@ -126,7 +147,9 @@ func (s *APIAppService) ResolveApp(ctx context.Context, appKey string) (*aula.AP
 		return nil, err
 	}
 	if row == nil {
-		s.putCache(appKey, cachedAPIApp{expiresAt: now.Add(apiAppNegativeCacheTTL)}, now, generation)
+		if cacheable {
+			s.putCache(appKey, cachedAPIApp{expiresAt: now.Add(apiAppNegativeCacheTTL)}, now, generation)
+		}
 		return nil, nil
 	}
 	plainSecret := strings.TrimSpace(row.SecretCiphertext)
@@ -141,6 +164,9 @@ func (s *APIAppService) ResolveApp(ctx context.Context, appKey string) (*aula.AP
 		AllowedIPs:     parseStringList(row.AllowedIPs),
 		Scopes:         parseStringList(row.Scopes),
 		ExpiresAt:      row.ExpiresAt,
+	}
+	if !cacheable {
+		return resolved, nil
 	}
 	s.putCache(appKey, cachedAPIApp{app: resolved, expiresAt: now.Add(apiAppCacheTTL)}, now, generation)
 	return cloneAPIApp(resolved), nil
@@ -260,14 +286,16 @@ func (s *APIAppService) Create(ctx context.Context, input APIAppInput) (APIAppVi
 	if _, err := s.kit.DB().Use[model.APIApp]().Create(ctx, row); err != nil {
 		return APIAppView{}, err
 	}
-	s.Invalidate(appKey)
+	if err := s.invalidateAfterWrite(ctx, appKey); err != nil {
+		return APIAppView{}, err
+	}
 	view := s.ToView(row, true, 0)
 	view.SecretKey = plainSecret
 	return view, nil
 }
 
 func (s *APIAppService) Update(ctx context.Context, id uint64, input APIAppInput) (APIAppView, error) {
-	existing, err := s.kit.DB().Use[model.APIApp]().SelectHidden("SecretCiphertext").Where("ID", id).First(ctx)
+	existing, err := s.kit.DB().Use[model.APIApp]().UsePrimary().SelectHidden("SecretCiphertext").Where("ID", id).First(ctx)
 	if err != nil {
 		return APIAppView{}, err
 	}
@@ -321,12 +349,14 @@ func (s *APIAppService) Update(ctx context.Context, id uint64, input APIAppInput
 			return APIAppView{}, err
 		}
 	}
-	s.Invalidate(existing.AppKey)
+	if err := s.invalidateAfterWrite(ctx, existing.AppKey); err != nil {
+		return APIAppView{}, err
+	}
 	return s.ToView(existing, true, 0), nil
 }
 
 func (s *APIAppService) ResetSecret(ctx context.Context, id uint64) (APIAppView, error) {
-	existing, err := s.kit.DB().Use[model.APIApp]().SelectHidden("SecretCiphertext").Where("ID", id).First(ctx)
+	existing, err := s.kit.DB().Use[model.APIApp]().UsePrimary().SelectHidden("SecretCiphertext").Where("ID", id).First(ctx)
 	if err != nil {
 		return APIAppView{}, err
 	}
@@ -343,14 +373,16 @@ func (s *APIAppService) ResetSecret(ctx context.Context, id uint64) (APIAppView,
 		return APIAppView{}, err
 	}
 	existing.SecretCiphertext = plain
-	s.Invalidate(existing.AppKey)
+	if err := s.invalidateAfterWrite(ctx, existing.AppKey); err != nil {
+		return APIAppView{}, err
+	}
 	view := s.ToView(existing, true, 0)
 	view.SecretKey = plain
 	return view, nil
 }
 
 func (s *APIAppService) Delete(ctx context.Context, id uint64) error {
-	existing, err := s.kit.DB().Use[model.APIApp]().Where("ID", id).First(ctx)
+	existing, err := s.kit.DB().Use[model.APIApp]().UsePrimary().Where("ID", id).First(ctx)
 	if err != nil {
 		return err
 	}
@@ -360,8 +392,7 @@ func (s *APIAppService) Delete(ctx context.Context, id uint64) error {
 	if _, err := s.kit.DB().Use[model.APIApp]().Where("ID", id).Delete(ctx); err != nil {
 		return err
 	}
-	s.Invalidate(existing.AppKey)
-	return nil
+	return s.invalidateAfterWrite(ctx, existing.AppKey)
 }
 
 func (s *APIAppService) Requests7dByApp(ctx context.Context, keys ...string) map[string]int64 {

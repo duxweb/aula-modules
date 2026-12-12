@@ -3,8 +3,9 @@ module github.com/duxweb/aula-modules/system
 go 1.27.3
 
 require (
-	github.com/duxweb/aula v0.1.13
+	github.com/duxweb/aula v0.1.14
 	github.com/duxweb/oro v0.1.7
+	github.com/duxweb/runa v0.1.11
 	github.com/duxweb/runa/ai/tool v0.1.5
 	github.com/duxweb/runa/audit v0.1.7
 	github.com/duxweb/runa/auth v0.1.7
@@ -22,7 +23,6 @@ require (
 	github.com/duxweb/runa/storage/s3 v0.1.7
 	github.com/duxweb/runa/task v0.1.5
 	github.com/duxweb/runa/validate v0.1.5
-	github.com/robfig/cron/v3 v3.0.1
 	golang.org/x/crypto v0.58.0
 	golang.org/x/text v0.43.0
 )
@@ -52,7 +52,6 @@ require (
 	github.com/aws/smithy-go v1.27.1 // indirect
 	github.com/dlclark/regexp2 v1.11.4 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
-	github.com/duxweb/runa v0.1.10 // indirect
 	github.com/duxweb/runa/cache v0.1.7 // indirect
 	github.com/duxweb/runa/crypt v0.1.8 // indirect
 	github.com/duxweb/runa/log v0.1.5 // indirect
@@ -78,6 +77,7 @@ require (
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/oklog/run v1.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	github.com/robfig/cron/v3 v3.0.1 // indirect
 	github.com/samber/do/v2 v2.0.0 // indirect
 	github.com/samber/go-type-to-string v1.8.0 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect

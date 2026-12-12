@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/duxweb/aula"
+	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/runa/auth"
 	"github.com/duxweb/runa/core"
 )
@@ -98,6 +99,13 @@ func (svc *Service) ResolveDataScope(ctx context.Context, resource string) (aula
 func (svc *Service) scopeDepartments(ctx context.Context, departmentID uint64, tree bool) ([]uint64, error) {
 	if departmentID == 0 {
 		return nil, nil
+	}
+	if !tree && svc.readCache(ctx) == nil {
+		exists, err := svc.DB.Use[model.Department]().UsePrimary().Where("ID", departmentID).Exists(ctx)
+		if err != nil || !exists {
+			return nil, err
+		}
+		return []uint64{departmentID}, nil
 	}
 	parents, children, err := svc.loadDepartmentTree(ctx)
 	if err != nil {

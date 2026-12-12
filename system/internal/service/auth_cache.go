@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -119,28 +120,37 @@ func (svc *Service) getCache() *authCache {
 				if event == nil {
 					return nil
 				}
+				// Freeze the identifier before the model can be changed by the caller.
+				var invalidate func()
 				switch event.Table {
 				case "system_administrators":
-					if a, ok := event.Model.(*model.Administrator); ok && a != nil && a.ID != 0 {
-						svc.InvalidateAdmin(a.ID)
-					} else {
-						svc.InvalidateAdmin(0)
+					var id uint64
+					if a, _ := event.Model.(*model.Administrator); a != nil {
+						id = a.ID
 					}
+					invalidate = func() { svc.InvalidateAdmin(id) }
 				case "system_roles":
-					if r, ok := event.Model.(*model.Role); ok && r != nil && r.ID != 0 {
-						svc.InvalidateRole(r.ID)
-					} else {
-						svc.InvalidateRole(0)
+					var id uint64
+					if role, _ := event.Model.(*model.Role); role != nil {
+						id = role.ID
 					}
+					invalidate = func() { svc.InvalidateRole(id) }
 				case "system_departments":
-					svc.InvalidateDepartments()
+					invalidate = svc.InvalidateDepartments
 				case "system_sessions":
-					if s, ok := event.Model.(*model.Session); ok && s != nil && s.TokenHash != "" {
-						svc.InvalidateSession(s.TokenHash)
-					} else {
-						svc.InvalidateSession("")
+					var hash string
+					if session, _ := event.Model.(*model.Session); session != nil {
+						hash = session.TokenHash
 					}
+					invalidate = func() { svc.InvalidateSession(hash) }
+				default:
+					return nil
 				}
+				// A reader can refill the old state until the outer commit.
+				if err := event.DB.OnCommit(invalidate); !errors.Is(err, oro.ErrTransactionRequired) {
+					return err
+				}
+				invalidate()
 				return nil
 			}
 			svc.DB.On(oro.AfterCreate, handler)
@@ -250,9 +260,16 @@ func (svc *Service) InvalidateAuthCache() {
 	c.departments = cachedDeptTree{}
 }
 
+func (svc *Service) readCache(ctx context.Context) *authCache {
+	if svc.DisableCache || oro.TxFromContext(ctx, svc.DB) != nil {
+		return nil
+	}
+	return svc.getCache()
+}
+
 func (svc *Service) loadSession(ctx context.Context, tokenHash string) (*model.Session, error) {
 	now := time.Now()
-	c := svc.getCache()
+	c := svc.readCache(ctx)
 	var startGen uint64
 	if c != nil {
 		c.mu.RLock()
@@ -292,7 +309,7 @@ func (svc *Service) loadAdmin(ctx context.Context, id uint64) (*model.Administra
 		return nil, nil
 	}
 	now := time.Now()
-	c := svc.getCache()
+	c := svc.readCache(ctx)
 	var startGen uint64
 	if c != nil {
 		c.mu.RLock()
@@ -327,7 +344,7 @@ func (svc *Service) loadRole(ctx context.Context, roleID uint64) (*cachedRole, e
 		return nil, nil
 	}
 	now := time.Now()
-	c := svc.getCache()
+	c := svc.readCache(ctx)
 	var startGen uint64
 	if c != nil {
 		c.mu.RLock()
@@ -384,7 +401,7 @@ func (svc *Service) loadRole(ctx context.Context, roleID uint64) (*cachedRole, e
 
 func (svc *Service) loadDepartmentTree(ctx context.Context) (map[uint64]uint64, map[uint64][]uint64, error) {
 	now := time.Now()
-	c := svc.getCache()
+	c := svc.readCache(ctx)
 	var startGen uint64
 	if c != nil {
 		c.mu.RLock()

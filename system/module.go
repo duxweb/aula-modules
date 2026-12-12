@@ -14,6 +14,10 @@ import (
 	"github.com/duxweb/oro"
 )
 
+// Module reads administrator and API application state from the primary by default.
+// Only when one process handles all reads and writes, set local_auth_cache = true
+// under [system] in config/app.toml before startup to enable process-local caches.
+// Leave this off for multiple workers, replicas, or external administration.
 type Module struct{}
 
 func (Module) Name() string { return "system" }
@@ -73,7 +77,7 @@ func (Module) Register(_ context.Context, kit *aula.Kit) error {
 	}
 	kit.SetAPIAppResolver(apiApps.ResolveApp)
 	kit.Schedules().OnStart(ops.SyncSchedules)
-	authService := &service.Service{DB: kit.DB()}
+	authService := service.NewAuth(kit)
 	if err := admin.RegisterWithService(kit, menus, languages, dictionaries, notices, ops, apiApps, authService); err != nil {
 		return err
 	}

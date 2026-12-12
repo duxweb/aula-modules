@@ -69,7 +69,8 @@ func registerAdministrators(kit *aula.Kit, authSvc *service.Service) error {
 				if ctx.Model.Username == "" {
 					return errors.New("username is required")
 				}
-				actor, err := actorPrivileges(ctx.Context, kit)
+				db := orostore.Database(ctx, kit.DB())
+				actor, err := actorPrivileges(ctx.Context, kit, db)
 				if err != nil {
 					return err
 				}
@@ -80,7 +81,7 @@ func registerAdministrators(kit *aula.Kit, authSvc *service.Service) error {
 					return ctx.Context.Error(http.StatusForbidden, "You cannot change your own role")
 				}
 				if !actor.superuser && ctx.Model.RoleID != 0 && (ctx.Action == crud.CreateAction || ctx.IsDirty("RoleID") || ctx.IsDirty("role_id")) {
-					allowedRole, err := actor.canGrantRole(ctx.Context.Context(), kit, ctx.Model.RoleID)
+					allowedRole, err := actor.canGrantRole(ctx.Context.Context(), db, ctx.Model.RoleID)
 					if err != nil {
 						return err
 					}
@@ -95,7 +96,7 @@ func registerAdministrators(kit *aula.Kit, authSvc *service.Service) error {
 					return aula.FieldErrors(message, map[string]string{"enabled": message})
 				}
 				if ctx.Action == crud.EditAction && ctx.IsDirty("PasswordHash") && ctx.Model.PasswordHash == "" {
-					current, err := orostore.Database(ctx, kit.DB()).Use[model.Administrator]().SelectHidden("PasswordHash").Where("ID", ctx.Model.ID).First(ctx.Context.Context())
+					current, err := db.Use[model.Administrator]().UsePrimary().SelectHidden("PasswordHash").Where("ID", ctx.Model.ID).First(ctx.Context.Context())
 					if err != nil {
 						return err
 					}
@@ -115,12 +116,10 @@ func registerAdministrators(kit *aula.Kit, authSvc *service.Service) error {
 				return nil
 			}, crud.CreateAction, crud.EditAction)
 			userCRUD.After(func(ctx *crud.Context[model.Administrator]) error {
-				authSvc.InvalidateAdmin(ctx.Model.ID)
 				if ctx.Action == crud.DeleteAction || (ctx.Action == crud.EditAction && !ctx.Model.Enabled) {
 					if _, err := orostore.Database(ctx, kit.DB()).Use[model.Session]().Where("AdminID", ctx.Model.ID).Delete(ctx.Context.Context()); err != nil {
 						return err
 					}
-					authSvc.InvalidateAdminSessions(ctx.Model.ID)
 				}
 				return nil
 			}, crud.CreateAction, crud.EditAction, crud.DeleteAction)

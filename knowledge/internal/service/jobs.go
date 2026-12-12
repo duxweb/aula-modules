@@ -13,6 +13,7 @@ import (
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/knowledge/internal/model"
 	"github.com/duxweb/oro"
+	"github.com/duxweb/runa/core"
 	"github.com/duxweb/runa/lock"
 	"github.com/duxweb/runa/storage"
 	"github.com/duxweb/runa/task"
@@ -29,63 +30,34 @@ const (
 	stalledDocumentAge = 10 * time.Minute
 )
 
-func jobParamUint64(params map[string]any, key string) (uint64, error) {
-	if params == nil {
-		return 0, fmt.Errorf("missing %s", key)
-	}
-	v, ok := params[key]
-	if !ok || v == nil {
-		return 0, fmt.Errorf("missing %s", key)
-	}
-	switch n := v.(type) {
-	case uint64:
-		if n == 0 {
-			return 0, fmt.Errorf("expected positive %s", key)
-		}
-		return n, nil
-	case int:
-		if n <= 0 {
-			return 0, fmt.Errorf("expected positive %s", key)
-		}
-		return uint64(n), nil
-	case int64:
-		if n <= 0 {
-			return 0, fmt.Errorf("expected positive %s", key)
-		}
-		return uint64(n), nil
-	case float64:
-		if n <= 0 {
-			return 0, fmt.Errorf("expected positive %s", key)
-		}
-		return uint64(n), nil
-	default:
-		id, err := strconv.ParseUint(strings.TrimSpace(fmt.Sprint(v)), 10, 64)
-		if err != nil || id == 0 {
-			return 0, fmt.Errorf("expected positive %s", key)
-		}
-		return id, nil
-	}
+// Encode IDs as decimal strings so a JSON map round trip cannot round a
+// database key to the ID of a different document.
+func documentJobParams(id uint64) map[string]any {
+	return map[string]any{"document_id": strconv.FormatUint(id, 10)}
 }
 
-func jobParamInt(params map[string]any, key string) int {
-	if params == nil {
-		return 0
+func jobParamUint64(params map[string]any, key string) (uint64, error) {
+	value, ok := params[key]
+	if !ok || value == nil {
+		return 0, fmt.Errorf("missing %s", key)
 	}
-	v, ok := params[key]
-	if !ok || v == nil {
-		return 0
-	}
-	switch n := v.(type) {
-	case int:
-		return n
-	case int64:
-		return int(n)
+	switch n := value.(type) {
+	case json.Number:
+		value = n.String()
 	case float64:
-		return int(n)
-	default:
-		out, _ := strconv.Atoi(strings.TrimSpace(fmt.Sprint(v)))
-		return out
+		if n >= 1<<53 {
+			return 0, fmt.Errorf("use a decimal string for large %s", key)
+		}
+	case float32:
+		if n >= 1<<24 {
+			return 0, fmt.Errorf("use a decimal string for large %s", key)
+		}
 	}
+	id, ok := core.CastOK[uint64](value)
+	if !ok || id == 0 {
+		return 0, fmt.Errorf("expected positive %s", key)
+	}
+	return id, nil
 }
 
 func jobParamChunkOptions(params map[string]any) *ChunkOptions {
@@ -94,8 +66,8 @@ func jobParamChunkOptions(params map[string]any) *ChunkOptions {
 	}
 	strategy, _ := params["chunk_strategy"].(string)
 	strategy = strings.TrimSpace(strategy)
-	size := jobParamInt(params, "chunk_size")
-	overlap := jobParamInt(params, "chunk_overlap")
+	size := core.Cast[int](params["chunk_size"])
+	overlap := core.Cast[int](params["chunk_overlap"])
 	delim, _ := params["chunk_delimiter"].(string)
 	if strategy == "" && size == 0 && overlap == 0 && delim == "" {
 		return nil
@@ -424,7 +396,7 @@ func (state *Service) QueueRechunkDocument(ctx context.Context, id uint64, overr
 	doc.Status = "processing"
 	doc.Error = ""
 
-	payload := map[string]any{"document_id": doc.ID}
+	payload := documentJobParams(doc.ID)
 	if override != nil {
 		if override.Strategy != "" {
 			payload["chunk_strategy"] = override.Strategy
@@ -452,7 +424,7 @@ func (state *Service) QueueRebuildBase(ctx context.Context, baseID uint64) (stri
 	if _, err := state.KnowledgeBaseAny(ctx, baseID); err != nil {
 		return "", err
 	}
-	return state.Kit.Tasks().Dispatch(ctx, TaskBaseRebuild, map[string]any{"base_id": baseID}, task.Queue(QueueKnowledge))
+	return state.Kit.Tasks().Dispatch(ctx, TaskBaseRebuild, map[string]any{"base_id": strconv.FormatUint(baseID, 10)}, task.Queue(QueueKnowledge))
 }
 
 // QueueIngestFile persists an uploaded file to private storage, creates a processing document row,
@@ -544,7 +516,7 @@ func (state *Service) QueueIngestFileWithOptions(ctx context.Context, base *mode
 		existing.ContentHash = contentHash
 		existing.Status = "processing"
 		existing.Error = ""
-		jobID, err := state.Kit.Tasks().Dispatch(ctx, TaskDocumentIngestFile, map[string]any{"document_id": existing.ID}, task.Queue(QueueKnowledge))
+		jobID, err := state.Kit.Tasks().Dispatch(ctx, TaskDocumentIngestFile, documentJobParams(existing.ID), task.Queue(QueueKnowledge))
 		if err != nil {
 			_ = state.failDocument(ctx, existing, err)
 			return nil, "", err
@@ -582,7 +554,7 @@ func (state *Service) QueueIngestFileWithOptions(ctx context.Context, base *mode
 		return nil, "", err
 	}
 
-	jobID, err := state.Kit.Tasks().Dispatch(ctx, TaskDocumentIngestFile, map[string]any{"document_id": record.ID}, task.Queue(QueueKnowledge))
+	jobID, err := state.Kit.Tasks().Dispatch(ctx, TaskDocumentIngestFile, documentJobParams(record.ID), task.Queue(QueueKnowledge))
 	if err != nil {
 		_ = state.failDocument(ctx, record, err)
 		return nil, "", err
@@ -637,7 +609,7 @@ func (state *Service) QueueIngestURLWithOptions(ctx context.Context, base *model
 		return nil, "", err
 	}
 
-	jobID, err := state.Kit.Tasks().Dispatch(ctx, TaskDocumentIngestURL, map[string]any{"document_id": record.ID}, task.Queue(QueueKnowledge))
+	jobID, err := state.Kit.Tasks().Dispatch(ctx, TaskDocumentIngestURL, documentJobParams(record.ID), task.Queue(QueueKnowledge))
 	if err != nil {
 		_ = state.failDocument(ctx, record, err)
 		return nil, "", err
@@ -688,7 +660,7 @@ func (state *Service) recoverStalledDocumentsBefore(ctx context.Context, cutoff 
 		_, _ = state.Kit.DB().Use[model.Document]().Where("ID", doc.ID).Update(ctx, oro.Map{
 			"Error": "",
 		})
-		if _, err := state.Kit.Tasks().Dispatch(ctx, taskName, map[string]any{"document_id": doc.ID}, task.Queue(QueueKnowledge)); err != nil {
+		if _, err := state.Kit.Tasks().Dispatch(ctx, taskName, documentJobParams(doc.ID), task.Queue(QueueKnowledge)); err != nil {
 			_ = state.failDocument(ctx, doc, err)
 		}
 	}

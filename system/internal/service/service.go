@@ -31,6 +31,19 @@ type Service struct {
 	cache     *authCache
 }
 
+// NewAuth uses the same per-application cache policy as NewAPIApps.
+func NewAuth(kit *aula.Kit) *Service {
+	svc := &Service{DB: kit.DB(), DisableCache: !localAuthCache(kit)}
+	// Subscribe before the first write. Otherwise a cold reader can cache
+	// pre-commit state after a write already emitted its model event.
+	svc.getCache()
+	return svc
+}
+
+func localAuthCache(kit *aula.Kit) bool {
+	return kit != nil && kit.Config() != nil && kit.Config().Get[bool]("app.system.local_auth_cache")
+}
+
 var dummyPasswordHash = func() []byte {
 	hash, _ := bcrypt.GenerateFromPassword([]byte("aula-dummy-password-check"), bcrypt.DefaultCost)
 	return hash
@@ -51,14 +64,14 @@ func (svc *Service) CreateFirstAdmin(ctx context.Context, input contract.CreateA
 	if strings.TrimSpace(input.Username) == "" {
 		return contract.Admin{}, errors.New("username is required")
 	}
-	count, err := svc.DB.Use[model.Administrator]().Count(ctx)
+	count, err := svc.DB.Use[model.Administrator]().UsePrimary().Count(ctx)
 	if err != nil {
 		return contract.Admin{}, err
 	}
 	if count != 0 {
 		// Recover the gap between committing the account and finalizing the installer.
 		if count == 1 && len(input.Password) <= 72 {
-			admin, err := svc.DB.Use[model.Administrator]().SelectHidden("PasswordHash").Where("Username", input.Username).First(ctx)
+			admin, err := svc.DB.Use[model.Administrator]().UsePrimary().SelectHidden("PasswordHash").Where("Username", input.Username).First(ctx)
 			if err != nil {
 				return contract.Admin{}, err
 			}
@@ -87,13 +100,13 @@ type LoginResult struct {
 }
 
 func (svc *Service) Login(ctx context.Context, username, password string, remember bool) (LoginResult, error) {
-	admin, err := svc.DB.Use[model.Administrator]().SelectHidden("PasswordHash").Where("Username", username).First(ctx)
+	admin, err := svc.DB.Use[model.Administrator]().UsePrimary().SelectHidden("PasswordHash").Where("Username", username).First(ctx)
 	if err != nil {
 		return LoginResult{}, err
 	}
 	hashBytes := dummyPasswordHash
-	validAdmin := admin != nil && admin.Enabled
-	if validAdmin && admin.PasswordHash != "" {
+	validAdmin := admin != nil && admin.Enabled && admin.PasswordHash != ""
+	if validAdmin {
 		hashBytes = []byte(admin.PasswordHash)
 	}
 	passwordMatch := bcrypt.CompareHashAndPassword(hashBytes, []byte(password)) == nil

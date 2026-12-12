@@ -13,7 +13,7 @@ import (
 )
 
 func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages, dicts *service.Dictionaries, notices *service.Notices, ops *service.OpsService) error {
-	return RegisterWithService(kit, menus, languages, dicts, notices, ops, &service.Service{DB: kit.DB()})
+	return RegisterWithService(kit, menus, languages, dicts, notices, ops, service.NewAuth(kit))
 }
 
 // RegisterWithService shares the module authentication service across registrations.

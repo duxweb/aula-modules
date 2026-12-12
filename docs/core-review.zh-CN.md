@@ -48,10 +48,14 @@ go test -run '^$' -bench 'BenchmarkUsageStats$' -benchmem -benchtime=250ms -coun
 本轮在保持全部对外导出 API 向后兼容的前提下，完成三项跨模块架构深化：
 
 1. **统一 SSRF 安全 HTTP 客户端（Arch #4b）**：将 `knowledge/internal/service/fetcher.go`、`ai/internal/service/skill_import.go`、`ai/internal/service/mcp_client.go`、`data/internal/cmsservice/jobs.go`、`extensions/internal/service/market.go` 中各自维护的私网 IP 段表、DNS 防重绑定拨号器与重定向校验统一收敛到 `aula.ValidatePublicURL`、`aula.SafeHTTPTransport()`、`aula.SafeHTTPClient()`、`aula.NewSafeHTTPClient` 与 `aula.StripSensitiveHeaders`，累计删除约 168 行重复 SSRF 样板代码，同时保留 `AllowPrivateMCP` 及测试桩覆盖能力。
-2. **事件驱动失效的短 TTL RBAC 与部门树缓存（Arch #4c）**：在 `system/internal/service/auth_cache.go` 中为 `Session`、`Administrator`、`Role`（预解析权限列表与数据范围规则）及完整 `Department` 树引入 30 秒短 TTL 线程安全缓存，并结合 `oro.DB` 生命周期事件（`AfterCreate`/`AfterUpdate`/`AfterDelete`/`AfterRestore`）与 `system/admin` CRUD `After` 钩子实现同步精确失效，确保角色权限撤销、管理员停用、会话注销及部门调整零延迟生效。
+2. **事件驱动失效的短 TTL RBAC 与部门树缓存（Arch #4c）**：在 `system/internal/service/auth_cache.go` 中为 `Session`、`Administrator`、`Role`（预解析权限列表与数据范围规则）及完整 `Department` 树引入 30 秒短 TTL 线程安全缓存，并结合 `oro.DB` 生命周期事件（`AfterCreate`/`AfterUpdate`/`AfterDelete`/`AfterRestore`）与 `system/admin` CRUD `After` 钩子在同一进程内处理角色权限撤销、管理员停用、会话注销及部门调整时的缓存失效。
 3. **知识库重任务持久化异步队列（Arch #2）**：在 `knowledge/module.go` 与 `knowledge/internal/service/jobs.go` 注册 `knowledge` 队列（`Concurrency: 2, Retry: 2, TimeoutSec: 300`）与四项内部持久化任务（`knowledge.document.rechunk`、`knowledge.base.rebuild`、`knowledge.document.ingest_file`、`knowledge.document.ingest_url`），提供 `QueueRechunkDocument`、`QueueRebuildBase`、`QueueIngestFile`、`QueueIngestURL` 与启动期 `RecoverStalledDocuments`。管理端上传、网页导入、重新切片与重建索引支持 `?async=1` 或 JSON `async: true` 立即返回 `202 Accepted`（`status: "processing"`），默认同步路径保持 100% 兼容；`knowledge/pages/documents.js` 的「重新切片」已切换为异步触发并在存在 `processing` 文档时按 2.5s 静默轮询刷新（组件卸载自动清理）。
 
 ### RBAC 与数据范围基准测试
+
+> **历史测量条件**。下表保留 2026 年 12 月 5 日的结果。旧版的「缓存后」数据来自单进程、预热后的 30 秒本地缓存命中，未测量跨进程撤销或接口应用解析。表中加速比不适用于当前默认配置。
+>
+> **当前部署方式**。管理员鉴权、部门数据范围和接口应用解析默认读取主库。多实例升级时，在所有进程关闭 `app.system.local_auth_cache`，重启并排空旧进程的流量，再验证跨实例登出、禁用和密钥轮换。仅当所有操作都由同一进程通过系统模块完成时，才可在 `config/app.toml` 的 `[system]` 下显式设置 `local_auth_cache = true`。会话、管理员、角色与部门树缓存 30 秒，接口应用已知键缓存 60 秒，未找到的键缓存 10 秒。使用 Oro `TransactionContext` 提供的上下文时，事务内查询不读取或填充进程缓存，相关写入在外层提交后触发失效，回滚保留原有缓存。
 
 Apple M4 Pro，`-benchmem -benchtime=250ms -count=5 -cpu=1`（26 节点三层部门树，五次运行中位数）：
 
@@ -60,12 +64,12 @@ Apple M4 Pro，`-benchmem -benchtime=250ms -count=5 -cpu=1`（26 节点三层部
 | `BenchmarkAuthenticateRequest` | 30.03 µs | 0.78 µs | 38.6× | 17,750 → 952 B/op（253 → 13 allocs） |
 | `BenchmarkResolveDataScope` | 40.33 µs | 1.45 µs | 27.8× | 22,711 → 1,680 B/op（290 → 13 allocs） |
 
-## 剩余技术债清零与知识库产品治理套件
+## 调度与知识库治理
 
 1. **`extensions` 市场索引缓存（严格保留 Token 明文存储约定）**：在 `extensions/internal/service/market.go` 新增 60s TTL + `singleflight.Group` 市场索引缓存与 `?refresh=1` 强制刷新，在 `sources.go` 变更源配置时自动失效，**保持私有源 Token 明文存储不动**。
 2. **`ai` 懒加载 Failover 与元数据缓存**：`ResolveModelRoutes` 仅预初始化主模型，备用 failover 客户端在 `GetFailoverModel` 时按需创建（`BenchmarkResolveModelRoutes_Failover` 中位数 `71.11 µs`）；`recentGlobalUsage` 改为 SQL `GROUP BY` 聚合 + `singleflight`；`chat.go` 为助手 Skills/KB/MCP 元数据新增 15s TTL 缓存并在写操作时同步失效。
 3. **`data` 大快照 LRU 缓存与游标导出**：`snapshots.go` 新增 16 槽位 `(snapshotID, updatedAt)` LRU 解码缓存（5,000 行快照翻页 `BenchmarkSnapshotPageRead` 中位数 `53.21 µs`）；`collectionProjection` 按查询所需字段裁剪 JSON 投影；未分组明细导出改为 `id > lastID` 游标分页。
-4. **`system` 分布式定时任务锁与串行重载**：`AllowConcurrent: false` 升级为 `kit.Locker()` 分布式锁（带后台续租与无锁回退）；`ReloadScheduler` 通过互斥锁 + 单调代际号 `reloadGen` 串行化，防止并发重载写回过期调度。
+4. **`system` 多实例调度和队列历史**。调度周期由 Runa 解析。托管任务使用可串行化事务注册，旧版重复键只注册最早记录。同一到期时间由主库条件更新认领，运行日志与认领同时提交。进程间禁止重叠仍需要共享锁。手工重试仅接受最终失败记录，晚返回的旧尝试不能覆盖新尝试。进程崩溃后的业务结果仍需对账。
 5. **`knowledge` 完整治理能力**：
    - **SHA-256 去重与覆盖策略**：`Document.ContentHash` 支持 `allow` / `skip` / `overwrite`（原地原子重建并保留 `Document.ID`）；
    - **标签与自定义元数据预过滤**：`Document.Tags` / `Metadata` 写入 Bleve `tags` 关键字字段，管理端与 `knowledge.search` AI 工具均支持按 `tags` 过滤；

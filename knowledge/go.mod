@@ -6,13 +6,14 @@ require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.2
 	github.com/blevesearch/bleve/v2 v2.6.4
 	github.com/dslipak/pdf v0.0.2
-	github.com/duxweb/aula v0.1.13
+	github.com/duxweb/aula v0.1.14
 	github.com/duxweb/aula-modules/ai v0.1.8
 	github.com/duxweb/oro v0.1.7
-	github.com/duxweb/runa v0.1.10
+	github.com/duxweb/runa v0.1.11
 	github.com/duxweb/runa/ai/rag v0.1.5
 	github.com/duxweb/runa/ai/tool v0.1.5
 	github.com/duxweb/runa/auth v0.1.7
+	github.com/duxweb/runa/core v0.1.7
 	github.com/duxweb/runa/event v0.1.7
 	github.com/duxweb/runa/lock v0.1.7
 	github.com/duxweb/runa/log v0.1.5
@@ -78,6 +79,7 @@ require (
 	github.com/bytedance/gopkg v0.1.3 // indirect
 	github.com/bytedance/sonic v1.15.5 // indirect
 	github.com/bytedance/sonic/loader v0.5.3 // indirect
+	github.com/cenkalti/backoff/v4 v4.1.2 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cloudwego/base64x v0.1.6 // indirect
 	github.com/cloudwego/eino v0.9.23 // indirect
@@ -96,22 +98,21 @@ require (
 	github.com/cloudwego/eino-ext/libs/acl/openai v0.1.17 // indirect
 	github.com/cohesion-org/deepseek-go v1.3.4 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
-	github.com/duxweb/aula-modules/system v0.1.9 // indirect
+	github.com/duxweb/aula-modules/system v0.1.10 // indirect
 	github.com/duxweb/runa/ai v0.1.5 // indirect
 	github.com/duxweb/runa/ai/agent v0.1.7 // indirect
-	github.com/duxweb/runa/ai/model/ark v0.1.5 // indirect
+	github.com/duxweb/runa/ai/model/ark v0.1.7 // indirect
 	github.com/duxweb/runa/ai/model/claude v0.1.5 // indirect
 	github.com/duxweb/runa/ai/model/deepseek v0.1.5 // indirect
 	github.com/duxweb/runa/ai/model/gemini v0.1.5 // indirect
 	github.com/duxweb/runa/ai/model/ollama v0.1.5 // indirect
-	github.com/duxweb/runa/ai/model/openai v0.1.7 // indirect
+	github.com/duxweb/runa/ai/model/openai v0.1.8 // indirect
 	github.com/duxweb/runa/ai/model/qwen v0.1.5 // indirect
 	github.com/duxweb/runa/ai/session v0.1.7 // indirect
 	github.com/duxweb/runa/ai/session/orostore v0.1.7 // indirect
 	github.com/duxweb/runa/ai/uistream v0.1.7 // indirect
 	github.com/duxweb/runa/ai/vector v0.1.5 // indirect
 	github.com/duxweb/runa/cache v0.1.7 // indirect
-	github.com/duxweb/runa/core v0.1.7 // indirect
 	github.com/duxweb/runa/crud v0.1.7 // indirect
 	github.com/duxweb/runa/crud/orostore v0.1.7 // indirect
 	github.com/duxweb/runa/crypt v0.1.8 // indirect
@@ -160,7 +161,7 @@ require (
 	github.com/jmespath/go-jmespath v0.4.0 // indirect
 	github.com/joho/godotenv v1.5.1 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
-	github.com/klauspost/compress v1.13.5 // indirect
+	github.com/klauspost/compress v1.13.6 // indirect
 	github.com/klauspost/cpuid/v2 v2.2.10 // indirect
 	github.com/lmittmann/tint v1.1.3 // indirect
 	github.com/mailru/easyjson v0.9.0 // indirect
@@ -198,7 +199,7 @@ require (
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/urfave/cli/v3 v3.10.0 // indirect
 	github.com/vcaesar/cedar v0.50.1 // indirect
-	github.com/volcengine/volc-sdk-golang v1.0.23 // indirect
+	github.com/volcengine/volc-sdk-golang v1.0.262 // indirect
 	github.com/volcengine/volcengine-go-sdk v1.2.46 // indirect
 	github.com/wasilibs/go-re2 v1.7.0 // indirect
 	github.com/wasilibs/wazero-helpers v0.0.0-20240620070341-3dff1577cd52 // indirect

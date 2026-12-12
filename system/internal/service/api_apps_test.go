@@ -10,6 +10,7 @@ import (
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/aula/setup"
+	"github.com/duxweb/runa/runtime"
 )
 
 func TestAPIAppServiceCacheBoundedUnderUnknownKeys(t *testing.T) {
@@ -30,7 +31,7 @@ func TestAPIAppServiceCacheBoundedUnderUnknownKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app := aula.New().
+	app := aula.New(runtime.BasePath(t.TempDir())).
 		Setup(aula.SetupConfig{Root: root}).
 		Database(db)
 	if err := app.Freeze(ctx); err != nil {
@@ -38,6 +39,9 @@ func TestAPIAppServiceCacheBoundedUnderUnknownKeys(t *testing.T) {
 	}
 	defer app.Runa().Shutdown(ctx)
 
+	if err := app.Kit().Config().Set("app.system.local_auth_cache", true); err != nil {
+		t.Fatal(err)
+	}
 	svc, err := NewAPIApps(app.Kit())
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +84,11 @@ func TestAPIAppServiceCacheBoundedUnderUnknownKeys(t *testing.T) {
 }
 
 func TestAPIAppCacheIsolatesCallersAndRejectsStaleFills(t *testing.T) {
-	svc, err := NewAPIApps(aula.New().Kit())
+	kit := aula.New(runtime.BasePath(t.TempDir())).Kit()
+	if err := kit.Config().Set("app.system.local_auth_cache", true); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewAPIApps(kit)
 	if err != nil {
 		t.Fatal(err)
 	}

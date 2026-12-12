@@ -68,7 +68,7 @@ func registerAPIApps(kit *aula.Kit, apiApps *service.APIAppService) error {
 	res.List(func(ctx *route.Context) error {
 		queryParams := ctx.Request().URL.Query()
 		reveal := strings.EqualFold(queryParams.Get("reveal"), "true") && aula.Allowed(kit, ctx, "system.api-app.edit")
-		q := kit.DB().Use[model.APIApp]()
+		q := kit.DB().Use[model.APIApp]().UsePrimary()
 		kw := strings.TrimSpace(queryParams.Get("keyword"))
 		if kw == "" {
 			kw = strings.TrimSpace(queryParams.Get("search"))
@@ -151,7 +151,7 @@ func registerAPIApps(kit *aula.Kit, apiApps *service.APIAppService) error {
 	}).Summary("Query API or multi-domain stats").Meta("labelKey", "system.apiApps.stats").Schema(route.TypedSchema[apiAppStatsQuery, map[string]any]())
 
 	aula.TypedGet(res, "show", "/{id}", func(ctx *route.Context, in *apiAppIDInput) (*map[string]any, error) {
-		row, err := kit.DB().Use[model.APIApp]().SelectHidden("SecretCiphertext").Where("ID", in.ID).First(ctx.Context())
+		row, err := kit.DB().Use[model.APIApp]().UsePrimary().SelectHidden("SecretCiphertext").Where("ID", in.ID).First(ctx.Context())
 		if err != nil {
 			return nil, err
 		}

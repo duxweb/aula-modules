@@ -15,16 +15,17 @@ import (
 	"github.com/duxweb/oro"
 	"github.com/duxweb/oro/driver/sqlite"
 	"github.com/duxweb/runa/queue"
+	"github.com/duxweb/runa/runtime"
 )
 
 func TestTruncateStringUTF8RuneSafe(t *testing.T) {
-	s := "你好世界"
+	s := "€€€€"
 	got := truncateString(s, 5)
 	if !utf8.ValidString(got) {
 		t.Fatalf("truncateString produced invalid UTF-8: %q", got)
 	}
-	if got != "你" {
-		t.Fatalf("truncateString(%q, 5) = %q, want %q", s, got, "你")
+	if got != "€" {
+		t.Fatalf("truncateString(%q, 5) = %q, want %q", s, got, "€")
 	}
 	if truncateString(s, 100) != s {
 		t.Fatalf("expected unchanged string when within limit")
@@ -44,7 +45,7 @@ func TestRetryQueueJobRejectsTruncatedPayload(t *testing.T) {
 	if err := db.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	app := aula.New().Database(db)
+	app := aula.New(runtime.BasePath(t.TempDir())).Database(db)
 	app.Kit().Queues().RegisterDriver("memory", queue.MemoryDriver())
 	app.Kit().Queues().Job[string]("demo", func(context.Context, *queue.Job[string]) error { return nil })
 	if err := app.Freeze(ctx); err != nil {
@@ -53,7 +54,7 @@ func TestRetryQueueJobRejectsTruncatedPayload(t *testing.T) {
 	t.Cleanup(func() { _ = app.Runa().Shutdown(ctx) })
 
 	ops := NewOps(app.Kit())
-	huge := []byte(strings.Repeat("你", 6000)) // 18000 bytes > 16384
+	huge := []byte(strings.Repeat("€", 6000)) // 18000 bytes > 16384
 	stored := storeQueuePayload(huge)
 	if !utf8.ValidString(stored) {
 		t.Fatal("storeQueuePayload produced invalid UTF-8")
@@ -94,7 +95,7 @@ func TestRunJobDistributedLockAndLocalFallback(t *testing.T) {
 	if err := db.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	app := aula.New().Database(db)
+	app := aula.New(runtime.BasePath(t.TempDir())).Database(db)
 	kit := app.Kit()
 
 	started := make(chan struct{}, 1)
@@ -197,7 +198,7 @@ func TestReloadSchedulerSerializedAndGenerationGuarded(t *testing.T) {
 	if err := db.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	app := aula.New().Database(db)
+	app := aula.New(runtime.BasePath(t.TempDir())).Database(db)
 	kit := app.Kit()
 	if err := kit.AddScheduledTask(aula.ScheduledTask{Key: "test.noop", Label: "Noop"}, func(context.Context, map[string]any) error {
 		return nil
@@ -270,7 +271,7 @@ func TestUpsertManagedJobPreserveScheduleHealsDriftedBinding(t *testing.T) {
 	if err := db.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	app := aula.New().Database(db)
+	app := aula.New(runtime.BasePath(t.TempDir())).Database(db)
 	kit := app.Kit()
 	if err := kit.AddScheduledTask(aula.ScheduledTask{Key: "data.report.snapshots.cleanup", Label: "Clean report snapshots"}, func(context.Context, map[string]any) error {
 		return nil

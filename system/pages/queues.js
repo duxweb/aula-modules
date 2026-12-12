@@ -148,7 +148,7 @@ export default function (runtime) {
     }, [load])
 
     async function retryJob(row) {
-      if (retryingId) return
+      if (retryingId || row.status !== 'failed') return
       setRetryingId(row.id)
       try {
         await lumi.getDataProvider().custom({ url: `system/queues/jobs/${row.id}/retry`, method: 'POST', payload: {} })
@@ -421,7 +421,7 @@ export default function (runtime) {
                   },
                   renderRowActions: row => [
                     h(ui.LumiButton, { key: 'view', icon: 'eye', label: t('system.action.view', 'Details'), appearance: 'ghost', size: 'sm', shape: 'square', onClick: () => setDetail(row) }),
-                    allow.retry && (row.status === 'failed' || row.status === 'retried')
+                    allow.retry && row.status === 'failed'
                       ? h(ui.LumiButton, { key: 'retry', icon: 'refresh', label: t('system.action.queueRetry', 'Retry'), appearance: 'ghost', size: 'sm', shape: 'square', loading: retryingId === row.id, disabled: Boolean(retryingId), onClick: () => void retryJob(row) })
                       : null,
                     allow.delete
@@ -448,7 +448,7 @@ export default function (runtime) {
             onOpenChange: next => { if (!next) setDetail(null) },
             footerEnd: [
               h(ui.LumiButton, { key: 'close', label: t('system.action.close', 'Close'), appearance: 'outline', onClick: () => setDetail(null) }),
-              allow.retry ? h(ui.LumiButton, { key: 'retry', label: t('system.action.queueRetry', 'Retry job'), appearance: 'solid', loading: retryingId === detail.id, onClick: () => void retryJob(detail) }) : null,
+              allow.retry && detail.status === 'failed' ? h(ui.LumiButton, { key: 'retry', label: t('system.action.queueRetry', 'Retry job'), appearance: 'solid', loading: retryingId === detail.id, onClick: () => void retryJob(detail) }) : null,
             ],
           },
           h('div', { className: 'flex flex-col gap-4' },

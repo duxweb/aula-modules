@@ -18,7 +18,7 @@ Every directory in this repository is an independently versioned Go module under
 
 | Module | Admin Pages & Routes | Public Contracts | Verified Engineering Highlights |
 | --- | --- | --- | --- |
-| **`system`** | Dashboard, RBAC (`administrators`, `roles`, `departments`), API Authorization (`/system/api-apps`), Files (`files.js`), Menus, Dictionaries, Languages, Notices, Queues, Schedules, Storages, Logs, Settings | `system/contract/admin`, `system/contract/files` | SQL-first dashboard & queue overview (skips large payloads); AES-256-GCM API app credentials (`system_api_apps`) with automatic `/api` route-tree `TreeSelect` & universal multi-domain `system_stats` store; unified two-pane File Library (`system/ext/file-browser.js`); 30s event-invalidated RBAC & department-tree cache; distributed scheduler lock; `TestModulePages` |
+| **`system`** | Dashboard, RBAC (`administrators`, `roles`, `departments`), API Authorization (`/system/api-apps`), Files (`files.js`), Menus, Dictionaries, Languages, Notices, Queues, Schedules, Storages, Logs, Settings | [`system/contract`](./system/contract/) | SQL dashboard and queue summaries, API app route permissions and multi-domain statistics, two-pane file library, primary database reads for authorization, optional single-process caches, distributed scheduler lock, `TestModulePages` |
 | **`install`** | Standalone `/install` wizard & admin redirect (`pages/redirect.js`), `POST /api/admin/install/{database,complete}` | — | High-entropy `AULA_INSTALL_TOKEN` Bearer guard (fail-closed `403`, persisted post-install lock); `TestModulePages` |
 | **`ai`** | Providers, Models, Assistants, Sessions, Skills, MCP Servers, Search Engines, API Keys, Usage Logs, Tool Audits | `ai/contract/{caller,drivers,embedding,models,search}` | `aula.Cache`-backed assistant metadata & usage router caches; SQL-first `UsageStats` window aggregation; lazy failover model initialization; atomic `used_tokens` quota accounting; `TestModulePages` |
 | **`knowledge`** | Knowledge Bases (`index.js`), Documents (`documents.js`), Chunks Drawer (`chunks-drawer.js`), Search & Logs (`search.js`) | `knowledge/contract/drivers` | Bleve + GSE hybrid indexing with `ReconcileDocumentIndex`; `aula.ModuleShutdown` telemetry drain; persistent async `knowledge` queue (`?async=1`); SHA-256 deduplication, tag filtering, hit counts & scheduled URL sync; `TestModulePages` |
@@ -76,6 +76,31 @@ func modules() []aula.Module {
 	}
 }
 ```
+
+#### Deploying `system`
+
+By default, administrator login, session checks, role permissions, department scopes and API app resolution read from the primary database. This lets a new request on another instance see a committed logout, account or app disablement, permission change or secret rotation.
+
+**Upgrading or scaling out.** Leave `app.system.local_auth_cache` unset or false on every instance. Restart all workers and drain old processes before relying on cross-instance revocation. The caches are local to each process and do not exchange invalidations. Verify logout and API app revocation across instances and check primary database load after rollout.
+
+**Single process only.** If one process handles all reads and writes through the system module, you can opt in before startup in `config/app.toml`.
+
+```toml
+[system]
+local_auth_cache = true
+```
+
+Sessions, administrators, roles and the department tree have a 30-second TTL. The API app resolver caches known keys for 60 seconds and unknown keys for 10 seconds. Pass the context supplied by Oro's `TransactionContext` through all calls in a transaction. These reads bypass the caches and never populate them. The module invalidates affected entries on commit. A rollback keeps the previous entries. Leave caching off if another process or direct SQL can change these records.
+
+**API secrets.** The module stores the secret in plaintext despite the historical field name `SecretCiphertext`. Normal queries omit this field. Restrict access to the database, backups and secret disclosure actions. For older deployments that used `system.key`, rotate affected secrets and update clients during migration. The current resolver cannot decrypt legacy values.
+
+#### Schedules and queues on multiple instances
+
+Configure a shared locker and synchronize clocks. Restart or reload every scheduler after a change, especially when adding jobs. Stop older workers before the upgrade. Use the same managed key on every replica. During startup, register managed jobs outside a caller-owned transaction or use serializable isolation and retry the entire outer transaction.
+
+On duplicate legacy keys, the oldest row controls automatic execution, even when disabled. Inspect the warned IDs and reconcile schedules and logs before removing any duplicates. Manual jobs with blank keys remain independent. A cron callback advances the due time and records a running entry in one database transaction. Manual execution is separate. Explicitly opt tasks into AI scheduling. Editing an existing schedule through the save tool also requires `system.schedule.edit`.
+
+The database and the queue do not share a transaction. Use idempotent handlers. After a process crash or an uncertain acknowledgement, compare running or retried entries with broker state and business records before replay. Only terminal failures are eligible for manual queue retry. Queue history records execution outcomes and is best effort. A retried status does not prove broker acceptance. Knowledge jobs now use decimal strings for document and base IDs. Old numeric JSON IDs remain supported within the exact integer range.
 
 ### 2. Run Module Tests & `TestModulePages`
 

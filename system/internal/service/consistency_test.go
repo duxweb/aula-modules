@@ -10,6 +10,7 @@ import (
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/aula/setup"
+	"github.com/duxweb/runa/runtime"
 )
 
 func newConsistencyApp(t *testing.T) *aula.App {
@@ -26,7 +27,7 @@ func newConsistencyApp(t *testing.T) *aula.App {
 	if err := db.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	a := aula.New().Database(db)
+	a := aula.New(runtime.BasePath(t.TempDir())).Database(db)
 	t.Cleanup(func() { _ = a.Runa().Shutdown(ctx) })
 	return a
 }
