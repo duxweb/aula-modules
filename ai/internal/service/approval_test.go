@@ -234,7 +234,10 @@ func TestAssistantMetaCacheConcurrentInit(t *testing.T) {
 func TestUsageStatsMySQLUTCNormalization(t *testing.T) {
 	wantUTC := "IFNULL(CONVERT_TZ(created_at, @@session.time_zone, '+00:00'), created_at)"
 	for _, gran := range []string{"hour", "day", "month"} {
-		expr := sqlUsageBucketExpr("mysql", gran)
+		expr, err := sqlUsageBucketExpr("mysql", gran)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !strings.Contains(expr, wantUTC) {
 			t.Fatalf("sqlUsageBucketExpr(mysql, %q) = %q, want UTC normalization %q", gran, expr, wantUTC)
 		}

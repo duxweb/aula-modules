@@ -441,18 +441,18 @@ func (state *Service) ReplaceSkillFiles(ctx context.Context, skillID uint64, fil
 			Size:    len(f.Content),
 		})
 	}
-	err := state.Kit.DB().Transaction(ctx, func(tx *oro.DB) error {
+	db := state.Kit.DB()
+	replace := func(tx *oro.DB) error {
 		if _, err := tx.Use[model.SkillFile]().Where("SkillID", skillID).Delete(ctx); err != nil {
 			return err
 		}
-		for _, item := range cleanFiles {
-			if _, err := tx.Use[model.SkillFile]().Create(ctx, item); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	return skipped, err
+		_, err := tx.Use[model.SkillFile]().CreateMany(ctx, cleanFiles)
+		return err
+	}
+	if tx := oro.TxFromContext(ctx, db); tx != nil {
+		return skipped, replace(tx)
+	}
+	return skipped, db.Transaction(ctx, replace)
 }
 
 // SaveSkillPackage creates or updates a pure-text skill package (used by both AI admin and optional extension markets).
@@ -488,57 +488,61 @@ func (state *Service) SaveSkillPackage(ctx context.Context, in aula.SkillInstall
 	if sourceType == "" {
 		sourceType = "manual"
 	}
-	existing, err := state.Kit.DB().Use[model.Skill]().Where("Slug", slug).First(ctx)
-	if err != nil {
-		return aula.SkillInstallResult{}, err
-	}
-	if existing != nil && !in.Overwrite {
-		return aula.SkillInstallResult{}, fmt.Errorf("skill %q already exists", slug)
-	}
 	files := make([]SkillFileRecord, 0, len(in.Files))
 	for _, f := range in.Files {
 		files = append(files, SkillFileRecord{Path: f.Path, Content: f.Content, Size: len(f.Content)})
 	}
 	var skillID uint64
 	updated := false
-	if existing == nil {
-		created, err := state.Kit.DB().Use[model.Skill]().Create(ctx, &model.Skill{
-			Slug:        slug,
-			Name:        name,
-			Icon:        icon,
-			Color:       color,
-			Description: strings.TrimSpace(in.Description),
-			Content:     content,
-			InjectMode:  mode,
-			SourceType:  sourceType,
-			SourceURL:   strings.TrimSpace(in.SourceURL),
-			SourceRef:   strings.TrimSpace(in.SourceRef),
-			Version:     strings.TrimSpace(in.Version),
-			Enabled:     true,
-		})
+	var skipped []string
+	err := state.Kit.DB().TransactionContext(ctx, func(ctx context.Context) error {
+		existing, err := state.Kit.DB().Use[model.Skill]().Where("Slug", slug).First(ctx)
 		if err != nil {
-			return aula.SkillInstallResult{}, err
+			return err
 		}
-		skillID = created.ID
-	} else {
-		updated = true
-		skillID = existing.ID
-		if _, err := state.Kit.DB().Use[model.Skill]().Where("ID", existing.ID).Update(ctx, oro.Map{
-			"Name":        name,
-			"Icon":        icon,
-			"Color":       color,
-			"Description": strings.TrimSpace(in.Description),
-			"Content":     content,
-			"InjectMode":  mode,
-			"SourceType":  sourceType,
-			"SourceURL":   strings.TrimSpace(in.SourceURL),
-			"SourceRef":   strings.TrimSpace(in.SourceRef),
-			"Version":     strings.TrimSpace(in.Version),
-		}); err != nil {
-			return aula.SkillInstallResult{}, err
+		if existing != nil && !in.Overwrite {
+			return fmt.Errorf("skill %q already exists", slug)
 		}
-	}
-	skipped, err := state.ReplaceSkillFiles(ctx, skillID, files)
+		if existing == nil {
+			created, err := state.Kit.DB().Use[model.Skill]().Create(ctx, &model.Skill{
+				Slug:        slug,
+				Name:        name,
+				Icon:        icon,
+				Color:       color,
+				Description: strings.TrimSpace(in.Description),
+				Content:     content,
+				InjectMode:  mode,
+				SourceType:  sourceType,
+				SourceURL:   strings.TrimSpace(in.SourceURL),
+				SourceRef:   strings.TrimSpace(in.SourceRef),
+				Version:     strings.TrimSpace(in.Version),
+				Enabled:     true,
+			})
+			if err != nil {
+				return err
+			}
+			skillID = created.ID
+		} else {
+			updated = true
+			skillID = existing.ID
+			if _, err := state.Kit.DB().Use[model.Skill]().Where("ID", existing.ID).Update(ctx, oro.Map{
+				"Name":        name,
+				"Icon":        icon,
+				"Color":       color,
+				"Description": strings.TrimSpace(in.Description),
+				"Content":     content,
+				"InjectMode":  mode,
+				"SourceType":  sourceType,
+				"SourceURL":   strings.TrimSpace(in.SourceURL),
+				"SourceRef":   strings.TrimSpace(in.SourceRef),
+				"Version":     strings.TrimSpace(in.Version),
+			}); err != nil {
+				return err
+			}
+		}
+		skipped, err = state.ReplaceSkillFiles(ctx, skillID, files)
+		return err
+	})
 	if err != nil {
 		return aula.SkillInstallResult{}, err
 	}

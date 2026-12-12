@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	einomodel "github.com/cloudwego/eino/components/model"
 	"github.com/duxweb/aula"
@@ -22,6 +23,7 @@ import (
 	"github.com/duxweb/aula/setup"
 	"github.com/duxweb/oro"
 	runaai "github.com/duxweb/runa/ai"
+	"github.com/duxweb/runa/ai/tool"
 )
 
 func setupAIRegressionService(t *testing.T) *Service {
@@ -36,7 +38,7 @@ func setupAIRegressionService(t *testing.T) *Service {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close(ctx) })
-	if err := db.Register(&model.SearchEngine{}, &model.APIKey{}, &model.Usage{}, &model.Provider{}, &model.Model{}, &model.Assistant{}, &model.AssistantModel{}, &model.Skill{}, &model.MCPServer{}, &model.MCPTool{}); err != nil {
+	if err := db.Register(&model.SearchEngine{}, &model.APIKey{}, &model.Usage{}, &model.Provider{}, &model.Model{}, &model.Assistant{}, &model.AssistantModel{}, &model.Skill{}, &model.SkillFile{}, &model.MCPServer{}, &model.MCPTool{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Sync(ctx); err != nil {
@@ -192,6 +194,9 @@ func TestLazyFailoverInitializationAndRecentGlobalUsage(t *testing.T) {
 		name: "lazy_stub",
 		fn: func(_ context.Context, cfg runaai.ModelConfig) (einomodel.ToolCallingChatModel, error) {
 			buildMu.Lock()
+			if cfg.APIKey != "sk-lazy-key" {
+				t.Error("missing provider credential")
+			}
 			builtModels = append(builtModels, cfg.Model)
 			buildMu.Unlock()
 			return benchStubChatModel{}, nil
@@ -261,6 +266,23 @@ func TestLazyFailoverInitializationAndRecentGlobalUsage(t *testing.T) {
 	}
 	buildMu.Unlock()
 
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := svc.EnsureCandidateChatModel(canceled, &candidates[1]); err != context.Canceled {
+		t.Fatalf("canceled candidate: %v", err)
+	}
+	if _, err := svc.ResolveModelRoutes(canceled, asst, 0); err != context.Canceled {
+		t.Fatalf("canceled route: %v", err)
+	}
+	svc.RecordModelFailure(canceled, m1.ID)
+	if len(svc.router.health) != 0 {
+		t.Fatalf("canceled model marked unhealthy: %+v", svc.router.health)
+	}
+	for _, candidate := range candidates {
+		if candidate.Provider.APIKeyCiphertext != "" {
+			t.Fatal("credentials retained on candidate metadata")
+		}
+	}
 	// Lazily initialize backup-1 on failover.
 	cm, err := svc.EnsureCandidateChatModel(ctx, &candidates[1])
 	if err != nil || cm == nil {
@@ -371,5 +393,137 @@ func TestAssistantMetaCacheAndInvalidation(t *testing.T) {
 	mcp2, _ := svc.loadBoundMCPToolsCached(ctx, boundMCP)
 	if skills2[0].Name != "Skill V2" || bases2[0].Name != "KB-2" || mcp2[0].description != "desc-v2" || kbCalls.Load() != 2 {
 		t.Fatalf("expected fresh reads after invalidation: skill=%q kb=%q mcp=%q kbCalls=%d", skills2[0].Name, bases2[0].Name, mcp2[0].description, kbCalls.Load())
+	}
+}
+
+func TestSkillSaveRollsBackWithFiles(t *testing.T) {
+	svc := setupAIRegressionService(t)
+	db := svc.Kit.DB()
+	ctx := t.Context()
+	sqlDB, err := db.SQLDB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.ExecContext(ctx, "CREATE TRIGGER fail_skill_file BEFORE INSERT ON ai_skill_files WHEN NEW.content='reject' BEGIN SELECT RAISE(ABORT, 'rejected'); END"); err != nil {
+		t.Fatal(err)
+	}
+	in := aula.SkillInstallInput{Slug: "article", Name: "Article", Content: "Original", Files: []aula.SkillFileInput{{Path: "ref.md", Content: "reject"}}}
+	if _, err := svc.SaveSkillPackage(ctx, in); err == nil {
+		t.Fatal("expected insert failure")
+	}
+	if n, err := db.Use[model.Skill]().Count(ctx); err != nil || n != 0 {
+		t.Fatalf("count after rollback: %d, %v", n, err)
+	}
+	in.Files[0].Content = "Original file"
+	saved, err := svc.SaveSkillPackage(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Content = "Modified"
+	in.Overwrite = true
+	in.Files[0].Content = "reject"
+	if _, err := svc.SaveSkillPackage(ctx, in); err == nil {
+		t.Fatal("expected update failure")
+	}
+	row, err := db.Use[model.Skill]().Where("ID", saved.ID).First(ctx)
+	if err != nil || row == nil || row.Content != "Original" {
+		t.Fatalf("unexpected skill after rollback: %v, %v", row, err)
+	}
+	files, err := svc.LoadSkillFiles(ctx, saved.ID)
+	if err != nil || len(files) != 1 || files[0].Content != "Original file" {
+		t.Fatalf("unexpected files after rollback: %v, %v", files, err)
+	}
+}
+
+func TestSkillImportRejectsChangedSlug(t *testing.T) {
+	svc := setupAIRegressionService(t)
+	if err := aula.Handle(svc.Kit, aula.SkillsImportURLRequest, svc.ImportMarketSkill); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, "---\nname: Changed\nslug: changed\n---\nChanged content")
+	}))
+	defer server.Close()
+	old := skillHTTPClient
+	skillHTTPClient = server.Client()
+	defer func() { skillHTTPClient = old }()
+	_, err := aula.Request(t.Context(), svc.Kit, aula.SkillsImportURLRequest, aula.SkillURLImportInput{ExpectedSlug: "original", URL: server.URL + "/SKILL.md", Overwrite: true})
+	if err == nil || !strings.Contains(err.Error(), "slug differs") {
+		t.Fatalf("expected slug mismatch, got %v", err)
+	}
+}
+
+func TestChatOutcomeDistinguishesModelFailureFromCancellation(t *testing.T) {
+	svc := setupAIRegressionService(t)
+	failure := fmt.Errorf("provider unavailable")
+	svc.recordChatOutcome(t.Context(), 1, nil, failure)
+	svc.recordChatOutcome(t.Context(), 2, context.Canceled, failure)
+	svc.recordChatOutcome(t.Context(), 3, nil, context.Canceled)
+	if len(svc.router.health) != 1 || svc.router.health[1] == nil || svc.router.health[1].cooldownUntil.IsZero() {
+		t.Fatalf("unexpected model cooldowns: %v", svc.router.health)
+	}
+}
+
+func TestKnowledgeToolReceivesAssistantSelection(t *testing.T) {
+	svc := setupAIRegressionService(t)
+	if err := svc.Kit.RegisterTool(tool.Define[struct{}, []uint64]{
+		Name: "knowledge.search", Description: "Test knowledge selection", Permission: "knowledge.search",
+		Handler: func(ctx context.Context, _ struct{}) ([]uint64, error) {
+			if aula.CallerUID(ctx) != "customer" {
+				t.Fatal("missing caller")
+			}
+			selection, ok := knowledgeContract.BaseSelection(ctx)
+			if !ok {
+				t.Fatal("missing knowledge base selection")
+			}
+			return selection, nil
+		},
+	}, aula.ToolMeta{Audience: aula.ToolAudienceBoth}); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := svc.BuildToolRegistry(t.Context(), &model.Assistant{Type: "user", KnowledgeBaseIDs: "[4,5,4]"}, nil, aula.Caller{UID: "customer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := reg.Get("knowledge.search")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := info.Invoke(knowledgeContract.WithBaseSelection(t.Context(), []uint64{5, 6}), []byte("{}"))
+	if err != nil || string(got) != "[5]" {
+		t.Fatalf("selection=%s, %v", got, err)
+	}
+}
+
+func TestStopCatalogRefreshCancelsBackgroundRequest(t *testing.T) {
+	started := make(chan struct{})
+	done := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		close(started)
+		<-req.Context().Done()
+		close(done)
+	}))
+	defer server.Close()
+	svc := &Service{HTTPTransport: server.Client().Transport, CatalogURL: server.URL}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if !svc.MaybeRefreshCatalog(ctx) {
+		t.Fatal("refresh not started")
+	}
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("request never started")
+	}
+	if err := svc.StopCatalogRefresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("request did not stop")
+	}
+	if svc.MaybeRefreshCatalog(ctx) {
+		t.Fatal("refresh restarted after shutdown")
 	}
 }

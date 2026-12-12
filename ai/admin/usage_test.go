@@ -8,6 +8,7 @@ import (
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/ai/internal/model"
 	"github.com/duxweb/aula-modules/ai/internal/service"
+	systemContract "github.com/duxweb/aula-modules/system/contract"
 	"github.com/duxweb/aula/setup"
 )
 
@@ -115,6 +116,14 @@ func TestUsageStatsCacheHitRate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	end := time.Now().UTC().Add(time.Minute)
+	trend, err := svc.UsageStats(ctx, service.UsageStatsFilter{Start: end.AddDate(0, 0, -30), End: end, Granularity: "hour"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if trend.Granularity != "day" || len(trend.Trend) != 31 || trend.Trend[0].Key != end.AddDate(0, 0, -30).Format(time.DateOnly) || trend.Trend[30].Key != end.Format(time.DateOnly) {
+		t.Fatalf("trend did not cover the requested dates: %s, %v", trend.Granularity, trend.Trend)
+	}
 	if res.Summary.CachedTokens != 15_000 {
 		t.Fatalf("CachedTokens = %d, want 15000", res.Summary.CachedTokens)
 	}
@@ -184,5 +193,54 @@ func TestUsageStatsCalendarHeatmapFull52Weeks(t *testing.T) {
 	}
 	if got := byDate[oldDay2.Format("2006-01-02")]; got != 1 {
 		t.Fatalf("calendar heatmap count for -200d = %d, want 1", got)
+	}
+}
+
+func TestRelatedNamesFetchOnlyCurrentPage(t *testing.T) {
+	ctx := t.Context()
+	db, err := aula.OpenDatabase(ctx, t.TempDir(), setup.DatabaseConfig{Driver: "sqlite", DSN: "usage_names.sqlite"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close(ctx)
+	app := aula.New().Database(db)
+	if err := db.Register(&model.Provider{}, &model.Assistant{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	requests := 0
+	if err := aula.Handle(app.Kit(), systemContract.AdminNames, func(ctx context.Context, in systemContract.AdminNamesInput) (map[string]string, error) {
+		requests++
+		if len(in.IDs) != 1 || in.IDs[0] != 8 {
+			t.Fatalf("owner IDs: %v", in.IDs)
+		}
+		return map[string]string{"8": "Owner"}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Freeze(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer app.Runa().Shutdown(ctx)
+	for _, name := range []string{"current", "other"} {
+		if _, err := db.Use[model.Provider]().Create(ctx, &model.Provider{Name: name, Protocol: "openai"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Use[model.Assistant]().Create(ctx, &model.Assistant{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ids relatedNameIDs
+	ids.add("external", 0, 0)
+	empty := ids.load(ctx, app.Kit())
+	if requests != 0 || len(empty.assistants)+len(empty.providers) != 0 {
+		t.Fatal("empty page loaded names")
+	}
+	ids.add("8", 1, 1)
+	names := ids.load(ctx, app.Kit())
+	if requests != 1 || names.owners["8"] != "Owner" || len(names.assistants) != 1 || len(names.providers) != 1 || names.assistants["1"] != "current" || names.providers["1"] != "current" {
+		t.Fatalf("page names: %+v", names)
 	}
 }

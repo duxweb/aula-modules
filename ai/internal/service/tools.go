@@ -8,6 +8,7 @@ import (
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/ai/internal/model"
+	knowledgeContract "github.com/duxweb/aula-modules/knowledge/contract"
 	"github.com/duxweb/runa/ai/tool"
 )
 
@@ -77,7 +78,8 @@ func (state *Service) BuildToolRegistry(ctx context.Context, assistant *model.As
 	for _, name := range explicitTools {
 		allowed[name] = true
 	}
-	if len(decodeUint64List(assistant.KnowledgeBaseIDs)) > 0 {
+	baseIDs := decodeUint64List(assistant.KnowledgeBaseIDs)
+	if len(baseIDs) > 0 {
 		allowed["knowledge.search"] = true
 		allowed["knowledge.toc"] = true
 		allowed["knowledge.read"] = true
@@ -101,6 +103,9 @@ func (state *Service) BuildToolRegistry(ctx context.Context, assistant *model.As
 		if err := registry.Register(tool.Remote{
 			Info: target,
 			Handler: func(callCtx context.Context, input json.RawMessage) (json.RawMessage, error) {
+				if len(baseIDs) > 0 && strings.HasPrefix(target.Name, "knowledge.") {
+					callCtx = knowledgeContract.WithBaseSelection(callCtx, baseIDs)
+				}
 				return target.Invoke(aula.WithCaller(callCtx, caller), input)
 			},
 		}); err != nil {

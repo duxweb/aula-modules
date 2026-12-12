@@ -205,100 +205,87 @@ func (state *Service) UpsertMCPServer(ctx context.Context, in aula.MCPServerInst
 	return result, nil
 }
 
-// RegisterExtensionContracts exposes optional skill and MCP install/list contracts so
-// pluggable modules such as aula-modules/extensions can integrate without importing ai.
-func (state *Service) RegisterExtensionContracts(kit *aula.Kit) error {
-	if err := aula.Handle(kit, aula.SkillsListRequest, func(ctx context.Context, _ struct{}) ([]aula.SkillSummary, error) {
-		rows, err := state.Kit.DB().Use[model.Skill]().
-			Select("ID", "Slug", "Name", "Description", "Version", "SourceType", "SourceURL", "SourceRef", "Enabled").
-			OrderByDesc("ID").Get(ctx)
-		if err != nil {
-			return nil, err
-		}
-		out := make([]aula.SkillSummary, 0, len(rows))
-		for _, row := range rows {
-			out = append(out, aula.SkillSummary{
-				ID:          row.ID,
-				Slug:        row.Slug,
-				Name:        row.Name,
-				Description: row.Description,
-				Version:     row.Version,
-				SourceType:  row.SourceType,
-				SourceURL:   row.SourceURL,
-				SourceRef:   row.SourceRef,
-				Enabled:     row.Enabled,
-			})
-		}
-		return out, nil
-	}); err != nil {
-		return err
+func (state *Service) SkillSummaries(ctx context.Context, _ struct{}) ([]aula.SkillSummary, error) {
+	rows, err := state.Kit.DB().Use[model.Skill]().
+		Select("ID", "Slug", "Name", "Description", "Version", "SourceType", "SourceURL", "SourceRef", "Enabled").
+		OrderByDesc("ID").Get(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if err := aula.Handle(kit, aula.SkillsInstallRequest, func(ctx context.Context, in aula.SkillInstallInput) (aula.SkillInstallResult, error) {
-		return state.SaveSkillPackage(ctx, in)
-	}); err != nil {
-		return err
-	}
-	if err := aula.Handle(kit, aula.SkillsImportURLRequest, func(ctx context.Context, in aula.SkillURLImportInput) (aula.SkillInstallResult, error) {
-		parsed, err := ImportSkillFromURL(ctx, in.URL, in.Token)
-		if err != nil {
-			return aula.SkillInstallResult{}, err
-		}
-		files := make([]aula.SkillFileInput, 0, len(parsed.Files))
-		for _, f := range parsed.Files {
-			files = append(files, aula.SkillFileInput{Path: f.Path, Content: f.Content})
-		}
-		res, err := state.SaveSkillPackage(ctx, aula.SkillInstallInput{
-			Slug:        parsed.Slug,
-			Name:        parsed.Name,
-			Description: parsed.Description,
-			Content:     parsed.Content,
-			InjectMode:  parsed.InjectMode,
-			Icon:        parsed.Icon,
-			Color:       parsed.Color,
-			SourceType:  "market",
-			SourceURL:   parsed.SourceURL,
-			SourceRef:   parsed.SourceRef,
-			Version:     parsed.Version,
-			Files:       files,
-			Overwrite:   in.Overwrite,
+	out := make([]aula.SkillSummary, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, aula.SkillSummary{
+			ID:          row.ID,
+			Slug:        row.Slug,
+			Name:        row.Name,
+			Description: row.Description,
+			Version:     row.Version,
+			SourceType:  row.SourceType,
+			SourceURL:   row.SourceURL,
+			SourceRef:   row.SourceRef,
+			Enabled:     row.Enabled,
 		})
-		if err != nil {
-			return aula.SkillInstallResult{}, err
-		}
-		res.SkippedScripts = append(parsed.SkippedScripts, res.SkippedScripts...)
-		return res, nil
-	}); err != nil {
-		return err
 	}
-	if err := aula.Handle(kit, aula.MCPListRequest, func(ctx context.Context, _ struct{}) ([]aula.MCPServerSummary, error) {
-		rows, err := state.Kit.DB().Use[model.MCPServer]().OrderByDesc("ID").Get(ctx)
-		if err != nil {
-			return nil, err
-		}
-		tools, err := state.Kit.DB().Use[model.MCPTool]().Select("ServerID").Get(ctx)
-		if err != nil {
-			return nil, err
-		}
-		counts := map[uint64]int{}
-		for _, t := range tools {
-			counts[t.ServerID]++
-		}
-		out := make([]aula.MCPServerSummary, 0, len(rows))
-		for _, row := range rows {
-			out = append(out, aula.MCPServerSummary{
-				ID:        row.ID,
-				Name:      row.Name,
-				Transport: row.Transport,
-				Endpoint:  row.Endpoint,
-				Enabled:   row.Enabled,
-				ToolCount: counts[row.ID],
-			})
-		}
-		return out, nil
-	}); err != nil {
-		return err
+	return out, nil
+}
+
+func (state *Service) ImportMarketSkill(ctx context.Context, in aula.SkillURLImportInput) (aula.SkillInstallResult, error) {
+	parsed, err := ImportSkillFromURL(ctx, in.URL, in.Token)
+	if err != nil {
+		return aula.SkillInstallResult{}, err
 	}
-	return aula.Handle(kit, aula.MCPInstallRequest, func(ctx context.Context, in aula.MCPServerInstallInput) (aula.MCPServerInstallResult, error) {
-		return state.UpsertMCPServer(ctx, in)
+	if expected := strings.TrimSpace(in.ExpectedSlug); expected != "" && !strings.EqualFold(expected, strings.TrimSpace(parsed.Slug)) {
+		return aula.SkillInstallResult{}, errors.New("the downloaded skill slug differs from the selected entry, refresh the market and confirm the target")
+	}
+	files := make([]aula.SkillFileInput, 0, len(parsed.Files))
+	for _, f := range parsed.Files {
+		files = append(files, aula.SkillFileInput{Path: f.Path, Content: f.Content})
+	}
+	res, err := state.SaveSkillPackage(ctx, aula.SkillInstallInput{
+		Slug:        parsed.Slug,
+		Name:        parsed.Name,
+		Description: parsed.Description,
+		Content:     parsed.Content,
+		InjectMode:  parsed.InjectMode,
+		Icon:        parsed.Icon,
+		Color:       parsed.Color,
+		SourceType:  "market",
+		SourceURL:   parsed.SourceURL,
+		SourceRef:   parsed.SourceRef,
+		Version:     parsed.Version,
+		Files:       files,
+		Overwrite:   in.Overwrite,
 	})
+	if err != nil {
+		return aula.SkillInstallResult{}, err
+	}
+	res.SkippedScripts = append(parsed.SkippedScripts, res.SkippedScripts...)
+	return res, nil
+}
+
+func (state *Service) MCPServerSummaries(ctx context.Context, _ struct{}) ([]aula.MCPServerSummary, error) {
+	rows, err := state.Kit.DB().Use[model.MCPServer]().Select("ID", "Name", "Transport", "Endpoint", "Enabled").OrderByDesc("ID").Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tools, err := state.Kit.DB().Use[model.MCPTool]().Select("ServerID").Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[uint64]int{}
+	for _, t := range tools {
+		counts[t.ServerID]++
+	}
+	out := make([]aula.MCPServerSummary, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, aula.MCPServerSummary{
+			ID:        row.ID,
+			Name:      row.Name,
+			Transport: row.Transport,
+			Endpoint:  row.Endpoint,
+			Enabled:   row.Enabled,
+			ToolCount: counts[row.ID],
+		})
+	}
+	return out, nil
 }

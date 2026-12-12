@@ -18,6 +18,11 @@ func registerDashboard(kit *aula.Kit) error {
 		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 		since := today.AddDate(0, 0, -(days - 1))
 
+		type usageTotals struct {
+			Requests    int64
+			TotalTokens int64
+			ErrorCount  int64
+		}
 		row, err := db.Table("ai_usage").
 			Select(
 				oro.Raw("COUNT(*) AS requests"),
@@ -25,19 +30,16 @@ func registerDashboard(kit *aula.Kit) error {
 				oro.Raw("COALESCE(SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END), 0) AS error_count"),
 			).
 			Where(oro.Field("created_at").Gte(since)).
-			First(ctx)
+			MapTo[usageTotals]().First(ctx)
 		if err != nil {
 			return nil, err
 		}
-		requests := dashboardInt64(row["requests"])
-		totalTokens := dashboardInt64(row["total_tokens"])
-		errorCount := dashboardInt64(row["error_count"])
 		agents, err := db.Use[model.Assistant]().Where("Enabled", true).Count(ctx)
 		if err != nil {
 			return nil, err
 		}
 		errorTone := ""
-		if errorCount > 0 {
+		if row.ErrorCount > 0 {
 			errorTone = "warning"
 		}
 		return &aula.DashboardWidget{
@@ -49,10 +51,10 @@ func registerDashboard(kit *aula.Kit) error {
 			Href:           "/ai/usage",
 			ActionLabelKey: "ai.dashboard.viewUsage",
 			Items: []aula.DashboardWidgetItem{
-				{Key: "requests", LabelKey: "ai.dashboard.requests", Value: strconv.FormatInt(requests, 10)},
-				{Key: "tokens", LabelKey: "ai.dashboard.tokens", Value: formatCompactTokens(totalTokens)},
+				{Key: "requests", LabelKey: "ai.dashboard.requests", Value: strconv.FormatInt(row.Requests, 10)},
+				{Key: "tokens", LabelKey: "ai.dashboard.tokens", Value: formatCompactTokens(row.TotalTokens)},
 				{Key: "agents", LabelKey: "ai.dashboard.agents", Value: strconv.FormatInt(agents, 10)},
-				{Key: "errors", LabelKey: "ai.dashboard.errors", Value: strconv.FormatInt(errorCount, 10), Tone: errorTone},
+				{Key: "errors", LabelKey: "ai.dashboard.errors", Value: strconv.FormatInt(row.ErrorCount, 10), Tone: errorTone},
 			},
 		}, nil
 	})
@@ -67,32 +69,4 @@ func formatCompactTokens(total int64) string {
 	default:
 		return strconv.FormatInt(total, 10)
 	}
-}
-
-func dashboardInt64(v any) int64 {
-	switch x := v.(type) {
-	case int64:
-		return x
-	case int:
-		return int64(x)
-	case uint64:
-		return int64(x)
-	case float64:
-		return int64(x)
-	case []byte:
-		if n, err := strconv.ParseInt(string(x), 10, 64); err == nil {
-			return n
-		}
-		if f, err := strconv.ParseFloat(string(x), 64); err == nil {
-			return int64(f)
-		}
-	case string:
-		if n, err := strconv.ParseInt(x, 10, 64); err == nil {
-			return n
-		}
-		if f, err := strconv.ParseFloat(x, 64); err == nil {
-			return int64(f)
-		}
-	}
-	return 0
 }

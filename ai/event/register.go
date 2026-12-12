@@ -20,7 +20,7 @@ import (
 )
 
 func Register(kit *aula.Kit, state *service.Service) error {
-	kit.Events().On(aiContract.ModelDrivers, func(_ context.Context, item *event.EventOf[*aiContract.Drivers]) error {
+	kit.Events().OnSource(aiContract.ModelDrivers, func(_ context.Context, item *event.EventOf[*aiContract.Drivers]) error {
 		for _, driver := range []runaai.ChatModelDriver{
 			openai.Driver{},
 			openai.ResponsesDriver{},
@@ -48,8 +48,8 @@ func Register(kit *aula.Kit, state *service.Service) error {
 			}
 		}
 		return nil
-	}, event.ListenerName("ai.builtin.model.drivers"), event.Priority(100), event.Isolate(false), event.Meta("aula.source_only", true))
-	kit.Events().On(aiContract.SearchDrivers, func(_ context.Context, item *event.EventOf[*aiContract.SearchDriversPayload]) error {
+	}, event.ListenerName("ai.builtin.model.drivers"), event.Priority(100))
+	kit.Events().OnSource(aiContract.SearchDrivers, func(_ context.Context, item *event.EventOf[*aiContract.SearchDriversPayload]) error {
 		if item.Payload == nil || item.Payload.Registry == nil {
 			return nil
 		}
@@ -59,7 +59,7 @@ func Register(kit *aula.Kit, state *service.Service) error {
 			}
 		}
 		return nil
-	}, event.ListenerName("ai.builtin.search.drivers"), event.Priority(100), event.Isolate(false), event.Meta("aula.source_only", true))
+	}, event.ListenerName("ai.builtin.search.drivers"), event.Priority(100))
 	if err := aula.Handle(kit, aiContract.EmbeddingModel, func(ctx context.Context, input aiContract.EmbeddingModelInput) (aiContract.EmbeddingModelInfo, error) {
 		result := aiContract.EmbeddingModelInfo{ModelID: input.ModelID}
 		embedder, err := state.EmbeddingModel(ctx, input.ModelID)
@@ -102,5 +102,17 @@ func Register(kit *aula.Kit, state *service.Service) error {
 	}); err != nil {
 		return err
 	}
-	return nil
+	if err := aula.Handle(kit, aula.SkillsListRequest, state.SkillSummaries); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, aula.SkillsInstallRequest, state.SaveSkillPackage); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, aula.SkillsImportURLRequest, state.ImportMarketSkill); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, aula.MCPListRequest, state.MCPServerSummaries); err != nil {
+		return err
+	}
+	return aula.Handle(kit, aula.MCPInstallRequest, state.UpsertMCPServer)
 }

@@ -189,6 +189,10 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 			granularity = "month"
 		}
 	}
+	granularity = trendGranularity(filter.Start, filter.End, granularity)
+	if granularity == "" {
+		return nil, inputError(400, "Usage range exceeds 400 monthly buckets")
+	}
 	groupBy := filter.GroupBy
 	if groupBy != "model" && groupBy != "assistant" && groupBy != "source" {
 		groupBy = "total"
@@ -325,7 +329,10 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 	}
 
 	// 3. 52-week calendar heatmap via SQL GROUP BY day.
-	calDayExpr := sqlUsageBucketExpr(dialectName, "day")
+	calDayExpr, err := sqlUsageBucketExpr(dialectName, "day")
+	if err != nil {
+		return nil, err
+	}
 	calRows, err := scopedUsage(calendarStart, now, true).
 		Select(
 			oro.Raw(calDayExpr+" AS day_key"),
@@ -389,7 +396,10 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 		if granularity == "week" {
 			sqlGran = "day"
 		}
-		bucketExpr := sqlUsageBucketExpr(dialectName, sqlGran)
+		bucketExpr, err := sqlUsageBucketExpr(dialectName, sqlGran)
+		if err != nil {
+			return nil, err
+		}
 		trendRows, err := scopedUsage(filter.Start, filter.End, true).
 			Select(
 				oro.Raw(bucketExpr+" AS bucket_key"),
@@ -457,7 +467,10 @@ func (state *Service) UsageStats(ctx context.Context, filter UsageStatsFilter) (
 		if granularity == "week" {
 			sqlGran = "day"
 		}
-		bucketExpr := sqlUsageBucketExpr(dialectName, sqlGran)
+		bucketExpr, err := sqlUsageBucketExpr(dialectName, sqlGran)
+		if err != nil {
+			return nil, err
+		}
 		seriesCol := "model_name"
 		switch groupBy {
 		case "assistant":
@@ -731,36 +744,8 @@ func sqlUsageDurationMsExpr(dialectName string) string {
 
 const mysqlUTCCreatedAt = "IFNULL(CONVERT_TZ(created_at, @@session.time_zone, '+00:00'), created_at)"
 
-func sqlUsageBucketExpr(dialectName, granularity string) string {
-	switch oro.NormalizeDialectName(dialectName) {
-	case oro.DialectMySQL:
-		switch granularity {
-		case "hour":
-			return "DATE_FORMAT(" + mysqlUTCCreatedAt + ", '%Y-%m-%d %H')"
-		case "month":
-			return "DATE_FORMAT(" + mysqlUTCCreatedAt + ", '%Y-%m')"
-		default:
-			return "DATE_FORMAT(" + mysqlUTCCreatedAt + ", '%Y-%m-%d')"
-		}
-	case oro.DialectPgSQL:
-		switch granularity {
-		case "hour":
-			return "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24')"
-		case "month":
-			return "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM')"
-		default:
-			return "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')"
-		}
-	default:
-		switch granularity {
-		case "hour":
-			return "COALESCE(strftime('%Y-%m-%d %H', created_at), strftime('%Y-%m-%d %H', substr(created_at, 1, 19)))"
-		case "month":
-			return "COALESCE(strftime('%Y-%m', created_at), strftime('%Y-%m', substr(created_at, 1, 19)))"
-		default:
-			return "COALESCE(strftime('%Y-%m-%d', created_at), strftime('%Y-%m-%d', substr(created_at, 1, 19)))"
-		}
-	}
+func sqlUsageBucketExpr(dialectName, granularity string) (string, error) {
+	return oro.Time("created_at").BucketSQL(dialectName, granularity, oro.TimeBucketOptions{UTC: true, Compact: true})
 }
 
 func sqlUsageHourlyExpr(dialectName string) (string, string) {
@@ -863,14 +848,38 @@ func bucketStart(t time.Time, granularity string) time.Time {
 	}
 }
 
+// Choose a bounded series before the SQL aggregation, counting both endpoints.
+func trendGranularity(start, end time.Time, granularity string) string {
+	const maxBuckets = 400
+	for {
+		cursor := bucketStart(start, granularity)
+		var beyond time.Time
+		var next string
+		switch granularity {
+		case "hour":
+			beyond, next = cursor.Add(maxBuckets*time.Hour), "day"
+		case "day":
+			beyond, next = cursor.AddDate(0, 0, maxBuckets), "week"
+		case "week":
+			beyond, next = cursor.AddDate(0, 0, 7*maxBuckets), "month"
+		case "month":
+			beyond = cursor.AddDate(0, maxBuckets, 0)
+		default:
+			return ""
+		}
+		if end.Before(beyond) {
+			return granularity
+		}
+		granularity = next
+	}
+}
+
 func buildTrendSeries(start, end time.Time, granularity string, buckets map[string]*UsageTrendPoint) []UsageTrendPoint {
 	seen := map[string]bool{}
 	var out []UsageTrendPoint
 	cursor := bucketStart(start, granularity)
 	endBucket := bucketStart(end, granularity)
-	limit := 0
-	for !cursor.After(endBucket) && limit < 400 {
-		limit++
+	for !cursor.After(endBucket) {
 		key, label := bucketFor(cursor, granularity)
 		if !seen[key] {
 			seen[key] = true

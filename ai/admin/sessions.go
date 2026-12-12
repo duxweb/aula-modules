@@ -12,7 +12,6 @@ import (
 	"github.com/duxweb/aula/menu"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/ai/uistream"
-	"github.com/duxweb/runa/lock"
 	"github.com/duxweb/runa/route"
 )
 
@@ -120,7 +119,7 @@ func (state *controller) registerSessionExtras() error {
 			*input.Title = value
 		}
 		id := ctx.Param[string]("id")
-		return state.Kit.Locker().With(ctx.Context(), "aula:ai:session:"+owner+":"+id, func(callCtx context.Context) error {
+		return state.WithSessionLock(ctx.Context(), owner, id, func(callCtx context.Context) error {
 			if _, err := state.Sessions.Get(callCtx, owner, id); err != nil {
 				return ctx.Error(http.StatusNotFound, err)
 			}
@@ -153,7 +152,7 @@ func (state *controller) registerSessionExtras() error {
 				return err
 			}
 			return ctx.JSON(map[string]any{"data": value})
-		}, lock.AutoRenew(true))
+		})
 	}).Name("ai.session.edit").Summary("Rename a conversation or select its model").Schema(route.TypedSchema[sessionUpdateInput, map[string]any]())
 	admin.Delete("/agent-sessions/{id}", func(ctx *route.Context) error {
 		owner, err := aula.OwnerID(ctx)
@@ -161,7 +160,7 @@ func (state *controller) registerSessionExtras() error {
 			return err
 		}
 		id := ctx.Param[string]("id")
-		return state.Kit.Locker().With(ctx.Context(), "aula:ai:session:"+owner+":"+id, func(callCtx context.Context) error {
+		return state.WithSessionLock(ctx.Context(), owner, id, func(callCtx context.Context) error {
 			if err := state.Sessions.Delete(callCtx, owner, id); err != nil {
 				return ctx.Error(http.StatusNotFound, err)
 			}
@@ -173,7 +172,7 @@ func (state *controller) registerSessionExtras() error {
 			}
 			_ = state.Kit.ResolveNotice(callCtx, "ai.approval:"+id, owner)
 			return ctx.JSON(map[string]any{"data": map[string]bool{"ok": true}})
-		}, lock.AutoRenew(true))
+		})
 	}).Name("ai.session.delete").Summary("Delete an owned conversation").Schema(route.TypedSchema[sessionIDInput, map[string]any]())
 	return nil
 }

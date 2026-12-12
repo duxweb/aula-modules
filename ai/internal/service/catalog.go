@@ -70,14 +70,16 @@ type ModelDefaults struct {
 }
 
 type catalogCache struct {
-	mu          sync.RWMutex
-	loaded      bool
-	byFull      map[string]CatalogEntry
-	byBare      map[string]CatalogEntry
-	count       int
-	updatedAt   *time.Time
-	refreshing  bool
-	lastAttempt time.Time
+	mu            sync.RWMutex
+	loaded        bool
+	byFull        map[string]CatalogEntry
+	byBare        map[string]CatalogEntry
+	count         int
+	updatedAt     *time.Time
+	refreshDone   chan struct{}
+	cancelRefresh context.CancelFunc
+	closed        bool
+	lastAttempt   time.Time
 }
 
 func (cache *catalogCache) replace(entries []CatalogEntry, updatedAt *time.Time) {
@@ -159,7 +161,7 @@ func (state *Service) CatalogMeta(ctx context.Context) CatalogInfo {
 // MaybeRefreshCatalog checks the last sync timestamp and triggers a non-blocking,
 // single-flight background refresh when the catalog has never been synced or is older than TTL.
 func (state *Service) MaybeRefreshCatalog(ctx context.Context) bool {
-	if state.DisableAutoCatalogRefresh {
+	if state.DisableAutoCatalogRefresh || ctx.Err() != nil {
 		return false
 	}
 	state.ensureCatalog(ctx)
@@ -169,7 +171,7 @@ func (state *Service) MaybeRefreshCatalog(ctx context.Context) bool {
 	}
 	now := time.Now().UTC()
 	state.catalog.mu.Lock()
-	if state.catalog.refreshing {
+	if state.catalog.closed || state.catalog.refreshDone != nil {
 		state.catalog.mu.Unlock()
 		return false
 	}
@@ -181,21 +183,43 @@ func (state *Service) MaybeRefreshCatalog(ctx context.Context) bool {
 		state.catalog.mu.Unlock()
 		return false
 	}
-	state.catalog.refreshing = true
+	bgCtx, cancel := context.WithTimeout(context.Background(), defaultCatalogTimeout+5*time.Second)
+	done := make(chan struct{})
+	state.catalog.refreshDone = done
+	state.catalog.cancelRefresh = cancel
 	state.catalog.lastAttempt = now
 	state.catalog.mu.Unlock()
 
 	go func() {
 		defer func() {
+			cancel()
 			state.catalog.mu.Lock()
-			state.catalog.refreshing = false
+			state.catalog.refreshDone = nil
+			state.catalog.cancelRefresh = nil
+			close(done)
 			state.catalog.mu.Unlock()
 		}()
-		bgCtx, cancel := context.WithTimeout(context.Background(), defaultCatalogTimeout+5*time.Second)
-		defer cancel()
 		_, _ = state.RefreshCatalog(bgCtx)
 	}()
 	return true
+}
+
+// StopCatalogRefresh stops background work before the module releases the database.
+func (state *Service) StopCatalogRefresh(ctx context.Context) error {
+	state.catalog.mu.Lock()
+	state.catalog.closed = true
+	done, cancel := state.catalog.refreshDone, state.catalog.cancelRefresh
+	state.catalog.mu.Unlock()
+	if cancel == nil {
+		return nil
+	}
+	cancel()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // LookupCatalog resolves context window, output limit, reasoning efforts, and
@@ -332,7 +356,7 @@ func (state *Service) RefreshCatalog(ctx context.Context) (CatalogInfo, error) {
 	now := time.Now().UTC()
 	if state.Kit != nil && state.Kit.DB() != nil {
 		db := state.Kit.DB()
-		existing, err := db.Use[model.ModelCatalog]().OrderByDesc("ID").First(ctx)
+		existing, err := db.Use[model.ModelCatalog]().Select("ID").OrderByDesc("ID").First(ctx)
 		if err != nil {
 			return CatalogInfo{}, err
 		}

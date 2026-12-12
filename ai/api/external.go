@@ -29,7 +29,7 @@ func registerExternal(kit *aula.Kit, state *service.Service) error {
 		if err != nil {
 			return err
 		}
-		rows, err := state.Kit.DB().Use[model.Assistant]().Where("Enabled", true).OrderBy("ID").Get(ctx.Context())
+		rows, err := state.Kit.DB().Use[model.Assistant]().Select("ID", "Name", "Enabled", "Type", "CreatedAt").Where("Enabled", true).OrderBy("ID").Get(ctx.Context())
 		if err != nil {
 			return err
 		}
@@ -351,77 +351,100 @@ func findEmbeddingModel(ctx context.Context, state *service.Service, ref string)
 	return selected, nil
 }
 
+// Keep callbacks on the request goroutine so cancellation cannot race writes.
+func consumeAgentItems[T any](next func() (T, error), consume func(T) error) error {
+	for {
+		item, err := next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := consume(item); err != nil {
+			return err
+		}
+	}
+}
+
 func collectAgentText(ctx context.Context, events *adk.AsyncIterator[*adk.AgentEvent], options uistream.StreamOptions, onChunk func(delta string) error) (string, int, int, error) {
 	var full strings.Builder
 	var promptTokens, completionTokens int
-	for {
-		event, ok := events.Next()
-		if !ok {
-			break
+	emit := func(msg *schema.Message, role schema.RoleType) error {
+		if role != schema.Assistant {
+			return nil
 		}
+		if options.OnFirstToken != nil && (msg.Content != "" || msg.ReasoningContent != "") {
+			options.OnFirstToken()
+			options.OnFirstToken = nil
+		}
+		if msg.Content != "" {
+			full.WriteString(msg.Content)
+			if onChunk != nil {
+				return onChunk(msg.Content)
+			}
+		}
+		return nil
+	}
+	next, stop := uistream.PullEvents(ctx, events)
+	defer stop()
+	err := consumeAgentItems(next, func(event *adk.AgentEvent) error {
 		if event == nil {
-			continue
-		}
-		if event.Err != nil {
-			return full.String(), promptTokens, completionTokens, event.Err
+			return nil
 		}
 		if event.Output == nil || event.Output.MessageOutput == nil {
-			continue
+			return nil
 		}
 		mv := event.Output.MessageOutput
+		role := mv.Role
+		msg := mv.Message
 		if mv.IsStreaming && mv.MessageStream != nil {
 			var chunks []*schema.Message
-			for {
-				chunk, err := mv.MessageStream.Recv()
-				if err != nil {
-					if errors.Is(err, io.EOF) {
-						break
-					}
-					return full.String(), promptTokens, completionTokens, err
+			nextChunk, stopChunks := uistream.PullMessages(ctx, mv.MessageStream)
+			defer stopChunks()
+			err := consumeAgentItems(nextChunk, func(chunk *schema.Message) error {
+				if chunk == nil {
+					return nil
+				}
+				if role == "" {
+					role = chunk.Role
 				}
 				chunks = append(chunks, chunk)
-				if chunk.Role == schema.Assistant && chunk.Content != "" {
-					full.WriteString(chunk.Content)
-					if onChunk != nil {
-						if err := onChunk(chunk.Content); err != nil {
-							return full.String(), promptTokens, completionTokens, err
-						}
-					}
-				}
+				return emit(chunk, role)
+			})
+			if err != nil || len(chunks) == 0 {
+				return err
 			}
-			if merged, err := schema.ConcatMessages(chunks); err == nil && merged != nil {
-				if merged.ResponseMeta != nil && merged.ResponseMeta.Usage != nil {
-					promptTokens += merged.ResponseMeta.Usage.PromptTokens
-					completionTokens += merged.ResponseMeta.Usage.CompletionTokens
-				}
-				if options.OnMessage != nil {
-					if err := options.OnMessage(merged); err != nil {
-						return full.String(), promptTokens, completionTokens, err
-					}
-				}
+			msg, err = schema.ConcatMessages(chunks)
+			if err != nil {
+				return err
 			}
-		} else if mv.Message != nil {
-			msg := mv.Message
-			if msg.ResponseMeta != nil && msg.ResponseMeta.Usage != nil {
-				promptTokens += msg.ResponseMeta.Usage.PromptTokens
-				completionTokens += msg.ResponseMeta.Usage.CompletionTokens
+		} else if msg != nil {
+			if role == "" {
+				role = msg.Role
 			}
-			if msg.Role == schema.Assistant && msg.Content != "" {
-				full.WriteString(msg.Content)
-				if onChunk != nil {
-					if err := onChunk(msg.Content); err != nil {
-						return full.String(), promptTokens, completionTokens, err
-					}
-				}
-			}
-			if options.OnMessage != nil {
-				if err := options.OnMessage(msg); err != nil {
-					return full.String(), promptTokens, completionTokens, err
-				}
+			if err := emit(msg, role); err != nil {
+				return err
 			}
 		}
-	}
-	return full.String(), promptTokens, completionTokens, nil
+		if msg == nil {
+			return nil
+		}
+		if msg.Role == "" {
+			copy := *msg
+			copy.Role = role
+			msg = &copy
+		}
+		if msg.ResponseMeta != nil && msg.ResponseMeta.Usage != nil {
+			promptTokens += msg.ResponseMeta.Usage.PromptTokens
+			completionTokens += msg.ResponseMeta.Usage.CompletionTokens
+		}
+		if options.OnMessage != nil {
+			return options.OnMessage(msg)
+		}
+		return nil
+	})
+	return full.String(), promptTokens, completionTokens, err
 }
 
 func writeOpenAIJSON(ctx *route.Context, state *service.Service, modelRef string, input service.ChatInput, opts service.ChatOptions) error {
@@ -494,28 +517,42 @@ func writeOpenAIStream(ctx *route.Context, state *service.Service, modelRef stri
 		return nil
 	}
 
+	var messageID string
 	err := state.ChatWithOptions(ctx.Context(), input, opts, func(callCtx context.Context, events *adk.AsyncIterator[*adk.AgentEvent], options uistream.StreamOptions) error {
-		if err := writeChunk(options.MessageID, map[string]any{"role": "assistant"}, nil); err != nil {
+		messageID = options.MessageID
+		if err := writeChunk(messageID, map[string]any{"role": "assistant"}, nil); err != nil {
 			return err
 		}
 		_, _, _, runErr := collectAgentText(callCtx, events, options, func(delta string) error {
-			return writeChunk(options.MessageID, map[string]any{"content": delta}, nil)
+			return writeChunk(messageID, map[string]any{"content": delta}, nil)
 		})
-		if runErr != nil {
-			return runErr
-		}
-		stop := "stop"
-		if err := writeChunk(options.MessageID, map[string]any{}, &stop); err != nil {
-			return err
-		}
+		return runErr
+	})
+	if !headersSent {
+		return err
+	}
+	if ctx.Context().Err() != nil {
+		return nil
+	}
+	if err != nil {
+		writeOpenAIStreamError(w)
+		return nil
+	}
+	stop := "stop"
+	if err := writeChunk(messageID, map[string]any{}, &stop); err == nil {
 		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
 		if flusher != nil {
 			flusher.Flush()
 		}
-		return nil
-	})
-	if err != nil && !headersSent {
-		return err
 	}
 	return nil
+}
+
+// The HTTP status is already committed. Report an error without exposing
+// provider details or sending a successful finish reason.
+func writeOpenAIStreamError(w http.ResponseWriter) {
+	_, _ = io.WriteString(w, `data: {"error":{"message":"The chat stream was interrupted","type":"server_error","code":"stream_error"}}`+"\n\ndata: [DONE]\n\n")
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
 }

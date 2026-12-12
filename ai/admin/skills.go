@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -346,48 +347,53 @@ func (state *controller) saveSkill(ctx *route.Context, id uint64, input skillPay
 		}
 	}
 	var skillID uint64
-	if existing == nil {
-		created, err := state.Kit.DB().Use[model.Skill]().Create(callCtx, &model.Skill{
-			Slug:        slug,
-			Name:        name,
-			Icon:        icon,
-			Color:       color,
-			Description: strings.TrimSpace(input.Description),
-			Content:     content,
-			InjectMode:  mode,
-			SourceType:  sourceType,
-			SourceURL:   strings.TrimSpace(input.SourceURL),
-			SourceRef:   strings.TrimSpace(input.SourceRef),
-			Version:     strings.TrimSpace(input.Version),
-			Enabled:     enabled,
-		})
-		if err != nil {
-			return skillView{}, err
+	if err := state.Kit.DB().TransactionContext(callCtx, func(callCtx context.Context) error {
+		if existing == nil {
+			created, err := state.Kit.DB().Use[model.Skill]().Create(callCtx, &model.Skill{
+				Slug:        slug,
+				Name:        name,
+				Icon:        icon,
+				Color:       color,
+				Description: strings.TrimSpace(input.Description),
+				Content:     content,
+				InjectMode:  mode,
+				SourceType:  sourceType,
+				SourceURL:   strings.TrimSpace(input.SourceURL),
+				SourceRef:   strings.TrimSpace(input.SourceRef),
+				Version:     strings.TrimSpace(input.Version),
+				Enabled:     enabled,
+			})
+			if err != nil {
+				return err
+			}
+			skillID = created.ID
+		} else {
+			skillID = existing.ID
+			if _, err := state.Kit.DB().Use[model.Skill]().Where("ID", id).Update(callCtx, oro.Map{
+				"Slug":        slug,
+				"Name":        name,
+				"Icon":        icon,
+				"Color":       color,
+				"Description": strings.TrimSpace(input.Description),
+				"Content":     content,
+				"InjectMode":  mode,
+				"SourceType":  sourceType,
+				"SourceURL":   strings.TrimSpace(input.SourceURL),
+				"SourceRef":   strings.TrimSpace(input.SourceRef),
+				"Version":     strings.TrimSpace(input.Version),
+				"Enabled":     enabled,
+			}); err != nil {
+				return err
+			}
 		}
-		skillID = created.ID
-	} else {
-		skillID = existing.ID
-		if _, err := state.Kit.DB().Use[model.Skill]().Where("ID", id).Update(callCtx, oro.Map{
-			"Slug":        slug,
-			"Name":        name,
-			"Icon":        icon,
-			"Color":       color,
-			"Description": strings.TrimSpace(input.Description),
-			"Content":     content,
-			"InjectMode":  mode,
-			"SourceType":  sourceType,
-			"SourceURL":   strings.TrimSpace(input.SourceURL),
-			"SourceRef":   strings.TrimSpace(input.SourceRef),
-			"Version":     strings.TrimSpace(input.Version),
-			"Enabled":     enabled,
-		}); err != nil {
-			return skillView{}, err
+		if input.Files != nil {
+			if _, err := state.ReplaceSkillFiles(callCtx, skillID, input.Files); err != nil {
+				return err
+			}
 		}
-	}
-	if input.Files != nil {
-		if _, err := state.ReplaceSkillFiles(callCtx, skillID, input.Files); err != nil {
-			return skillView{}, err
-		}
+		return nil
+	}); err != nil {
+		return skillView{}, err
 	}
 	state.InvalidateAssistantMetaCache()
 	reloaded, err := state.Kit.DB().Use[model.Skill]().Where("ID", skillID).First(callCtx)

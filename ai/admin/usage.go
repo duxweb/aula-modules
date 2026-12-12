@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -132,7 +133,7 @@ func registerUsage(kit *aula.Kit) error {
 				return query.OrderByDesc("ID"), nil
 			})
 			builder.TransformMap(func(ctx *crud.Context[model.Usage], row *model.Usage) core.Map {
-				names := usageRowNames(ctx, kit, state)
+				names := usageRowNames(ctx, kit, row)
 				ownerName := names.owners[row.OwnerID]
 				if ownerName == "" {
 					ownerName = row.OwnerID
@@ -162,9 +163,9 @@ func registerUsage(kit *aula.Kit) error {
 					"owner_name":                ownerName,
 					"session_id":                row.SessionID,
 					"assistant_id":              row.AssistantID,
-					"assistant_name":            names.assistants[row.AssistantID],
+					"assistant_name":            names.assistants[strconv.FormatUint(row.AssistantID, 10)],
 					"provider_id":               row.ProviderID,
-					"provider_name":             names.providers[row.ProviderID],
+					"provider_name":             names.providers[strconv.FormatUint(row.ProviderID, 10)],
 					"model_id":                  row.ModelID,
 					"model":                     row.ModelName,
 					"source":                    row.Source,
@@ -187,36 +188,51 @@ func registerUsage(kit *aula.Kit) error {
 		}).Register()
 }
 
-type usageNameCache struct {
-	owners     map[string]string
-	assistants map[uint64]string
-	providers  map[uint64]string
+type relatedNames struct {
+	owners, assistants, providers map[string]string
 }
 
-func usageRowNames(ctx *crud.Context[model.Usage], kit *aula.Kit, state *controller) *usageNameCache {
+func usageRowNames(ctx *crud.Context[model.Usage], kit *aula.Kit, row *model.Usage) *relatedNames {
 	const key = "ai.usage.names"
-	if cached, ok := ctx.Locals(key).(*usageNameCache); ok && cached != nil {
+	if cached, ok := ctx.Locals(key).(*relatedNames); ok && cached != nil {
 		return cached
 	}
-	cache := &usageNameCache{
-		owners:     map[string]string{},
-		assistants: map[uint64]string{},
-		providers:  map[uint64]string{},
+	rows := ctx.ListModels()
+	if len(rows) == 0 {
+		rows = []*model.Usage{row}
 	}
-	if owners, err := aula.Request(ctx.Context.Context(), kit, systemContract.AdminNames, systemContract.AdminNamesInput{}); err == nil {
-		cache.owners = owners
+	var ids relatedNameIDs
+	for _, row := range rows {
+		ids.add(row.OwnerID, row.AssistantID, row.ProviderID)
 	}
-	if list, err := state.Kit.DB().Use[model.Assistant]().Get(ctx.Context.Context()); err == nil {
-		for _, a := range list {
-			cache.assistants[a.ID] = a.Name
-		}
-	}
-	if list, err := state.Kit.DB().Use[model.Provider]().Get(ctx.Context.Context()); err == nil {
-		for _, p := range list {
-			cache.providers[p.ID] = p.Name
-		}
-	}
+	cache := ids.load(ctx.Context.Context(), kit)
 	ctx.Locals(key, cache)
+	return cache
+}
+
+type relatedNameIDs struct {
+	owners, assistants, providers []uint64
+}
+
+func (ids *relatedNameIDs) add(owner string, assistant, provider uint64) {
+	if id, err := strconv.ParseUint(owner, 10, 64); err == nil && id != 0 {
+		ids.owners = append(ids.owners, id)
+	}
+	if assistant != 0 {
+		ids.assistants = append(ids.assistants, assistant)
+	}
+	if provider != 0 {
+		ids.providers = append(ids.providers, provider)
+	}
+}
+
+func (ids *relatedNameIDs) load(ctx context.Context, kit *aula.Kit) *relatedNames {
+	cache := &relatedNames{}
+	if len(ids.owners) > 0 {
+		cache.owners, _ = aula.Request(ctx, kit, systemContract.AdminNames, systemContract.AdminNamesInput{IDs: ids.owners})
+	}
+	cache.assistants, _ = aula.NamesByID[model.Assistant](kit, "Name", ids.assistants...)(ctx)
+	cache.providers, _ = aula.NamesByID[model.Provider](kit, "Name", ids.providers...)(ctx)
 	return cache
 }
 

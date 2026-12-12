@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/duxweb/aula"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -19,6 +18,7 @@ import (
 	"github.com/cloudwego/eino/adk/middlewares/summarization"
 	einomodel "github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
+	"github.com/duxweb/aula"
 	aiContract "github.com/duxweb/aula-modules/ai/contract"
 	"github.com/duxweb/aula-modules/ai/internal/model"
 	knowledgeContract "github.com/duxweb/aula-modules/knowledge/contract"
@@ -32,6 +32,7 @@ import (
 
 const (
 	defaultAssistantMetaCacheTTL        = 15 * time.Second
+	assistantMetaLoadTimeout            = 10 * time.Second
 	defaultAssistantMetaCacheMaxEntries = 256
 )
 
@@ -99,6 +100,8 @@ func (state *Service) loadAssistantSkillsCached(ctx context.Context, assistant *
 		return nil, nil
 	}
 	skills, err := state.assistantMeta().skills.GetOrLoad(ctx, key, func(ctx context.Context) ([]model.Skill, error) {
+		ctx, cancel := context.WithTimeout(ctx, assistantMetaLoadTimeout)
+		defer cancel()
 		loaded, err := state.LoadAssistantSkills(ctx, assistant)
 		if err != nil {
 			return nil, err
@@ -123,6 +126,8 @@ func (state *Service) loadAssistantKnowledgeBasesCached(ctx context.Context, kbI
 		b.WriteString(strconv.FormatUint(id, 10))
 	}
 	bases, err := state.assistantMeta().kbBases.GetOrLoad(ctx, b.String(), func(ctx context.Context) ([]knowledgeContract.BaseSummary, error) {
+		ctx, cancel := context.WithTimeout(ctx, assistantMetaLoadTimeout)
+		defer cancel()
 		loaded, err := aula.Request(ctx, state.Kit, knowledgeContract.BasesList, knowledgeContract.BasesListInput{IDs: kbIDs, EnabledOnly: true})
 		if err != nil {
 			return nil, err
@@ -513,6 +518,9 @@ func (state *Service) chatTurn(ctx context.Context, owner string, input ChatInpu
 				state.RecordModelFailure(callCtx, prev.ModelID)
 				var lastErr error
 				for {
+					if err := callCtx.Err(); err != nil {
+						return nil, nil, err
+					}
 					activeMu.Lock()
 					if nextIdx >= len(candidates) {
 						activeMu.Unlock()
@@ -641,6 +649,9 @@ func (state *Service) chatTurn(ctx context.Context, owner string, input ChatInpu
 		responseID = messageID
 		events, err = agent.ResumeWithParams(ctx, conversation.ID, &adk.ResumeParams{Targets: targets}, adk.WithCheckPointID(conversation.ID))
 		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			// Best-effort transactional cleanup so a corrupted/missing checkpoint never wedges the conversation.
 			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
@@ -741,18 +752,18 @@ func (state *Service) chatTurn(ctx context.Context, owner string, input ChatInpu
 	usage.ModelID = finalActive.Model.ID
 	usage.ModelName = finalActive.Model.ModelName
 	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
+	callerErr := ctx.Err()
+	if streamErr == nil {
+		streamErr = callerErr
+	}
 	cancelRun()
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if streamErr != nil {
 		usage.Status = "error"
 		usage.Error = streamErr.Error()
-		if ctx.Err() == nil && !isNonModelError(streamErr) {
-			state.RecordModelFailure(saveCtx, finalActive.ModelID)
-		}
-	} else {
-		state.RecordModelSuccess(finalActive.ModelID)
 	}
+	state.recordChatOutcome(saveCtx, finalActive.ModelID, callerErr, streamErr)
 	if err := state.RecordUsage(saveCtx, usage, caller); err != nil {
 		return err
 	}
@@ -985,6 +996,17 @@ func (state *Service) Chat(ctx context.Context, owner string, input ChatInput, c
 	}, write)
 }
 
+func (state *Service) recordChatOutcome(ctx context.Context, modelID uint64, callerErr, streamErr error) {
+	if callerErr != nil {
+		return
+	}
+	if streamErr == nil {
+		state.RecordModelSuccess(modelID)
+	} else if !isNonModelError(streamErr) {
+		state.RecordModelFailure(ctx, modelID)
+	}
+}
+
 func isNonModelError(err error) bool {
 	if err == nil {
 		return false
@@ -1008,8 +1030,16 @@ func redactAuditArguments(raw json.RawMessage) string {
 	return string(aula.RedactSensitiveJSON([]byte(trimmed)))
 }
 
+// WithSessionLock serializes edits and chat turns for one owned conversation.
+func (state *Service) WithSessionLock(ctx context.Context, owner, sessionID string, fn func(context.Context) error) error {
+	return state.Kit.Locker().With(ctx, "aula:ai:session:"+owner+":"+sessionID, fn, lock.AutoRenew(true))
+}
+
 // ChatWithOptions executes a full agent turn for either back-office admins or external/user callers.
 func (state *Service) ChatWithOptions(ctx context.Context, input ChatInput, opts ChatOptions, write StreamWriter) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if !opts.SkipEnabledCheck && !state.Enabled(ctx) {
 		return &InputError{Status: http.StatusForbidden, Code: "switched_off", Message: "The AI assistant is switched off"}
 	}
@@ -1036,9 +1066,9 @@ func (state *Service) ChatWithOptions(ctx context.Context, input ChatInput, opts
 	if input.ApprovalMode != "" && input.ApprovalMode != "ask" && input.ApprovalMode != "auto" {
 		return inputError(http.StatusBadRequest, "Invalid approval mode")
 	}
-	return state.Kit.Locker().With(ctx, "aula:ai:session:"+owner+":"+input.SessionID, func(callCtx context.Context) error {
+	return state.WithSessionLock(ctx, owner, input.SessionID, func(callCtx context.Context) error {
 		return state.chatTurn(callCtx, owner, input, opts, write)
-	}, lock.AutoRenew(true))
+	})
 }
 
 // approvalNoticeKey names the notice about a conversation's waiting approvals.

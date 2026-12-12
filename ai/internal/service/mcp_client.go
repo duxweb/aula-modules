@@ -402,6 +402,8 @@ func (state *Service) loadBoundMCPToolsCached(ctx context.Context, bound []strin
 	}
 	key := strings.Join(bound, "\x00")
 	tools, err := state.assistantMeta().mcp.GetOrLoad(ctx, key, func(ctx context.Context) ([]resolvedMCPTool, error) {
+		ctx, cancel := context.WithTimeout(ctx, assistantMetaLoadTimeout)
+		defer cancel()
 		wanted := map[uint64]map[string]bool{}
 		serverIDs := make([]any, 0)
 		seenServer := map[uint64]bool{}

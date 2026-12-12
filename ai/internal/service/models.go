@@ -46,6 +46,14 @@ func (state *Service) ChatModel(ctx context.Context, id uint64) (einomodel.ToolC
 	if provider == nil || !provider.Enabled {
 		return nil, nil, nil, &InputError{Status: http.StatusConflict, Code: "provider_disabled", Message: "The model provider is disabled"}
 	}
+	chatModel, err := state.newChatModel(ctx, selected, provider)
+	return chatModel, selected, provider, err
+}
+
+func (state *Service) newChatModel(ctx context.Context, selected *model.Model, provider *model.Provider) (einomodel.ToolCallingChatModel, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	apiKey := strings.TrimSpace(provider.APIKeyCiphertext)
 	config := runaai.ModelConfig{Protocol: provider.Protocol, Model: selected.ModelName, APIKey: apiKey, BaseURL: provider.BaseURL}
 	if selected.MaxTokens > 0 {
@@ -53,8 +61,7 @@ func (state *Service) ChatModel(ctx context.Context, id uint64) (einomodel.ToolC
 	}
 	temperature := selected.Temperature
 	config.Temperature = &temperature
-	chatModel, err := state.Models.NewChatModel(ctx, config)
-	return chatModel, selected, provider, err
+	return state.Models.NewChatModel(ctx, config)
 }
 
 func (state *Service) EmbeddingModel(ctx context.Context, id uint64) (embedding.Embedder, error) {

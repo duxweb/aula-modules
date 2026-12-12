@@ -85,7 +85,9 @@ export default function (runtime) {
         .catch(() => {})
     }, [lumi])
 
+    const requestVersion = useRef(0)
     const loadStats = useCallback(async () => {
+      const version = ++requestVersion.current
       setLoadingStats(true)
       try {
         const params = new URLSearchParams()
@@ -97,13 +99,15 @@ export default function (runtime) {
         if (modelId) params.set('model_id', modelId)
         if (source) params.set('source', source)
         const res = await lumi.getDataProvider().custom({ url: 'ai/usage/stats?' + params.toString(), method: 'GET' })
-        setStats(res.data || null)
+        if (version === requestVersion.current) setStats(res.data || null)
       }
       catch (err) {
+        if (version !== requestVersion.current) return
+        setStats(null)
         toast.open({ tone: 'danger', message: err?.message || t('ai.error.unknown', 'Request failed') })
       }
       finally {
-        setLoadingStats(false)
+        if (version === requestVersion.current) setLoadingStats(false)
       }
     }, [lumi, range.start, range.end, granularity, groupBy, assistantId, modelId, source])
 
@@ -118,7 +122,7 @@ export default function (runtime) {
     }, [loadStats])
 
     const agentUsageRef = useRef(null)
-    agentUsageRef.current = { preset, range, granularity, groupBy, assistantId, modelId, source, summary: stats?.summary }
+    agentUsageRef.current = { preset, range, granularity: stats?.granularity || granularity, groupBy, assistantId, modelId, source, summary: stats?.summary }
     useEffect(() => lumi.agentBridge?.registerState('usage', () => {
       const cur = agentUsageRef.current
       if (!cur) return undefined
@@ -243,7 +247,7 @@ export default function (runtime) {
                 h('div', { className: 'ai-usage__select' },
                   h(ui.LumiSelect, {
                     size: 'sm',
-                    value: granularity,
+                    value: loadingStats ? granularity : (stats?.granularity || granularity),
                     options: [
                       { value: 'hour', label: t('ai.usage.byHour', 'Hourly') },
                       { value: 'day', label: t('ai.usage.byDay', 'Daily') },

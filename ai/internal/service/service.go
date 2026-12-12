@@ -53,7 +53,7 @@ func New(kit *aula.Kit) (*Service, error) {
 	return svc, nil
 }
 func FromKit(kit *aula.Kit) (*Service, error) {
-	state, ok := kit.RouteRegistry().Services()["aula.ai"].(*Service)
+	state, ok := kit.RouteRegistry().LookupService[*Service]()
 	if !ok {
 		return nil, errors.New("ai: module state is unavailable")
 	}

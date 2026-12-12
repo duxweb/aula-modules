@@ -96,10 +96,13 @@ func (state *Service) RecordModelSuccess(modelID uint64) {
 
 // RecordModelFailure increments failure count and enters cooldown on failure.
 func (state *Service) RecordModelFailure(ctx context.Context, modelID uint64) {
-	if state.router == nil || modelID == 0 {
+	if state.router == nil || modelID == 0 || ctx.Err() != nil {
 		return
 	}
 	cooldown := time.Duration(state.FailoverCooldownSeconds(ctx)) * time.Second
+	if ctx.Err() != nil {
+		return
+	}
 	now := time.Now()
 	state.router.mu.Lock()
 	if len(state.router.health) > routerHealthSweepThreshold {
@@ -161,7 +164,7 @@ func (state *Service) AssistantModels(ctx context.Context, assistant *model.Assi
 
 func (state *Service) recentGlobalUsage(ctx context.Context) map[uint64]int64 {
 	counts, _ := state.router.usageCache.GetOrLoad(ctx, "recent_global_usage", func(ctx context.Context) (map[uint64]int64, error) {
-		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 
 		cutoff := time.Now().Add(-15 * time.Minute)
@@ -261,6 +264,9 @@ func parseInt64Any(v any) int64 {
 
 // EnsureCandidateChatModel lazily initializes a failover candidate's ChatModel client on demand.
 func (state *Service) EnsureCandidateChatModel(ctx context.Context, candidate *RouteCandidate) (einomodel.ToolCallingChatModel, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if candidate == nil || candidate.ModelID == 0 {
 		return nil, &InputError{Status: http.StatusConflict, Code: "no_model", Message: "The agent's chat model is missing or disabled"}
 	}
@@ -283,6 +289,9 @@ func (state *Service) EnsureCandidateChatModel(ctx context.Context, candidate *R
 // only if primary execution fails.
 // If overrideModelID > 0, that model is placed first (used for session model pin/resume).
 func (state *Service) ResolveModelRoutes(ctx context.Context, assistant *model.Assistant, overrideModelID uint64) ([]RouteCandidate, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if overrideModelID != 0 {
 		cm, rec, prov, err := state.ChatModel(ctx, overrideModelID)
 		if err != nil {
@@ -311,80 +320,52 @@ func (state *Service) ResolveModelRoutes(ctx context.Context, assistant *model.A
 	ordered := state.orderRoutes(ctx, assistant.ID, assistant.ModelStrategy, enabled)
 
 	// Batch-load model and provider metadata upfront without instantiating backup ChatModel clients.
-	modelIDs := make([]any, 0, len(ordered))
-	seenModel := make(map[uint64]bool, len(ordered))
-	for _, r := range ordered {
-		if !seenModel[r.ModelID] {
-			seenModel[r.ModelID] = true
-			modelIDs = append(modelIDs, r.ModelID)
-		}
+	modelIDs := make([]uint64, 0, len(ordered))
+	for _, route := range ordered {
+		modelIDs = append(modelIDs, route.ModelID)
 	}
-	modelRows, err := state.Kit.DB().Use[model.Model]().Where(oro.Field("ID").In(modelIDs...)).Get(ctx)
+	modelsByID, err := state.Kit.DB().Use[model.Model]().Where("Enabled", true).Where("Kind", "chat").
+		LoadByKeys(ctx, "ID", modelIDs, func(m *model.Model) uint64 { return m.ID })
 	if err != nil {
 		return nil, err
 	}
-	modelsByID := make(map[uint64]*model.Model, len(modelRows))
-	providerIDs := make([]any, 0, len(modelRows))
-	seenProv := make(map[uint64]bool, len(modelRows))
-	for _, rec := range modelRows {
-		if rec == nil || !rec.Enabled || rec.Kind != "chat" {
-			continue
-		}
-		modelsByID[rec.ID] = rec
-		if rec.ProviderID != 0 && !seenProv[rec.ProviderID] {
-			seenProv[rec.ProviderID] = true
-			providerIDs = append(providerIDs, rec.ProviderID)
-		}
+	providerIDs := make([]uint64, 0, len(modelsByID))
+	for _, rec := range modelsByID {
+		providerIDs = append(providerIDs, rec.ProviderID)
 	}
-	providersByID := make(map[uint64]*model.Provider, len(providerIDs))
-	if len(providerIDs) > 0 {
-		provRows, err := state.Kit.DB().Use[model.Provider]().Where(oro.Field("ID").In(providerIDs...)).Get(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, prov := range provRows {
-			if prov != nil && prov.Enabled {
-				providersByID[prov.ID] = prov
-			}
-		}
+	providersByID, err := state.Kit.DB().Use[model.Provider]().Where("Enabled", true).SelectHidden("APIKeyCiphertext").
+		LoadByKeys(ctx, "ID", providerIDs, func(p *model.Provider) uint64 { return p.ID })
+	if err != nil {
+		return nil, err
 	}
 
 	candidates := make([]RouteCandidate, 0, len(ordered))
 	var lastErr error
 	for _, route := range ordered {
-		rec := modelsByID[route.ModelID]
-		if rec == nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		rec, ok := modelsByID[route.ModelID]
+		if !ok {
 			lastErr = &InputError{Status: http.StatusConflict, Code: "no_model", Message: "The agent's chat model is missing or disabled"}
 			continue
 		}
-		prov := providersByID[rec.ProviderID]
-		if prov == nil {
+		prov, ok := providersByID[rec.ProviderID]
+		if !ok {
 			lastErr = &InputError{Status: http.StatusConflict, Code: "provider_disabled", Message: "The model provider is disabled"}
 			continue
 		}
+		candidate := RouteCandidate{ModelID: rec.ID, Model: &rec, Provider: &prov, Weight: route.Weight, ReasoningEffort: route.ReasoningEffort}
 		if len(candidates) == 0 {
-			cm, loadedModel, loadedProv, err := state.ChatModel(ctx, route.ModelID)
+			candidate.ChatModel, err = state.newChatModel(ctx, &rec, &prov)
 			if err != nil {
 				lastErr = err
 				continue
 			}
-			candidates = append(candidates, RouteCandidate{
-				ModelID:         loadedModel.ID,
-				Model:           loadedModel,
-				Provider:        loadedProv,
-				ChatModel:       cm,
-				Weight:          route.Weight,
-				ReasoningEffort: route.ReasoningEffort,
-			})
-			continue
 		}
-		candidates = append(candidates, RouteCandidate{
-			ModelID:         rec.ID,
-			Model:           rec,
-			Provider:        prov,
-			Weight:          route.Weight,
-			ReasoningEffort: route.ReasoningEffort,
-		})
+		// Backups refresh their credentials and enabled state only if failover occurs.
+		prov.APIKeyCiphertext = ""
+		candidates = append(candidates, candidate)
 	}
 	if len(candidates) == 0 {
 		if lastErr != nil {

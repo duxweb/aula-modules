@@ -73,9 +73,6 @@ func (Module) Register(_ context.Context, kit *aula.Kit) error {
 	if err := moduleevent.Register(kit, state); err != nil {
 		return err
 	}
-	if err := state.RegisterExtensionContracts(kit); err != nil {
-		return err
-	}
 	if err := kit.Menus().Add(menu.Dir("ai", "AI").LabelKey("ai.title").Icon("sparkles").Sort(200).Children(
 		menu.Dir("ai.setup", "Models").LabelKey("ai.group.setup").Sort(10),
 		menu.Dir("ai.agents", "Assistants").LabelKey("ai.group.agents").Sort(20),
@@ -117,4 +114,14 @@ func (Module) Boot(ctx context.Context, kit *aula.Kit) error {
 		return err
 	}
 	return kit.Events().Emit(ctx, aiContract.SearchDrivers, &aiContract.SearchDriversPayload{Registry: state.Search})
+}
+
+var _ aula.ModuleShutdown = Module{}
+
+func (Module) Shutdown(ctx context.Context, kit *aula.Kit) error {
+	state, err := service.FromKit(kit)
+	if err != nil {
+		return nil
+	}
+	return state.StopCatalogRefresh(ctx)
 }
