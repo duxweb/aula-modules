@@ -27,7 +27,7 @@ func newFeatureTestService(t *testing.T) (*Service, *model.KnowledgeBase, *model
 	}
 	t.Cleanup(func() { _ = db.Close(ctx) })
 
-	if err := db.Register(&model.KnowledgeBase{}, &model.Document{}, &model.Chunk{}, &model.SearchLog{}); err != nil {
+	if err := db.Register(&model.KnowledgeBase{}, &model.Document{}, &model.Chunk{}, &model.SearchLog{}, &model.PendingCleanup{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Sync(ctx); err != nil {

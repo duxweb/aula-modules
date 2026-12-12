@@ -179,7 +179,7 @@ func (state *Service) RegisterJobs() error {
 		Module:       "knowledge",
 	}, func(ctx context.Context, _ map[string]any) error {
 		_, err := state.SyncDueURLDocuments(ctx)
-		return err
+		return errors.Join(err, state.RecoverCleanup(ctx))
 	}); err != nil {
 		return err
 	}

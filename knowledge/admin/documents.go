@@ -120,7 +120,11 @@ func (state *controller) listDocuments(ctx *route.Context) error {
 		return err
 	}
 
-	bases, err := aula.NamesOf[model.KnowledgeBase](state.Kit, "Name")(ctx.Context())
+	baseIDs := make([]uint64, 0, len(paged))
+	for _, row := range paged {
+		baseIDs = append(baseIDs, row.KnowledgeBaseID)
+	}
+	bases, err := aula.NamesByID[model.KnowledgeBase](state.Kit, "Name", baseIDs...)(ctx.Context())
 	if err != nil {
 		return err
 	}

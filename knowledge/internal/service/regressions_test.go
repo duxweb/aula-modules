@@ -299,28 +299,25 @@ func TestReconcileDocumentIndexFromSQL(t *testing.T) {
 	}
 }
 
-func TestBuildChunkHitUpdateSQLDialects(t *testing.T) {
-	pgSQL, pgArgs := buildChunkHitUpdateSQL("knowledge_chunks", "postgres", 3, []uint64{10, 20})
-	wantPG := "UPDATE knowledge_chunks SET hit_count = hit_count + $1 WHERE id IN ($2,$3)"
-	if pgSQL != wantPG {
-		t.Fatalf("postgres SQL = %q, want %q", pgSQL, wantPG)
+func TestTelemetryUpdatesCountersWithoutEditingChunks(t *testing.T) {
+	svc, base, _ := newFeatureTestService(t)
+	ctx := t.Context()
+	inserted, err := svc.Kit.DB().Use[model.Chunk]().Create(ctx, &model.Chunk{KnowledgeBaseID: base.ID, DocumentID: 1, Seq: 1, Content: "Policy"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(pgArgs) != 3 || pgArgs[0] != int64(3) || pgArgs[1] != uint64(10) || pgArgs[2] != uint64(20) {
-		t.Fatalf("postgres args = %#v", pgArgs)
+	before, err := svc.Kit.DB().Use[model.Chunk]().Where("ID", inserted.ID).First(ctx)
+	if err != nil || before == nil {
+		t.Fatalf("initial chunk: %v", err)
 	}
-
-	mySQL, myArgs := buildChunkHitUpdateSQL("knowledge_chunks", "mysql", 2, []uint64{5, 6})
-	wantMy := "UPDATE knowledge_chunks SET hit_count = hit_count + ? WHERE id IN (?,?)"
-	if mySQL != wantMy {
-		t.Fatalf("mysql SQL = %q, want %q", mySQL, wantMy)
+	ids := make([]uint64, 1200)
+	for i := range ids {
+		ids[i] = uint64(i + 1)
 	}
-	if len(myArgs) != 3 || myArgs[0] != int64(2) || myArgs[1] != uint64(5) || myArgs[2] != uint64(6) {
-		t.Fatalf("mysql args = %#v", myArgs)
-	}
-
-	sqliteSQL, _ := buildChunkHitUpdateSQL("knowledge_chunks", "sqlite", 1, []uint64{7})
-	if sqliteSQL != "UPDATE knowledge_chunks SET hit_count = hit_count + ? WHERE id IN (?)" {
-		t.Fatalf("sqlite SQL = %q", sqliteSQL)
+	svc.persistTelemetryBatch([]searchTelemetryEvent{{chunkIDs: ids}, {chunkIDs: ids}})
+	after, err := svc.Kit.DB().Use[model.Chunk]().Where("ID", inserted.ID).First(ctx)
+	if err != nil || after == nil || after.HitCount != 2 || !after.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Fatalf("counter update: %+v, %v", after, err)
 	}
 }
 

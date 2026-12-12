@@ -627,7 +627,10 @@ details .field{margin-top:14px}
       await new Promise(resolve => setTimeout(resolve, 1000))
       try {
         const response = await fetch(boot.statusURL, { cache: 'no-store', headers: { Accept: 'application/json' } })
-        if (response.ok && (await response.json()).data.state === expected) return true
+        if (!response.ok) continue
+        const { data } = await response.json()
+        if (data.state === 'ready') return 'done'
+        if (expected === 'installing' && data.state === expected && data.database_ready && data.admin_ready) return 'admin'
       } catch {}
     }
     return false
@@ -659,9 +662,14 @@ details .field{margin-top:14px}
       return
     }
     waiting('install.database.restartTitle', 'install.database.restart', 'admin')
-    if (await waitFor('installing')) { setBusy(db, false); show('admin') }
-    else { setBusy(db, false); show('database'); setError(db, t('install.common.timeout')) }
+    await resumeAfterRestart('installing')
   })
+
+  async function resumeAfterRestart(expected) {
+    const next = await waitFor(expected)
+    if (next) show(next)
+    else $('#wait-text').textContent = t('install.common.timeout')
+  }
 
   // ---- administrator form ----------------------------------------------
   const admin = $('#form-admin')
@@ -683,12 +691,14 @@ details .field{margin-top:14px}
       return
     }
     waiting('install.admin.restartTitle', 'install.admin.restart', 'done')
-    if (await waitFor('ready')) show('done')
-    else { setBusy(admin, false); show('admin'); setError(admin, t('install.common.timeout')) }
+    await resumeAfterRestart('ready')
   })
 
   translate()
-  show(boot.state === 'installing' ? 'admin' : 'database', undefined, false)
+  if (boot.state === 'installing') {
+    waiting('install.database.restartTitle', 'install.database.restart', 'admin')
+    void resumeAfterRestart('installing')
+  } else show('database', undefined, false)
 })()
 </script>
 </body>

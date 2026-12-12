@@ -23,7 +23,7 @@ type Module struct {
 func (Module) Name() string { return "knowledge" }
 
 func (module Module) Register(_ context.Context, kit *aula.Kit) error {
-	if err := kit.Models(model.KnowledgeBase{}, model.Document{}, model.Chunk{}, model.SearchLog{}); err != nil {
+	if err := kit.Models(model.KnowledgeBase{}, model.Document{}, model.Chunk{}, model.SearchLog{}, model.PendingCleanup{}); err != nil {
 		return err
 	}
 	state, err := service.New(kit, module.Parsers, module.IndexPath, module.Scopes...)
@@ -31,16 +31,18 @@ func (module Module) Register(_ context.Context, kit *aula.Kit) error {
 		return err
 	}
 	kit.RouteRegistry().Service(state, "aula.knowledge")
-	if err := kit.AddQueueWorker(aula.WorkerDefinition{Name: service.QueueKnowledge, Label: "Knowledge worker", LabelKey: "knowledge.queue.worker", Concurrency: 2}); err != nil {
-		return err
-	}
-	if err := kit.AddQueue(aula.QueueDefinition{Name: service.QueueKnowledge, Label: "Knowledge jobs", LabelKey: "knowledge.queue.name", Workers: []string{service.QueueKnowledge}, Retry: 2, TimeoutSec: 300}); err != nil {
+	if err := kit.AddWorkerQueue(
+		aula.QueueDefinition{Name: service.QueueKnowledge, Label: "Knowledge jobs", LabelKey: "knowledge.queue.name", Retry: 2, TimeoutSec: 300},
+		aula.WorkerDefinition{Name: service.QueueKnowledge, Label: "Knowledge worker", LabelKey: "knowledge.queue.worker", Concurrency: 2},
+	); err != nil {
 		return err
 	}
 	if err := state.RegisterJobs(); err != nil {
 		return err
 	}
-	moduleevent.Register(kit, state)
+	if err := moduleevent.Register(kit, state); err != nil {
+		return err
+	}
 	if parent, ok := kit.MenuRegistry().Lookup("ai"); ok && parent.Kind == menu.Directory {
 		if err := kit.Menus().Add(menu.Dir("knowledge.content", "Knowledge").LabelKey("knowledge.title").Icon("book-open-01").Parent("ai").Sort(25)); err != nil {
 			return err

@@ -103,12 +103,25 @@ func TestInstallCreatesFirstAdministratorAndStartsSession(t *testing.T) {
 		t.Fatalf("database setup state = %q, %v", state, err)
 	}
 
+	beforeRestart := serve(setupApp, http.MethodGet, "/api/admin/install/status", "", "")
+	if !bytes.Contains(beforeRestart.Body.Bytes(), []byte(`"database_ready":false`)) || !bytes.Contains(beforeRestart.Body.Bytes(), []byte(`"admin_ready":false`)) {
+		t.Fatalf("old instance announced readiness: %s", beforeRestart.Body)
+	}
+	early := serve(setupApp, http.MethodPost, completePath, `{"username":"admin","name":"Administrator","password":"long-and-secure-password"}`, "")
+	if early.Code != http.StatusConflict || !bytes.Contains(early.Body.Bytes(), []byte("restart")) {
+		t.Fatalf("premature completion = %d %s", early.Code, early.Body)
+	}
+	assertMissing("storage/install.lock")
 	if err := setupApp.Runa().Shutdown(ctx); err != nil {
 		t.Fatal(err)
 	}
 	app := newApp()
 	if err := app.Freeze(ctx); err != nil {
 		t.Fatal(err)
+	}
+	afterRestart := serve(app, http.MethodGet, "/api/admin/install/status", "", "")
+	if !bytes.Contains(afterRestart.Body.Bytes(), []byte(`"database_ready":true`)) || !bytes.Contains(afterRestart.Body.Bytes(), []byte(`"admin_ready":true`)) {
+		t.Fatalf("new instance did not announce readiness: %s", afterRestart.Body)
 	}
 	// A freshly loaded wizard and status polling must both see the next step.
 	for _, path := range []string{"/install", "/api/admin/install/status"} {

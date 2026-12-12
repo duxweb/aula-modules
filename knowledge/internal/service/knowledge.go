@@ -125,15 +125,31 @@ func (state *Service) Close() error {
 }
 
 func FromKit(kit *aula.Kit) (*Service, error) {
-	state, ok := kit.RouteRegistry().Services()["aula.knowledge"].(*Service)
+	state, ok := kit.RouteRegistry().LookupService[*Service]()
 	if !ok {
 		return nil, errors.New("knowledge: module state is unavailable")
 	}
 	return state, nil
 }
 
+func (state *Service) selectedBases(ctx context.Context) *oro.ModelQuery[model.KnowledgeBase] {
+	q := state.Kit.DB().Use[model.KnowledgeBase]()
+	ids, limited := contract.BaseSelection(ctx)
+	if !limited {
+		return q
+	}
+	if len(ids) == 0 {
+		return q.WhereRaw("1=0")
+	}
+	values := make([]any, len(ids))
+	for i, id := range ids {
+		values[i] = id
+	}
+	return q.Where(oro.Field("ID").In(values...))
+}
+
 func (state *Service) KnowledgeBase(ctx context.Context, id uint64) (*model.KnowledgeBase, error) {
-	value, err := state.Kit.DB().Use[model.KnowledgeBase]().Where("ID", id).First(ctx)
+	value, err := state.selectedBases(ctx).Where("ID", id).First(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -185,33 +201,26 @@ type DocumentTOC struct {
 }
 
 func (state *Service) GetTOC(ctx context.Context, input TOCInput) ([]DocumentTOC, error) {
-	q := state.Kit.DB().Use[model.Document]().Where("Enabled", true).Where("Status", "ready")
+	q := state.Kit.DB().Use[model.Document]().
+		Select("ID", "KnowledgeBaseID", "Title", "Filename", "SourceType", "ChunkCount", "CharCount", "TOC").
+		Where("Enabled", true).Where("Status", "ready")
 	if input.DocumentID > 0 {
 		q = q.Where("ID", input.DocumentID)
-	} else if input.KnowledgeBaseID > 0 {
+	}
+	if input.KnowledgeBaseID > 0 {
 		if _, err := state.KnowledgeBase(ctx, input.KnowledgeBaseID); err != nil {
 			return nil, err
 		}
 		q = q.Where("KnowledgeBaseID", input.KnowledgeBaseID)
-	} else {
-		bases, err := state.Kit.DB().Use[model.KnowledgeBase]().Where("Enabled", true).Get(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if len(bases) == 0 {
-			return []DocumentTOC{}, nil
-		}
-		ids := make([]any, 0, len(bases))
-		for _, b := range bases {
-			ids = append(ids, b.ID)
-		}
-		q = q.Where(oro.Field("KnowledgeBaseID").In(ids...))
+	} else if input.DocumentID == 0 {
+		bases := state.selectedBases(ctx).Select("ID").Where("Enabled", true)
+		q = q.WhereIn("KnowledgeBaseID", oro.Query(bases))
 	}
 	docs, err := q.OrderByDesc("ID").Limit(50).Get(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if input.DocumentID > 0 && len(docs) > 0 {
+	if input.DocumentID > 0 && input.KnowledgeBaseID == 0 && len(docs) > 0 {
 		if _, err := state.KnowledgeBase(ctx, docs[0].KnowledgeBaseID); err != nil {
 			return nil, err
 		}
@@ -260,7 +269,9 @@ func (state *Service) ReadDocument(ctx context.Context, input ReadInput) (*ReadO
 	if input.DocumentID == 0 {
 		return nil, errors.New("document_id is required")
 	}
-	doc, err := state.Kit.DB().Use[model.Document]().Where("ID", input.DocumentID).First(ctx)
+	doc, err := state.Kit.DB().Use[model.Document]().
+		Select("ID", "Title", "Filename", "Enabled", "KnowledgeBaseID", "SourceType", "ChunkCount", "Status").
+		Where("ID", input.DocumentID).First(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -269,6 +280,9 @@ func (state *Service) ReadDocument(ctx context.Context, input ReadInput) (*ReadO
 	}
 	if !doc.Enabled {
 		return nil, errors.New("document is disabled")
+	}
+	if doc.Status != "ready" {
+		return nil, errors.New("document is not ready")
 	}
 	if _, err := state.KnowledgeBase(ctx, doc.KnowledgeBaseID); err != nil {
 		return nil, err
@@ -288,7 +302,7 @@ func (state *Service) ReadDocument(ctx context.Context, input ReadInput) (*ReadO
 		end = start + 30
 	}
 	rows, err := state.Kit.DB().Use[model.Chunk]().
-		Where("DocumentID", doc.ID).
+		Where("DocumentID", doc.ID).Where("KnowledgeBaseID", doc.KnowledgeBaseID).Where("Enabled", true).
 		Where("Seq", ">=", start).
 		Where("Seq", "<=", end).
 		OrderBy("Seq").

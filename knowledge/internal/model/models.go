@@ -86,7 +86,10 @@ func (Document) Define(schema *oro.SchemaBuilder) {
 	schema.Field("Error").Text().Nullable()
 }
 
+const ChunkTable = "knowledge_chunks"
+
 type Chunk struct {
+	IndexPending string `json:"-"`
 	oro.Model
 	KnowledgeBaseID uint64 `json:"knowledge_base_id"`
 	DocumentID      uint64 `json:"document_id"`
@@ -100,7 +103,8 @@ type Chunk struct {
 }
 
 func (Chunk) Define(schema *oro.SchemaBuilder) {
-	schema.Table("knowledge_chunks")
+	schema.Table(ChunkTable)
+	schema.Field("IndexPending").String().Size(32).Default("")
 	schema.Field("KnowledgeBaseID").UnsignedBigInt().Index()
 	schema.Field("DocumentID").UnsignedBigInt().Index()
 	schema.Field("Seq").Int().Index()
@@ -130,4 +134,18 @@ func (SearchLog) Define(schema *oro.SchemaBuilder) {
 	schema.Field("TopScore").Float().Default(0)
 	schema.Field("DurationMS").BigInt().Default(0)
 	schema.Field("Source").String().Size(32).Default("api").Index()
+}
+
+// PendingCleanup survives interruptions between SQL deletion and external
+// cleanup. An empty StoragePath denotes the base's search index.
+type PendingCleanup struct {
+	oro.Model
+	KnowledgeBaseID uint64
+	StoragePath     string
+}
+
+func (PendingCleanup) Define(schema *oro.SchemaBuilder) {
+	schema.Table("knowledge_pending_cleanup")
+	schema.Field("KnowledgeBaseID").UnsignedBigInt().Index()
+	schema.Field("StoragePath").String().Size(512).Default("")
 }

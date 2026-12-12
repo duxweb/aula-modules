@@ -15,7 +15,9 @@ type statusInput struct{}
 
 type statusOutput struct {
 	Data struct {
-		State string `json:"state"`
+		State         string `json:"state"`
+		DatabaseReady bool   `json:"database_ready"`
+		AdminReady    bool   `json:"admin_ready"`
 	} `json:"data"`
 }
 
@@ -81,6 +83,8 @@ func Register(kit *aula.Kit) error {
 		}
 		result := &statusOutput{}
 		result.Data.State = string(state)
+		result.Data.DatabaseReady = kit.DB() != nil
+		result.Data.AdminReady = kit.HasHandler(contract.CreateAdmin.Name())
 		return result, nil
 	}).Name("install.status").Summary("Read installation state").SkipAuth().SkipPermission().SkipDoc()
 	route.Post[databaseInput, databaseOutput](admin, "/install/database", func(ctx *route.Context, input *databaseInput) (*databaseOutput, error) {
@@ -101,6 +105,9 @@ func Register(kit *aula.Kit) error {
 		return result, nil
 	}).Use(requireNotInstalled(manager)).Name("install.database.configure").Summary("Configure the project database").SkipAuth().SkipPermission().SkipDoc()
 	route.Post[administratorInput, administratorOutput](admin, "/install/complete", func(ctx *route.Context, input *administratorInput) (*administratorOutput, error) {
+		if kit.DB() == nil || !kit.HasHandler(contract.CreateAdmin.Name()) {
+			return nil, ctx.Error(http.StatusConflict, "Administrator setup is not ready. Wait for the application to restart.")
+		}
 		err := manager.Complete(ctx.Context(), func(ctx context.Context) error {
 			_, err := aula.Request(ctx, kit, contract.CreateAdmin, contract.CreateAdminInput{
 				Username: input.Username,

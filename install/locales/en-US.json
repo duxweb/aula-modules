@@ -58,7 +58,7 @@
   "install.done.description": "Your workspace is initialized and running. Sign in with the administrator account you just created.",
   "install.done.submit": "Go to sign in",
   "install.common.failed": "Request failed; check the details and try again",
-  "install.common.timeout": "Service did not restart in time; check the logs and refresh",
+  "install.common.timeout": "Your changes are saved. Restart the service if needed, then refresh this page.",
   "install.common.checking": "Checking…",
   "install.common.show": "Show",
   "install.common.hide": "Hide",

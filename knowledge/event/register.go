@@ -7,26 +7,23 @@ import (
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/knowledge/contract"
 	"github.com/duxweb/aula-modules/knowledge/internal/service"
-	"github.com/duxweb/runa/event"
 )
 
-func Register(kit *aula.Kit, state *service.Service) {
-	kit.Events().On(contract.ParserDrivers, func(context.Context, *event.EventOf[*contract.Parsers]) error { return nil }, event.ListenerName("knowledge.parser.defaults"), event.Meta("aula.source_only", true))
-	kit.Events().On(contract.ScopeDrivers, func(context.Context, *event.EventOf[*contract.Scopes]) error { return nil }, event.ListenerName("knowledge.scope.defaults"), event.Meta("aula.source_only", true))
-
-	_ = aula.Handle(kit, contract.BasesList, func(ctx context.Context, input contract.BasesListInput) ([]contract.BaseSummary, error) {
-		return state.ListBaseSummaries(ctx, input)
-	})
-	_ = aula.Handle(kit, contract.EnsureBase, func(ctx context.Context, input contract.EnsureBaseInput) (contract.BaseSummary, error) {
-		return state.EnsureBase(ctx, input)
-	})
-	_ = aula.Handle(kit, contract.UpsertText, func(ctx context.Context, input contract.UpsertTextInput) (contract.DocumentSummary, error) {
-		return state.UpsertExternalText(ctx, input)
-	})
-	_ = aula.Handle(kit, contract.DeleteExternal, func(ctx context.Context, input contract.DeleteExternalInput) (bool, error) {
-		return state.DeleteByExternalID(ctx, input)
-	})
-	_ = aula.Handle(kit, contract.Search, func(ctx context.Context, input contract.SearchInput) (contract.SearchResult, error) {
+func Register(kit *aula.Kit, state *service.Service) error {
+	kit.DeclareSourceEvents(contract.ParserDrivers, contract.ScopeDrivers)
+	if err := aula.Handle(kit, contract.BasesList, state.ListBaseSummaries); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, contract.EnsureBase, state.EnsureBase); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, contract.UpsertText, state.UpsertExternalText); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, contract.DeleteExternal, state.DeleteByExternalID); err != nil {
+		return err
+	}
+	return aula.Handle(kit, contract.Search, func(ctx context.Context, input contract.SearchInput) (contract.SearchResult, error) {
 		res, err := state.Search(ctx, service.SearchInput{
 			KnowledgeBaseID:  input.KnowledgeBaseID,
 			KnowledgeBaseIDs: input.KnowledgeBaseIDs,
@@ -84,6 +81,9 @@ func Boot(ctx context.Context, kit *aula.Kit) error {
 			return nil
 		}
 		return err
+	}
+	if err := state.RecoverCleanup(ctx); err != nil {
+		kit.Logger().WarnContext(ctx, "Knowledge cleanup pending", "error", err)
 	}
 	return state.RecoverStalledDocuments(ctx)
 }

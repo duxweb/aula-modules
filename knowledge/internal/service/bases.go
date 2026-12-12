@@ -1,10 +1,15 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/duxweb/aula-modules/knowledge/contract"
 	"github.com/duxweb/aula-modules/knowledge/internal/model"
@@ -137,35 +142,93 @@ func (state *Service) UpdateBase(ctx context.Context, id uint64, mutate func(*mo
 
 func (state *Service) DeleteBase(ctx context.Context, base *model.KnowledgeBase) error {
 	id := base.ID
-	_, err := state.Kit.DB().Use[model.KnowledgeBase]().Where("ID", id).Update(ctx, oro.Map{"Enabled": false})
-	if err != nil {
-		return err
-	}
-	documents, err := state.Kit.DB().Use[model.Document]().SelectHidden("StoragePath").Where("KnowledgeBaseID", id).Get(ctx)
-	if err != nil {
-		return err
-	}
-	disk, diskErr := state.Kit.Storage().Of(storage.DiskPrivate)
-	for _, document := range documents {
-		if document.StoragePath != "" && diskErr == nil && disk != nil {
-			_ = disk.Delete(ctx, document.StoragePath)
-		}
-	}
-	if state.Index != nil {
-		if err := state.Index.DeleteByField("base_id", strconv.FormatUint(id, 10)); err != nil {
+	return state.withBaseLock(ctx, id, func(ctx context.Context) error {
+		err := state.Kit.DB().Transaction(ctx, func(tx *oro.DB) error {
+			q := tx.Use[model.KnowledgeBase]().Where("ID", id)
+			current, err := q.LockForUpdate().First(ctx)
+			if err != nil || current == nil {
+				return err
+			}
+			pending := tx.Use[model.PendingCleanup]()
+			if _, err = pending.Create(ctx, &model.PendingCleanup{KnowledgeBaseID: id}); err != nil {
+				return err
+			}
+			docs := tx.Use[model.Document]().Select("ID").SelectHidden("StoragePath").Where("KnowledgeBaseID", id)
+			for batch, err := range docs.ChunkByIDSeq(ctx, 200) {
+				if err != nil {
+					return err
+				}
+				files := make([]*model.PendingCleanup, 0, len(batch))
+				for _, doc := range batch {
+					if doc.StoragePath != "" {
+						files = append(files, &model.PendingCleanup{KnowledgeBaseID: id, StoragePath: doc.StoragePath})
+					}
+				}
+				if len(files) > 0 {
+					if _, err = pending.CreateMany(ctx, files); err != nil {
+						return err
+					}
+				}
+			}
+			if _, err = tx.Use[model.Chunk]().Where("KnowledgeBaseID", id).Delete(ctx); err != nil {
+				return err
+			}
+			if _, err = tx.Use[model.Document]().Where("KnowledgeBaseID", id).Delete(ctx); err != nil {
+				return err
+			}
+			_, err = q.Delete(ctx)
+			return err
+		})
+		if err != nil {
 			return err
 		}
-	}
-	return state.Kit.DB().Transaction(ctx, func(tx *oro.DB) error {
-		if _, err := tx.Use[model.Chunk]().Where("KnowledgeBaseID", id).Delete(ctx); err != nil {
-			return err
+		done, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		if err = state.processCleanup(done, id); err != nil {
+			return fmt.Errorf("knowledge base deleted, external cleanup pending: %w", err)
 		}
-		if _, err := tx.Use[model.Document]().Where("KnowledgeBaseID", id).Delete(ctx); err != nil {
-			return err
-		}
-		_, err := tx.Use[model.KnowledgeBase]().Where("ID", id).Delete(ctx)
-		return err
+		return nil
 	})
+}
+
+// RecoverCleanup retries durable cleanup records on startup and scheduled sync.
+func (state *Service) RecoverCleanup(ctx context.Context) error {
+	return state.processCleanup(ctx, 0)
+}
+
+func (state *Service) processCleanup(ctx context.Context, id uint64) error {
+	records := state.Kit.DB().Use[model.PendingCleanup]().UsePrimary()
+	if id != 0 {
+		records = records.Where("KnowledgeBaseID", id)
+	}
+	for batch, err := range records.ChunkByIDSeq(ctx, 200) {
+		if err != nil {
+			return err
+		}
+		ids := make([]any, 0, len(batch))
+		for _, item := range batch {
+			if item.StoragePath == "" {
+				if state.Index != nil {
+					if err = state.Index.DeleteByField("base_id", strconv.FormatUint(item.KnowledgeBaseID, 10)); err != nil {
+						return err
+					}
+				}
+			} else {
+				disk, err := state.Kit.Storage().Of(storage.DiskPrivate)
+				if err != nil {
+					return err
+				}
+				if err = disk.Delete(ctx, item.StoragePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+			}
+			ids = append(ids, item.ID)
+		}
+		if _, err = state.Kit.DB().Use[model.PendingCleanup]().Where(oro.Field("ID").In(ids...)).Delete(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func baseToSummary(b *model.KnowledgeBase, docs, chunks, chars int64) contract.BaseSummary {
@@ -189,16 +252,9 @@ func baseToSummary(b *model.KnowledgeBase, docs, chunks, chars int64) contract.B
 }
 
 func (state *Service) ListBaseSummaries(ctx context.Context, input contract.BasesListInput) ([]contract.BaseSummary, error) {
-	q := state.Kit.DB().Use[model.KnowledgeBase]()
+	q := state.selectedBases(ctx).Select("ID", "Name", "Description", "Scope", "ScopeID", "Icon", "Color", "Enabled")
 	if input.EnabledOnly {
 		q = q.Where("Enabled", true)
-	}
-	if len(input.IDs) > 0 {
-		raw := make([]any, 0, len(input.IDs))
-		for _, id := range input.IDs {
-			raw = append(raw, id)
-		}
-		q = q.Where(oro.Field("ID").In(raw...))
 	}
 	if scope := strings.TrimSpace(input.Scope); scope != "" {
 		q = q.Where("Scope", scope)
@@ -213,50 +269,54 @@ func (state *Service) ListBaseSummaries(ctx context.Context, input contract.Base
 	if scopeID := strings.TrimSpace(input.ScopeID); scopeID != "" {
 		q = q.Where("ScopeID", scopeID)
 	}
-	bases, err := q.OrderByDesc("ID").Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(bases) == 0 {
-		return []contract.BaseSummary{}, nil
-	}
-	baseIDs := make([]any, 0, len(bases))
-	for _, b := range bases {
-		baseIDs = append(baseIDs, b.ID)
-	}
-	rows, err := state.Kit.DB().Table("knowledge_documents").
-		Select(
-			"knowledge_base_id",
-			oro.Raw("COUNT(*) AS doc_count"),
-			oro.Raw("COALESCE(SUM(chunk_count), 0) AS chunk_count"),
-			oro.Raw("COALESCE(SUM(char_count), 0) AS char_count"),
-		).
-		Where(oro.Field("knowledge_base_id").In(baseIDs...)).
-		GroupBy("knowledge_base_id").
-		Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	type stat struct{ docs, chunks, chars int64 }
-	stats := make(map[uint64]*stat, len(rows))
-	for _, row := range rows {
-		id := parseUint64Val(row["knowledge_base_id"])
-		if id == 0 {
-			continue
+	var bases []*model.KnowledgeBase
+	if len(input.IDs) > 0 {
+		byID, err := q.LoadByKeys(ctx, "ID", input.IDs, func(b *model.KnowledgeBase) uint64 { return b.ID })
+		if err != nil {
+			return nil, err
 		}
-		stats[id] = &stat{
-			docs:   parseInt64Val(row["doc_count"]),
-			chunks: parseInt64Val(row["chunk_count"]),
-			chars:  parseInt64Val(row["char_count"]),
+		bases = make([]*model.KnowledgeBase, 0, len(byID))
+		for _, b := range byID {
+			bases = append(bases, &b)
 		}
+		slices.SortFunc(bases, func(a, b *model.KnowledgeBase) int { return cmp.Compare(b.ID, a.ID) })
+	} else {
+		var err error
+		bases, err = q.OrderByDesc("ID").Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	type totals struct {
+		KnowledgeBaseID uint64
+		DocCount        int64
+		ChunkCount      int64
+		CharCount       int64
 	}
 	out := make([]contract.BaseSummary, 0, len(bases))
-	for _, b := range bases {
-		s := stats[b.ID]
-		if s == nil {
-			s = &stat{}
+	for batch := range slices.Chunk(bases, 500) {
+		ids := make([]any, len(batch))
+		for i, b := range batch {
+			ids[i] = b.ID
 		}
-		out = append(out, baseToSummary(b, s.docs, s.chunks, s.chars))
+		rows, err := state.Kit.DB().Table("knowledge_documents").
+			Select("knowledge_base_id", oro.Count("*").As("doc_count"),
+				oro.Raw("COALESCE(SUM(chunk_count), 0) AS chunk_count"),
+				oro.Raw("COALESCE(SUM(char_count), 0) AS char_count")).
+			Where(oro.Field("knowledge_base_id").In(ids...)).
+			GroupBy("knowledge_base_id").
+			MapTo[totals]().Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		stats := make(map[uint64]totals, len(rows))
+		for _, row := range rows {
+			stats[row.KnowledgeBaseID] = *row
+		}
+		for _, b := range batch {
+			values := stats[b.ID]
+			out = append(out, baseToSummary(b, values.DocCount, values.ChunkCount, values.CharCount))
+		}
 	}
 	return out, nil
 }
@@ -267,59 +327,3 @@ type WriteError struct{ Cause error }
 func (err *WriteError) Error() string    { return err.Cause.Error() }
 func (err *WriteError) Unwrap() error    { return err.Cause }
 func (err *WriteError) ErrorStatus() int { return 400 }
-
-func parseInt64Val(v any) int64 {
-	switch x := v.(type) {
-	case int64:
-		return x
-	case int:
-		return int64(x)
-	case uint64:
-		return int64(x)
-	case float64:
-		return int64(x)
-	case []byte:
-		if n, err := strconv.ParseInt(string(x), 10, 64); err == nil {
-			return n
-		}
-		if f, err := strconv.ParseFloat(string(x), 64); err == nil {
-			return int64(f)
-		}
-	case string:
-		if n, err := strconv.ParseInt(x, 10, 64); err == nil {
-			return n
-		}
-		if f, err := strconv.ParseFloat(x, 64); err == nil {
-			return int64(f)
-		}
-	}
-	return 0
-}
-
-func parseUint64Val(v any) uint64 {
-	switch x := v.(type) {
-	case uint64:
-		return x
-	case int64:
-		if x > 0 {
-			return uint64(x)
-		}
-	case int:
-		if x > 0 {
-			return uint64(x)
-		}
-	case float64:
-		if x > 0 {
-			return uint64(x)
-		}
-	case []byte:
-		if n, err := strconv.ParseUint(string(x), 10, 64); err == nil {
-			return n
-		}
-	case string:
-		if n, err := strconv.ParseUint(x, 10, 64); err == nil {
-			return n
-		}
-	}
-	return 0
-}

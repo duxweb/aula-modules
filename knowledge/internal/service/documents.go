@@ -1374,31 +1374,50 @@ func (state *Service) UpdateChunk(ctx context.Context, chunkID uint64, headingPa
 		ch.Enabled = *enabled
 	}
 	ch.CharCount = utf8.RuneCountInString(ch.Content) + utf8.RuneCountInString(ch.Answer)
-	if _, err := state.Kit.DB().Use[model.Chunk]().Where("ID", ch.ID).Update(ctx, oro.Map{
-		"HeadingPath": ch.HeadingPath,
-		"Content":     ch.Content,
-		"Answer":      ch.Answer,
-		"CharCount":   ch.CharCount,
-		"Enabled":     ch.Enabled,
-	}); err != nil {
+	ch.IndexPending, err = newDocumentID()
+	if err != nil {
 		return nil, err
 	}
-	_ = state.refreshDocumentStats(ctx, ch.DocumentID)
-	if state.Index != nil {
-		_ = state.withBaseLock(ctx, ch.KnowledgeBaseID, func(callCtx context.Context) error {
-			if !ch.Enabled {
-				_ = state.Index.DeleteChunk(ch.ID)
-			} else if doc, err := state.Kit.DB().Use[model.Document]().Where("ID", ch.DocumentID).First(callCtx); err == nil && doc != nil && doc.Enabled && doc.Status == "ready" {
-				if base, err := state.KnowledgeBaseAny(callCtx, ch.KnowledgeBaseID); err == nil && base.Enabled {
-					t := doc.Title
-					if t == "" {
-						t = doc.Filename
-					}
-					_ = state.Index.IndexChunks([]*model.Chunk{ch}, base.Scope, base.ScopeID, t, doc.SourceType, ParseDocumentTags(doc.Tags)...)
-				}
-			}
-			return nil
+	err = state.withBaseLock(ctx, ch.KnowledgeBaseID, func(ctx context.Context) error {
+		n, err := state.Kit.DB().Use[model.Chunk]().Where("ID", ch.ID).Update(ctx, oro.Map{
+			"HeadingPath": ch.HeadingPath, "Content": ch.Content, "Answer": ch.Answer, "CharCount": ch.CharCount, "Enabled": ch.Enabled, "IndexPending": ch.IndexPending,
 		})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrChunkNotFound
+		}
+		if err = state.refreshDocumentStats(ctx, ch.DocumentID); err != nil {
+			return err
+		}
+		if state.Index == nil {
+			return nil
+		}
+		doc, err := state.Kit.DB().Use[model.Document]().UsePrimary().Where("ID", ch.DocumentID).First(ctx)
+		if err != nil {
+			return err
+		}
+		base, err := state.Kit.DB().Use[model.KnowledgeBase]().UsePrimary().Where("ID", ch.KnowledgeBaseID).First(ctx)
+		if err != nil {
+			return err
+		}
+		if !ch.Enabled || doc == nil || !doc.Enabled || doc.Status != "ready" || base == nil || !base.Enabled {
+			err = state.Index.DeleteChunk(ch.ID)
+		} else {
+			title := doc.Title
+			if title == "" {
+				title = doc.Filename
+			}
+			err = state.Index.IndexChunks([]*model.Chunk{ch}, base.Scope, base.ScopeID, title, doc.SourceType, ParseDocumentTags(doc.Tags)...)
+		}
+		if err != nil {
+			return fmt.Errorf("chunk saved, index update pending: %w", err)
+		}
+		return state.acknowledgeIndex(ctx, ch)
+	})
+	if err != nil {
+		return nil, err
 	}
 	return ch, nil
 }
