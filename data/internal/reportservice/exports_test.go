@@ -281,17 +281,17 @@ func TestKeysetExportParityAndSnapshotLRUCache(t *testing.T) {
 	}
 
 	// Verify snapshot LRU cache bounds at maxSnapshotCacheEntries (16).
-	cache := newSnapshotLRUCache(16)
+	cache := new(Service).snapshotCache()
 	for i := uint64(1); i <= 20; i++ {
-		cache.put(snapshotCacheKey{id: i, updatedAt: int64(i)}, &aula.ReportResult{Total: int64(i)})
+		cache.Set(snapshotCacheKey{id: i, updatedAt: int64(i)}, &aula.ReportResult{Total: int64(i)})
 	}
-	if len(cache.items) != 16 {
-		t.Fatalf("expected LRU cache size capped at 16, got %d", len(cache.items))
+	if cache.Len() != 16 {
+		t.Fatalf("expected LRU cache size capped at 16, got %d", cache.Len())
 	}
-	if _, ok := cache.get(snapshotCacheKey{id: 1, updatedAt: 1}); ok {
+	if _, ok := cache.Get(snapshotCacheKey{id: 1, updatedAt: 1}); ok {
 		t.Fatal("expected oldest entry (id=1) to be evicted")
 	}
-	if v, ok := cache.get(snapshotCacheKey{id: 20, updatedAt: 20}); !ok || v.Total != 20 {
+	if v, ok := cache.Get(snapshotCacheKey{id: 20, updatedAt: 20}); !ok || v.Total != 20 {
 		t.Fatalf("expected newest entry (id=20) to hit, got ok=%v v=%+v", ok, v)
 	}
 }

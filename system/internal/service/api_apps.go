@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -30,8 +31,9 @@ type cachedAPIApp struct {
 type APIAppService struct {
 	kit *aula.Kit
 
-	mu    sync.RWMutex
-	cache map[string]cachedAPIApp
+	mu         sync.RWMutex
+	cache      map[string]cachedAPIApp
+	generation uint64
 }
 
 func NewAPIApps(kit *aula.Kit) (*APIAppService, error) {
@@ -43,6 +45,7 @@ func NewAPIApps(kit *aula.Kit) (*APIAppService, error) {
 
 func (s *APIAppService) Invalidate(appKey string) {
 	s.mu.Lock()
+	s.generation++
 	if appKey == "" {
 		s.cache = make(map[string]cachedAPIApp)
 	} else {
@@ -51,7 +54,13 @@ func (s *APIAppService) Invalidate(appKey string) {
 	s.mu.Unlock()
 }
 
-func (s *APIAppService) putCache(appKey string, entry cachedAPIApp, now time.Time) {
+func (s *APIAppService) putCache(appKey string, entry cachedAPIApp, now time.Time, generation uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// A read started before a revocation must never repopulate invalidated credentials.
+	if s.generation != generation {
+		return
+	}
 	if _, exists := s.cache[appKey]; exists {
 		s.cache[appKey] = entry
 		return
@@ -82,6 +91,21 @@ func (s *APIAppService) putCache(appKey string, entry cachedAPIApp, now time.Tim
 	s.cache[appKey] = entry
 }
 
+func cloneAPIApp(value *aula.APIApp) *aula.APIApp {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+	copied.AllowedOrigins = slices.Clone(value.AllowedOrigins)
+	copied.AllowedIPs = slices.Clone(value.AllowedIPs)
+	copied.Scopes = slices.Clone(value.Scopes)
+	if value.ExpiresAt != nil {
+		expiry := *value.ExpiresAt
+		copied.ExpiresAt = &expiry
+	}
+	return &copied
+}
+
 // ResolveApp implements aula.APIAppResolver with a short-lived cache for high-QPS /api traffic.
 func (s *APIAppService) ResolveApp(ctx context.Context, appKey string) (*aula.APIApp, error) {
 	appKey = strings.TrimSpace(appKey)
@@ -90,24 +114,19 @@ func (s *APIAppService) ResolveApp(ctx context.Context, appKey string) (*aula.AP
 	}
 	now := time.Now()
 	s.mu.RLock()
-	if hit, ok := s.cache[appKey]; ok && now.Before(hit.expiresAt) {
-		s.mu.RUnlock()
-		if hit.app == nil {
-			return nil, nil
-		}
-		copied := *hit.app
-		return &copied, nil
-	}
+	hit, ok := s.cache[appKey]
+	generation := s.generation
 	s.mu.RUnlock()
+	if ok && now.Before(hit.expiresAt) {
+		return cloneAPIApp(hit.app), nil
+	}
 
-	row, err := s.kit.DB().Use[model.APIApp]().SelectHidden("SecretCiphertext").Where("AppKey", appKey).First(ctx)
+	row, err := s.kit.DB().Use[model.APIApp]().UsePrimary().SelectHidden("SecretCiphertext").Where("AppKey", appKey).First(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if row == nil {
-		s.mu.Lock()
-		s.putCache(appKey, cachedAPIApp{app: nil, expiresAt: now.Add(apiAppNegativeCacheTTL)}, now)
-		s.mu.Unlock()
+		s.putCache(appKey, cachedAPIApp{expiresAt: now.Add(apiAppNegativeCacheTTL)}, now, generation)
 		return nil, nil
 	}
 	plainSecret := strings.TrimSpace(row.SecretCiphertext)
@@ -123,11 +142,8 @@ func (s *APIAppService) ResolveApp(ctx context.Context, appKey string) (*aula.AP
 		Scopes:         parseStringList(row.Scopes),
 		ExpiresAt:      row.ExpiresAt,
 	}
-	s.mu.Lock()
-	s.putCache(appKey, cachedAPIApp{app: resolved, expiresAt: now.Add(apiAppCacheTTL)}, now)
-	s.mu.Unlock()
-	copied := *resolved
-	return &copied, nil
+	s.putCache(appKey, cachedAPIApp{app: resolved, expiresAt: now.Add(apiAppCacheTTL)}, now, generation)
+	return cloneAPIApp(resolved), nil
 }
 
 type APIAppInput struct {
@@ -348,9 +364,9 @@ func (s *APIAppService) Delete(ctx context.Context, id uint64) error {
 	return nil
 }
 
-func (s *APIAppService) Requests7dByApp(ctx context.Context) map[string]int64 {
+func (s *APIAppService) Requests7dByApp(ctx context.Context, keys ...string) map[string]int64 {
 	counts := make(map[string]int64)
-	if s.kit == nil || s.kit.Stats() == nil {
+	if len(keys) == 0 || s.kit == nil || s.kit.Stats() == nil {
 		return counts
 	}
 	from := time.Now().AddDate(0, 0, -6).Format("2006-01-02")
@@ -358,6 +374,7 @@ func (s *APIAppService) Requests7dByApp(ctx context.Context) map[string]int64 {
 		Domain:      "api",
 		Metric:      "request",
 		Dim:         "app",
+		DimValues:   keys,
 		Granularity: aula.StatDay,
 		From:        from,
 	})

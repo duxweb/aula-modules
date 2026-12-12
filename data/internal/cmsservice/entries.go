@@ -82,14 +82,8 @@ func (s *Service) SaveSingleton(ctx context.Context, slug string, in EntryInput)
 func (s *Service) Submit(ctx context.Context, slug, ip string, data map[string]any) (*model.Entry, error) {
 	return s.writeEntry(ctx, slug, 0, EntryInput{Data: data}, false, true, ip)
 }
-func entryStatuses(kind string) []string {
-	if kind == "form" {
-		return []string{"pending", "processed", "ignored"}
-	}
-	return []string{"published", "draft", "archived"}
-}
 func validStatus(c *model.Collection, status string) bool {
-	return slices.Contains(entryStatuses(c.Kind), status)
+	return slices.Contains(model.EntryStatuses(c.Kind), status)
 }
 func entryTitle(c *model.Collection, data model.Document) string {
 	v := data[c.TitleField]
@@ -447,6 +441,9 @@ func (s *Service) writeEntry(ctx context.Context, slug string, id uint64, in Ent
 		if e = s.project(ctx, tx, c, saved); e != nil {
 			return e
 		}
+		if e = s.retireUploads(ctx, tx, c.ID, before.Data, saved.Data); e != nil {
+			return e
+		}
 		if e = s.entryCommitted(ctx, tx, c, saved, event, public); e != nil {
 			return e
 		}
@@ -528,6 +525,9 @@ func (s *Service) DeleteEntry(ctx context.Context, slug string, id uint64) error
 			return e
 		}
 		if _, e = q.Delete(ctx); e != nil {
+			return e
+		}
+		if e = s.retireUploads(ctx, tx, c.ID, row.Data, nil); e != nil {
 			return e
 		}
 		return s.entryCommitted(ctx, tx, c, row, datacontract.CMSEntryDeletedEvent, false)

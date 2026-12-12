@@ -1,4 +1,4 @@
-package cmsservice
+package event
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/duxweb/aula"
+	"github.com/duxweb/aula-modules/data/internal/cmsservice"
 	"github.com/duxweb/aula-modules/data/internal/model"
 	"github.com/duxweb/aula/setup"
 	"github.com/duxweb/runa/auth"
@@ -28,7 +29,7 @@ func TestCollectionReportRelations(t *testing.T) {
 	if err := app.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := RegisterEcosystem(kit); err != nil {
+	if err := registerCollections(kit, cmsservice.New(kit)); err != nil {
 		t.Fatal(err)
 	}
 	authors, err := db.Use[model.Collection]().Create(ctx, &model.Collection{CollectionInput: model.CollectionInput{Slug: "authors", Name: "Authors", Kind: "collection", Enabled: new(true), ReportEnabled: new(true), Fields: model.Fields{

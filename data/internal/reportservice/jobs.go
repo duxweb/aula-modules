@@ -25,6 +25,19 @@ func reportScheduleKey(id uint64) string {
 	return "report:snapshot:" + strconv.FormatUint(id, 10)
 }
 
+type reportTask struct {
+	spec    aula.ScheduledTask
+	handler aula.TaskHandler
+}
+
+func (s *Service) maintenanceTasks() []reportTask {
+	return []reportTask{
+		{aula.ScheduledTask{Key: "data.report.snapshots.cleanup", DefaultJobKey: "report:snapshots.cleanup", DefaultQueue: "data", Label: "Clean report snapshots", LabelKey: "report.task.snapshotCleanup", DefaultCron: "15 3 * * *"}, func(ctx context.Context, _ map[string]any) error { return s.CleanupSnapshots(ctx) }},
+		{aula.ScheduledTask{Key: "data.report.exports.cleanup", DefaultJobKey: "report:exports.cleanup", DefaultQueue: "data", Label: "Clean expired exports", LabelKey: "report.task.exportCleanup", DefaultCron: "30 3 * * *"}, func(ctx context.Context, _ map[string]any) error { return s.cleanupExports(ctx) }},
+		{aula.ScheduledTask{Key: "data.report.exports.recover", DefaultJobKey: "report:exports.recover", DefaultQueue: "data", Label: "Recover stalled exports", LabelKey: "report.task.exportRecover", DefaultCron: "*/5 * * * *"}, func(ctx context.Context, _ map[string]any) error { return s.RecoverExports(ctx) }},
+	}
+}
+
 func (s *Service) RegisterJobs() error {
 	k := s.Kit
 	// Keep the durable generation handler separate from administrator-created subscriptions.
@@ -36,10 +49,7 @@ func (s *Service) RegisterJobs() error {
 		return s.generateExport(ctx, id)
 	}, task.Meta("aula.internal", true))
 	idParam := aula.ScheduledTaskParam{Name: "report_id", Label: "Report ID", Required: true}
-	for _, entry := range []struct {
-		spec    aula.ScheduledTask
-		handler aula.TaskHandler
-	}{
+	tasks := []reportTask{
 		{aula.ScheduledTask{Key: "data.report.snapshot", Label: "Generate report snapshot", LabelKey: "report.task.snapshot", RunAsAdministrator: true, Params: []aula.ScheduledTaskParam{idParam}}, func(ctx context.Context, p map[string]any) error {
 			id, err := paramID(p, "report_id")
 			if err != nil {
@@ -94,11 +104,11 @@ func (s *Service) RegisterJobs() error {
 			_, _, err = s.Export(ctx, ExportInput{QueryInput: QueryInput{ReportID: id}, Format: format, Async: true})
 			return err
 		}},
-		{aula.ScheduledTask{Key: "data.report.snapshots.cleanup", Label: "Clean report snapshots", LabelKey: "report.task.snapshotCleanup", DefaultCron: "15 3 * * *"}, func(ctx context.Context, _ map[string]any) error { return s.CleanupSnapshots(ctx) }},
-		{aula.ScheduledTask{Key: "data.report.exports.cleanup", Label: "Clean expired exports", LabelKey: "report.task.exportCleanup", DefaultCron: "30 3 * * *"}, func(ctx context.Context, _ map[string]any) error { return s.cleanupExports(ctx) }},
-		{aula.ScheduledTask{Key: "data.report.exports.recover", Label: "Recover stalled exports", LabelKey: "report.task.exportRecover", DefaultCron: "*/5 * * * *"}, func(ctx context.Context, _ map[string]any) error { return s.RecoverExports(ctx) }},
-	} {
-		entry.spec.DefaultQueue = "data"
+	}
+	for _, entry := range append(tasks, s.maintenanceTasks()...) {
+		if entry.spec.DefaultQueue == "" {
+			entry.spec.DefaultQueue = "data"
+		}
 		if err := k.AddScheduledTask(entry.spec, entry.handler); err != nil {
 			return err
 		}
@@ -177,12 +187,8 @@ func (s *Service) deleteReportSchedule(ctx context.Context, id uint64) error {
 // in the system's unified scheduled job registry.
 func (s *Service) SyncSchedules(ctx context.Context) error {
 	var failures error
-	for _, job := range []aula.ManagedScheduledJob{
-		{Key: "report:snapshots.cleanup", Name: "Clean report snapshots", TaskKey: "data.report.snapshots.cleanup", CronExpr: "15 3 * * *", Mode: "queue", Queue: "data", Enabled: true, PreserveSchedule: true},
-		{Key: "report:exports.cleanup", Name: "Clean expired exports", TaskKey: "data.report.exports.cleanup", CronExpr: "30 3 * * *", Mode: "queue", Queue: "data", Enabled: true, PreserveSchedule: true},
-		{Key: "report:exports.recover", Name: "Recover stalled exports", TaskKey: "data.report.exports.recover", CronExpr: "*/5 * * * *", Mode: "queue", Queue: "data", Enabled: true, PreserveSchedule: true},
-	} {
-		failures = errors.Join(failures, s.Kit.UpsertScheduledJob(ctx, job))
+	for _, entry := range s.maintenanceTasks() {
+		failures = errors.Join(failures, s.Kit.EnsureScheduledJob(ctx, entry.spec))
 	}
 	if s.Kit.DB() == nil {
 		return failures

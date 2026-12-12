@@ -2,8 +2,8 @@ package service
 
 import (
 	"context"
+	"slices"
 	"strings"
-	"time"
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/system/internal/model"
@@ -23,60 +23,24 @@ func (s *StatsStore) FlushStats(ctx context.Context, deltas []aula.StatDelta) er
 	if s == nil || s.kit == nil || s.kit.DB() == nil || len(deltas) == 0 {
 		return nil
 	}
-	now := time.Now()
-	return s.kit.DB().Transaction(ctx, func(tx *oro.DB) error {
-		for _, d := range deltas {
-			existing, err := tx.Use[model.StatBucket]().
-				Where("Domain", d.Domain).
-				Where("Metric", d.Metric).
-				Where("Dim", d.Dim).
-				Where("DimValue", d.DimValue).
-				Where("Granularity", d.Granularity).
-				Where("Bucket", d.Bucket).
-				First(ctx)
-			if err != nil {
-				return err
+	db := s.kit.DB()
+	dialect, err := db.Dialect()
+	if err != nil {
+		return err
+	}
+	conflict := statConflict(dialect, db.TableName("system_stats"))
+	return db.Transaction(ctx, func(tx *oro.DB) error {
+		// Keep the number of parameters below SQLite's historical limit.
+		for batch := range slices.Chunk(deltas, 64) {
+			rows := make([]*model.StatBucket, 0, len(batch))
+			for _, d := range batch {
+				rows = append(rows, &model.StatBucket{
+					Domain: d.Domain, Metric: d.Metric, Dim: d.Dim, DimValue: d.DimValue,
+					Granularity: d.Granularity, Bucket: d.Bucket, PV: d.PV, UV: d.UV,
+					SumValue: d.SumValue, MinValue: d.MinValue, MaxValue: d.MaxValue, ValuePresent: d.HasValue,
+				})
 			}
-			if existing == nil {
-				row := &model.StatBucket{
-					Domain:      d.Domain,
-					Metric:      d.Metric,
-					Dim:         d.Dim,
-					DimValue:    d.DimValue,
-					Granularity: d.Granularity,
-					Bucket:      d.Bucket,
-					PV:          d.PV,
-					UV:          d.UV,
-					SumValue:    d.SumValue,
-					MinValue:    d.MinValue,
-					MaxValue:    d.MaxValue,
-					UpdatedAt:   now,
-				}
-				if _, err := tx.Use[model.StatBucket]().Create(ctx, row); err != nil {
-					return err
-				}
-				continue
-			}
-			minVal := existing.MinValue
-			maxVal := existing.MaxValue
-			sumVal := existing.SumValue
-			if d.HasValue {
-				sumVal += d.SumValue
-				if minVal == 0 || (d.MinValue > 0 && d.MinValue < minVal) {
-					minVal = d.MinValue
-				}
-				if d.MaxValue > maxVal {
-					maxVal = d.MaxValue
-				}
-			}
-			if _, err := tx.Use[model.StatBucket]().Where("ID", existing.ID).Update(ctx, oro.Map{
-				"PV":        existing.PV + d.PV,
-				"UV":        existing.UV + d.UV,
-				"SumValue":  sumVal,
-				"MinValue":  minVal,
-				"MaxValue":  maxVal,
-				"UpdatedAt": now,
-			}); err != nil {
+			if _, err := tx.Use[model.StatBucket]().UpsertMany(ctx, rows, conflict); err != nil {
 				return err
 			}
 		}
@@ -84,11 +48,37 @@ func (s *StatsStore) FlushStats(ctx context.Context, deltas []aula.StatDelta) er
 	})
 }
 
+// Only conflict expressions differ between dialects. Use the stored counters
+// at write time so simultaneous flushes from different nodes cannot lose hits.
+func statConflict(d oro.Dialect, table string) oro.WriteOption {
+	quote := d.QuoteIdent
+	old := func(col string) string { return quote(table) + "." + quote(col) }
+	incoming := func(col string) string {
+		if oro.IsMySQL(d.Name()) {
+			return "VALUES(" + quote(col) + ")"
+		}
+		return "excluded." + quote(col)
+	}
+	add := func(col string) oro.RawExpr { return oro.Raw(old(col) + " + " + incoming(col)) }
+	has, added := old("value_present"), incoming("value_present")
+	extreme := func(col, op string) oro.RawExpr {
+		v, n := old(col), incoming(col)
+		return oro.Raw("CASE WHEN " + added + " AND (NOT " + has + " OR " + n + op + v + ") THEN " + n + " ELSE " + v + " END")
+	}
+	// Oro orders assignments by column. value_present must follow both
+	// extrema because MySQL evaluates assignments from left to right.
+	return oro.ConflictBy("Domain", "Metric", "Dim", "DimValue", "Granularity", "Bucket").UpdateMap(oro.Map{
+		"PV": add("pv"), "UV": add("uv"), "SumValue": add("sum_value"),
+		"MinValue": extreme("min_value", " < "), "MaxValue": extreme("max_value", " > "),
+		"ValuePresent": oro.Raw(has + " OR " + added), "UpdatedAt": oro.Raw(incoming("updated_at")),
+	})
+}
+
 func (s *StatsStore) QueryStats(ctx context.Context, q aula.StatQuery) ([]aula.StatPoint, error) {
 	if s == nil || s.kit == nil || s.kit.DB() == nil {
 		return nil, nil
 	}
-	query := s.kit.DB().Use[model.StatBucket]()
+	query := s.kit.DB().Use[model.StatBucket]().UsePrimary()
 	if q.Domain != "" {
 		query = query.Where("Domain", q.Domain)
 	}
@@ -101,6 +91,13 @@ func (s *StatsStore) QueryStats(ctx context.Context, q aula.StatQuery) ([]aula.S
 	if q.DimValue != "" {
 		query = query.Where("DimValue", q.DimValue)
 	}
+	if len(q.DimValues) > 0 {
+		values := make([]any, len(q.DimValues))
+		for i, v := range q.DimValues {
+			values[i] = v
+		}
+		query = query.Where(oro.Field("DimValue").In(values...))
+	}
 	gran := strings.TrimSpace(q.Granularity)
 	if gran == "" {
 		gran = aula.StatDay
@@ -112,7 +109,7 @@ func (s *StatsStore) QueryStats(ctx context.Context, q aula.StatQuery) ([]aula.S
 	if q.To != "" {
 		query = query.Where("Bucket", "<=", q.To)
 	}
-	query = query.OrderBy("Bucket").OrderByDesc("PV")
+	query = query.OrderBy("Bucket").OrderByDesc("PV").OrderBy("DimValue").OrderBy("Domain").OrderBy("Metric").OrderBy("Dim")
 	if q.Limit > 0 {
 		query = query.Limit(q.Limit)
 	}
@@ -120,6 +117,29 @@ func (s *StatsStore) QueryStats(ctx context.Context, q aula.StatQuery) ([]aula.S
 	if err != nil {
 		return nil, err
 	}
+	return statPoints(rows), nil
+}
+
+// QueryStatKeys fetches only out-of-page buckets with a live delta.
+func (s *StatsStore) QueryStatKeys(ctx context.Context, keys []aula.StatPoint) ([]aula.StatPoint, error) {
+	var points []aula.StatPoint
+	for batch := range slices.Chunk(keys, 100) {
+		conds := make([]oro.Condition, 0, len(batch))
+		for _, k := range batch {
+			conds = append(conds, oro.And(oro.Field("Domain").Eq(k.Domain), oro.Field("Metric").Eq(k.Metric),
+				oro.Field("Dim").Eq(k.Dim), oro.Field("DimValue").Eq(k.DimValue),
+				oro.Field("Granularity").Eq(k.Granularity), oro.Field("Bucket").Eq(k.Bucket)))
+		}
+		rows, err := s.kit.DB().Use[model.StatBucket]().UsePrimary().Where(oro.Or(conds...)).Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		points = append(points, statPoints(rows)...)
+	}
+	return points, nil
+}
+
+func statPoints(rows []*model.StatBucket) []aula.StatPoint {
 	out := make([]aula.StatPoint, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, aula.StatPoint{
@@ -134,9 +154,10 @@ func (s *StatsStore) QueryStats(ctx context.Context, q aula.StatQuery) ([]aula.S
 			SumValue:    row.SumValue,
 			MinValue:    row.MinValue,
 			MaxValue:    row.MaxValue,
+			HasValue:    row.ValuePresent,
 		})
 	}
-	return out, nil
+	return out
 }
 
 func (s *StatsStore) PruneStats(ctx context.Context, granularity, beforeBucket string) (int64, error) {

@@ -2,7 +2,6 @@ package event
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/duxweb/aula"
 	systemContract "github.com/duxweb/aula-modules/system/contract"
@@ -13,7 +12,20 @@ import (
 	"github.com/duxweb/runa/event"
 )
 
-func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages, dicts *service.Dictionaries, notices *service.Notices, ops *service.OpsService) error {
+func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages, dicts *service.Dictionaries, notices *service.Notices, ops *service.OpsService, svc *service.Service) error {
+	if err := aula.Handle(kit, aula.ReportAdminIdentity, svc.ReportAdministrator); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, systemContract.CreateAdmin, svc.CreateFirstAdmin); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, systemContract.AdminPermissions, func(ctx context.Context, input systemContract.AdminPermissionsInput) (systemContract.AdminPermissionsOutput, error) {
+		permissions, err := svc.PermissionsFor(ctx, input.AdminID)
+		return systemContract.AdminPermissionsOutput{Permissions: permissions}, err
+	}); err != nil {
+		return err
+	}
+
 	if ops != nil {
 		if err := aula.Handle(kit, aula.ScheduleUpsert, func(ctx context.Context, job aula.ManagedScheduledJob) (bool, error) {
 			_, err := ops.UpsertManagedJob(ctx, job)
@@ -71,21 +83,25 @@ func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages,
 		return err
 	}
 	if err := aula.Handle(kit, aula.SettingsGet, func(ctx context.Context, input aula.SettingValuesInput) (map[string]string, error) {
-		rows, err := kit.DB().Use[model.Setting]().Get(ctx)
+		query := kit.DB().Use[model.Setting]().Select("Key", "Value")
+		values := make(map[string]string)
+		if len(input.Keys) > 0 {
+			rows, err := query.LoadByKeys(ctx, "Key", input.Keys, func(row *model.Setting) string { return row.Key })
+			if err != nil {
+				return nil, err
+			}
+			for _, key := range input.Keys {
+				if row, ok := rows[key]; ok {
+					values[key] = row.Value
+				}
+			}
+			return values, nil
+		}
+		rows, err := query.Get(ctx)
 		if err != nil {
 			return nil, err
 		}
-		selected := make(map[string]struct{}, len(input.Keys))
-		for _, key := range input.Keys {
-			selected[key] = struct{}{}
-		}
-		values := make(map[string]string)
 		for _, row := range rows {
-			if len(selected) > 0 {
-				if _, exists := selected[row.Key]; !exists {
-					continue
-				}
-			}
 			values[row.Key] = row.Value
 		}
 		return values, nil
@@ -128,23 +144,31 @@ func Register(kit *aula.Kit, menus *service.Menus, languages *service.Languages,
 	}); err != nil {
 		return err
 	}
-	if err := aula.Handle(kit, systemContract.AdminNames, func(ctx context.Context, input systemContract.AdminNamesInput) (map[string]string, error) {
-		query := kit.DB().Use[model.Administrator]().Select("ID", "Name")
-		if len(input.IDs) > 0 {
-			ids := make([]any, len(input.IDs))
-			for i, id := range input.IDs {
-				ids[i] = id
-			}
-			query = query.Where(oro.Field("ID").In(ids...))
-		}
-		rows, err := query.Get(ctx)
+	if err := aula.Handle(kit, systemContract.RoleOptions, func(ctx context.Context, _ struct{}) ([]systemContract.RoleOption, error) {
+		rows, err := kit.DB().Use[model.Role]().Select("ID", "Name").OrderBy("ID").Get(ctx)
 		if err != nil {
 			return nil, err
 		}
-		names := make(map[string]string, len(rows))
+		options := make([]systemContract.RoleOption, 0, len(rows))
 		for _, row := range rows {
-			if row.Name != "" {
-				names[fmt.Sprint(row.ID)] = row.Name
+			options = append(options, systemContract.RoleOption{ID: row.ID, Name: row.Name})
+		}
+		return options, nil
+	}); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, systemContract.AdminNames, func(ctx context.Context, input systemContract.AdminNamesInput) (map[string]string, error) {
+		load := aula.NamesOf[model.Administrator](kit, "Name")
+		if len(input.IDs) > 0 {
+			load = aula.NamesByID[model.Administrator](kit, "Name", input.IDs...)
+		}
+		names, err := load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for id, name := range names {
+			if name == "" {
+				delete(names, id)
 			}
 		}
 		return names, nil

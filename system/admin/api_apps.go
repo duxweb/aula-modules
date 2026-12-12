@@ -81,38 +81,33 @@ func registerAPIApps(kit *aula.Kit, apiApps *service.APIAppService) error {
 				q = q.Where("Enabled", enabled)
 			}
 		}
+		requestedPage, _ := strconv.Atoi(queryParams.Get("page"))
+		requestedSize, _ := strconv.Atoi(queryParams.Get("pageSize"))
+		page, pageSize, offset, err := (aula.PageQuery{Page: requestedPage, PageSize: requestedSize}).Checked()
+		if err != nil {
+			return err
+		}
 		total, err := q.Count(ctx.Context())
 		if err != nil {
 			return err
 		}
-		page, _ := strconv.Atoi(queryParams.Get("page"))
-		pageSize, _ := strconv.Atoi(queryParams.Get("pageSize"))
-		if page <= 0 {
-			page = 1
-		}
-		if pageSize > 100 {
-			pageSize = 100
-		}
 		if reveal {
 			q = q.SelectHidden("SecretCiphertext")
 		}
-		q = q.OrderByDesc("ID")
-		if pageSize > 0 {
-			q = q.Limit(pageSize).Offset((page - 1) * pageSize)
-		}
-		rows, err := q.Get(ctx.Context())
+		rows, err := q.OrderByDesc("ID").Limit(pageSize).Offset(offset).Get(ctx.Context())
 		if err != nil {
 			return err
 		}
-		counts := apiApps.Requests7dByApp(ctx.Context())
+		keys := make([]string, 0, len(rows))
+		for _, row := range rows {
+			keys = append(keys, row.AppKey)
+		}
+		counts := apiApps.Requests7dByApp(ctx.Context(), keys...)
 		items := make([]service.APIAppView, 0, len(rows))
 		for _, row := range rows {
 			items = append(items, apiApps.ToView(row, reveal, counts[row.AppKey]))
 		}
-		meta := map[string]any{"total": total, "page": page}
-		if pageSize > 0 {
-			meta["pageSize"] = pageSize
-		}
+		meta := map[string]any{"total": total, "page": page, "pageSize": pageSize}
 		return ctx.JSON(map[string]any{
 			"data": items,
 			"meta": meta,
@@ -163,7 +158,7 @@ func registerAPIApps(kit *aula.Kit, apiApps *service.APIAppService) error {
 		if row == nil {
 			return nil, ctx.Error(http.StatusNotFound, "API application not found")
 		}
-		counts := apiApps.Requests7dByApp(ctx.Context())
+		counts := apiApps.Requests7dByApp(ctx.Context(), row.AppKey)
 		reveal := aula.Allowed(kit, ctx, "system.api-app.edit")
 		out := map[string]any{"data": apiApps.ToView(row, reveal, counts[row.AppKey])}
 		return &out, nil

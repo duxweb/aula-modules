@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/system/internal/model"
@@ -75,5 +76,29 @@ func TestAPIAppServiceCacheBoundedUnderUnknownKeys(t *testing.T) {
 	}
 	if !knownStillCached {
 		t.Fatalf("expected valid cached app %q to be retained while evicting negative entries", created.AppKey)
+	}
+}
+
+func TestAPIAppCacheIsolatesCallersAndRejectsStaleFills(t *testing.T) {
+	svc, err := NewAPIApps(aula.New().Kit())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	expiry := now.Add(time.Hour)
+	app := &aula.APIApp{Scopes: []string{"read"}, AllowedOrigins: []string{"https://example.com"}, AllowedIPs: []string{"127.0.0.1"}, ExpiresAt: &expiry}
+	copy := cloneAPIApp(app)
+	copy.Scopes[0] = "write"
+	copy.AllowedIPs[0] = "*"
+	copy.AllowedOrigins[0] = "*"
+	*copy.ExpiresAt = now
+	if app.Scopes[0] != "read" || app.AllowedOrigins[0] == "*" || app.AllowedIPs[0] == "*" || !app.ExpiresAt.After(now) {
+		t.Fatal("caller mutated shared credentials")
+	}
+	generation := svc.generation
+	svc.Invalidate("revoked")
+	svc.putCache("revoked", cachedAPIApp{app: app, expiresAt: expiry}, now, generation)
+	if len(svc.cache) != 0 {
+		t.Fatal("stale read restored revoked app")
 	}
 }

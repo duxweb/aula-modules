@@ -17,7 +17,19 @@ func logAdministrators(ctx *crud.Context[model.Log], kit *aula.Kit) map[uint64]s
 		return cached
 	}
 	names := map[uint64]string{}
-	if administrators, err := kit.DB().Use[model.Administrator]().Get(ctx.Context.Context()); err == nil {
+	ids := make([]any, 0, len(ctx.ListModels()))
+	seen := make(map[uint64]bool)
+	for _, entry := range ctx.ListModels() {
+		if entry.AdminID != 0 && !seen[entry.AdminID] {
+			ids = append(ids, entry.AdminID)
+			seen[entry.AdminID] = true
+		}
+	}
+	if len(ids) == 0 {
+		ctx.Locals(key, names)
+		return names
+	}
+	if administrators, err := kit.DB().Use[model.Administrator]().Select("ID", "Name", "Username").Where(oro.Field("ID").In(ids...)).Get(ctx.Context.Context()); err == nil {
 		for _, administrator := range administrators {
 			names[administrator.ID] = administrator.Name
 			if administrator.Name == "" {

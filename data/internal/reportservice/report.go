@@ -25,24 +25,16 @@ import (
 type Service struct {
 	Kit           *aula.Kit
 	snapCacheOnce sync.Once
-	snapCache     *snapshotLRUCache
+	snapCache     *aula.Cache[snapshotCacheKey, *aula.ReportResult]
 }
 
 func New(kit *aula.Kit) *Service {
-	return &Service{
-		Kit:       kit,
-		snapCache: newSnapshotLRUCache(maxSnapshotCacheEntries),
-	}
+	return &Service{Kit: kit}
 }
 
-func (s *Service) snapshotCache() *snapshotLRUCache {
-	if s.snapCache != nil {
-		return s.snapCache
-	}
+func (s *Service) snapshotCache() *aula.Cache[snapshotCacheKey, *aula.ReportResult] {
 	s.snapCacheOnce.Do(func() {
-		if s.snapCache == nil {
-			s.snapCache = newSnapshotLRUCache(maxSnapshotCacheEntries)
-		}
+		s.snapCache = aula.NewLRUCache[snapshotCacheKey, *aula.ReportResult](maxSnapshotCacheEntries)
 	})
 	return s.snapCache
 }

@@ -56,7 +56,7 @@ type queueJobIDInput struct {
 }
 
 type queuePurgeInput struct {
-	Status        string `json:"status" desc:"Records to purge: completed, failed, or all"`
+	Status        string `json:"status" desc:"Records to purge: completed, succeeded, failed, or all (including active records)"`
 	OlderThanDays int    `json:"older_than_days" desc:"Only purge records older than this many days (0 = all matching)"`
 }
 

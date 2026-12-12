@@ -139,15 +139,8 @@ func (c *dictionaryController) locales() []core.Map {
 	return locales
 }
 
-func (c *dictionaryController) requestLocale(ctx *route.Context) string {
-	if locale := ctx.Lang(); locale != "" {
-		return locale
-	}
-	return c.kit.Locale(ctx.Request().Header.Get("Accept-Language"))
-}
-
 func (c *dictionaryController) list(ctx *route.Context) error {
-	locale := c.requestLocale(ctx)
+	locale := c.kit.RequestLocale(ctx)
 	translate := c.kit.TranslatorFor(locale)
 	stored, err := c.dicts.AllItems(ctx.Context())
 	if err != nil {
@@ -193,7 +186,7 @@ func (c *dictionaryController) items(ctx *route.Context) error {
 	if err != nil {
 		return err
 	}
-	locale := c.requestLocale(ctx)
+	locale := c.kit.RequestLocale(ctx)
 	translate := c.kit.TranslatorFor(locale)
 	var info dictionaryInfo
 	declared := map[string]aula.DictionaryEntry{}

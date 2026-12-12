@@ -109,3 +109,39 @@ func TestUpgradeCarriesMenuOverridesIntoTheStoredTree(t *testing.T) {
 		t.Fatal("the override table was left behind")
 	}
 }
+
+func TestUpgradePreservesKnownStatSamples(t *testing.T) {
+	f := newUploadTest(t)
+	ctx := t.Context()
+	for _, bucket := range []*model.StatBucket{
+		{Domain: "api", Metric: "request", PV: 1},
+		{Domain: "posts", Metric: "views", PV: 1},
+		{Domain: "sensor", Metric: "temperature", PV: 1, MinValue: -3},
+	} {
+		if _, err := f.db.Use[model.StatBucket]().Create(ctx, bucket); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, sql := range []string{
+		"ALTER TABLE system_stats DROP COLUMN value_present",
+		`UPDATE aula_module_versions SET upgrades = '["20261117-stored-menus","20261118-dictionaries"]' WHERE name = 'system'`,
+	} {
+		if _, err := f.db.Raw(sql).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := f.app.Sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := f.db.Use[model.StatBucket]().Get(ctx)
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("stat rows = %d, error = %v", len(rows), err)
+	}
+	for _, row := range rows {
+		if row.ValuePresent != (row.Domain != "posts") {
+			t.Errorf("unexpected sample flag for %+v", row)
+		}
+	}
+}

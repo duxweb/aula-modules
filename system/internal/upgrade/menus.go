@@ -23,8 +23,19 @@ func Register(kit *aula.Kit, menus *service.Menus) error {
 	}); err != nil {
 		return err
 	}
-	return kit.Upgrade("20261118-dictionaries", func(ctx context.Context, tx *oro.DB) error {
+	if err := kit.Upgrade("20261118-dictionaries", func(ctx context.Context, tx *oro.DB) error {
 		return dictionaries(ctx, tx, kit)
+	}); err != nil {
+		return err
+	}
+	return kit.Upgrade("20261212-stat-samples", func(ctx context.Context, tx *oro.DB) error {
+		// Legacy API hits always measured latency. Other domains can only
+		// prove a sample existed if a stored aggregate was nonzero.
+		_, err := tx.Use[model.StatBucket]().Where(oro.Or(
+			oro.Field("Domain").Eq("api"), oro.Field("MinValue").NotEq(0),
+			oro.Field("MaxValue").NotEq(0), oro.Field("SumValue").NotEq(0),
+		)).Update(ctx, oro.Map{"ValuePresent": true})
+		return err
 	})
 }
 

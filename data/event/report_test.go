@@ -1,4 +1,4 @@
-package cmsservice
+package event
 
 import (
 	"bytes"
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/duxweb/aula"
+	"github.com/duxweb/aula-modules/data/internal/cmsservice"
 	"github.com/duxweb/aula-modules/data/internal/model"
 	"github.com/duxweb/aula/menu"
 	"github.com/duxweb/aula/setup"
@@ -44,7 +45,7 @@ func TestCollectionEcosystem(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := RegisterEcosystem(kit); err != nil {
+	if err := registerCollections(kit, cmsservice.New(kit)); err != nil {
 		t.Fatal(err)
 	}
 	def := model.CollectionInput{Slug: "lead-form", Name: "Leads", Kind: "collection", Enabled: new(true), ReportEnabled: new(true), MentionEnabled: new(true), Publish: model.PublishConfig{Enabled: true, MenuParent: "example"}, Access: model.AccessConfig{DataScopeEnabled: true}, Fields: model.Fields{

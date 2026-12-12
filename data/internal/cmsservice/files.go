@@ -18,6 +18,7 @@ import (
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/data/internal/model"
+	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/storage"
 	"github.com/duxweb/runa/task"
 )
@@ -381,4 +382,65 @@ func PublicEntryDocument(row *model.Entry) map[string]any {
 	fields := svc.entryFiles(context.Background(), map[string]any(row.Data), row.CollectionSlug, row.CollectionID, row.ID, true)
 	fields["id"] = row.ID
 	return fields
+}
+
+// uploadRefs only accepts private form URLs belonging to their own field.
+// Other links, including references in free text, are not deletion candidates.
+func uploadRefs(collectionID uint64, data model.Document) map[uploadRef]struct{} {
+	refs := map[uploadRef]struct{}{}
+	for key, value := range data {
+		if !keyPattern.MatchString(key) {
+			continue
+		}
+		values, ok := sliceValue(value)
+		if !ok {
+			values = []any{value}
+		}
+		for _, item := range values {
+			if obj, ok := item.(map[string]any); ok {
+				item = obj["url"]
+			}
+			link, ok := item.(string)
+			if !ok {
+				continue
+			}
+			raw, _, _ := strings.Cut(link, "?")
+			if field, token, valid := parseStoredFile(raw); valid && field == key {
+				refs[uploadRef{collectionID, field, token}] = struct{}{}
+			}
+		}
+	}
+	return refs
+}
+
+// Retire uploaded objects only after the entry transaction commits. Reuse the
+// delayed cleanup worker's reference check so shared files survive edits.
+func (s *Service) retireUploads(ctx context.Context, tx *oro.DB, id uint64, old, next model.Document) error {
+	if len(old) == 0 {
+		return nil
+	}
+	refs := uploadRefs(id, old)
+	if len(refs) == 0 {
+		return nil
+	}
+	for keep := range uploadRefs(id, next) {
+		delete(refs, keep)
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	return tx.OnCommit(func() {
+		done, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		for ref := range refs {
+			if err := s.expireUpload(done, ref); err != nil {
+				retry, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_, dispatchErr := s.Kit.Tasks().Dispatch(retry, "data.upload.cleanup", ref, task.Queue("data"))
+				stop()
+				if dispatchErr != nil {
+					s.Kit.Logger().ErrorContext(ctx, "CMS attachment cleanup failed", "error", errors.Join(err, dispatchErr))
+				}
+			}
+		}
+	})
 }

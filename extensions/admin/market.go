@@ -125,10 +125,15 @@ func (c controller) registerMarket() {
 				}
 			}
 		}
+		slug := strings.ToLower(strings.TrimSpace(req.Body.Slug))
+		if req.Body.Overwrite && slug == "" {
+			return r.Error(http.StatusBadRequest, "A skill slug is required for updates")
+		}
 		res, err := aula.Request(r.Context(), c.kit, aula.SkillsImportURLRequest, aula.SkillURLImportInput{
-			URL:       req.Body.URL,
-			Token:     token,
-			Overwrite: req.Body.Overwrite,
+			ExpectedSlug: slug,
+			URL:          req.Body.URL,
+			Token:        token,
+			Overwrite:    req.Body.Overwrite,
 		})
 		if err != nil {
 			return r.Error(http.StatusBadRequest, err)

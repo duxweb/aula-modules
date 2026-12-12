@@ -93,3 +93,38 @@ func TestCMSServiceRegressions(t *testing.T) {
 		t.Fatalf("editor with .edit should update entry: %v", err)
 	}
 }
+
+func TestReportStatusOptionsKeepEditorDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		kind, initial string
+		options       []string
+	}{
+		{"collection", "published", []string{"draft", "published", "archived"}},
+		{"singleton", "published", []string{"draft", "published", "archived"}},
+		{"form", "pending", []string{"pending", "processed", "ignored"}},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			col := &model.Collection{CollectionInput: model.CollectionInput{Kind: tc.kind}}
+			statuses := model.EntryStatuses(tc.kind)
+			dataset := collectionDataset(col)
+			if statuses[0] != tc.initial || model.EntryStatuses(tc.kind)[0] != tc.initial {
+				t.Fatalf("report changed the editor default for %s", tc.kind)
+			}
+			for _, field := range dataset.Fields {
+				if field.Name != "status" {
+					continue
+				}
+				if len(field.Options) != len(tc.options) {
+					t.Fatalf("unexpected report options: %v", field.Options)
+				}
+				for i, status := range tc.options {
+					if !validStatus(col, status) || field.Options[i].Value != status {
+						t.Fatalf("expected valid status %s at index %d, got %v", status, i, field.Options[i])
+					}
+				}
+				return
+			}
+			t.Fatal("missing report status field")
+		})
+	}
+}

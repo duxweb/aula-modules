@@ -89,10 +89,7 @@ func (c controller) form(r *route.Context) error {
 	if err != nil {
 		return err
 	}
-	locale := r.Lang()
-	if locale == "" {
-		locale = r.Request().Header.Get("Accept-Language")
-	}
+	locale := c.k.RequestLocale(r)
 	if err = c.publicOptions(r.Context(), col.Fields, locale); err != nil {
 		return err
 	}
@@ -243,10 +240,7 @@ func (c controller) shell() {
 		return c.k.RenderLumiShell(r.Response(), col.Name, "/data/forms/config.json")
 	}).Name("data.forms.page")
 	g.Get("/config.json", func(r *route.Context) error {
-		locale := r.Lang()
-		if locale == "" {
-			locale = c.k.Locale(r.Request().Header.Get("Accept-Language"))
-		}
+		locale := c.k.RequestLocale(r)
 		locales := c.k.Locales()
 		translations := make(map[string]string, len(locales))
 		for _, loc := range locales {

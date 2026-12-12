@@ -234,6 +234,17 @@ func (s *Service) DeleteCollection(ctx context.Context, id uint64) error {
 		if c == nil {
 			return missing()
 		}
+		candidates := tx.Use[model.Entry]().Select("ID", "Data").Where("CollectionID", id).Where(oro.Field("Data").Like("%/api/data/%"))
+		for rows, err := range candidates.ChunkByIDSeq(ctx, 100) {
+			if err != nil {
+				return err
+			}
+			for _, row := range rows {
+				if err = s.retireUploads(ctx, tx, id, row.Data, nil); err != nil {
+					return err
+				}
+			}
+		}
 		if _, e = tx.Use[model.EntryIndex]().Where("CollectionID", id).Delete(ctx); e != nil {
 			return e
 		}

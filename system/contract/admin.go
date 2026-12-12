@@ -30,3 +30,11 @@ type AdminPermissionsOutput struct {
 type AdminNamesInput struct {
 	IDs []uint64 `json:"ids"`
 }
+
+// RoleOptions lists role identifiers and labels for role selectors.
+var RoleOptions = aula.RequestOf[struct{}, []RoleOption]("system.role.options")
+
+type RoleOption struct {
+	ID   uint64 `json:"id"`
+	Name string `json:"name"`
+}

@@ -63,12 +63,6 @@ func put(p object, k, v string) {
 		p[k] = v
 	}
 }
-func statuses(kind string) []string {
-	if kind == "form" {
-		return []string{"pending", "processed", "ignored"}
-	}
-	return []string{"published", "draft", "archived"}
-}
 func coalesce(s, fallback string) string {
 	if s == "" {
 		return fallback
@@ -439,13 +433,14 @@ func CompileFormSpec(col model.Collection, opts FormSpecOptions) Spec {
 		// Without the publish grant a published entry keeps its status and a new one starts as a draft.
 		publish := col.Kind == "form" || opts.Viewer.Can("publish")
 		choices := []object{}
-		for _, v := range statuses(col.Kind) {
+		states := model.EntryStatuses(col.Kind)
+		for _, v := range states {
 			choices = append(choices, object{"label": tr("status." + v), "value": v, "disabled": !publish && v == "published"})
 		}
 		status := object{"name": "status", "label": tr("status"), "widget": "Select", "options": choices, "value": bind("/values/status")}
 		statusNode := s.node("status", "FormField", status)
 		children = append(children, "status")
-		defs["status"] = statuses(col.Kind)[0]
+		defs["status"] = states[0]
 		if !publish {
 			defs["status"] = "draft"
 			if opts.Mode == "admin_edit" {
@@ -542,7 +537,7 @@ func CompileListSpec(col model.Collection, viewers ...Viewer) Spec {
 	}
 	views := []object{}
 	statusLabels, statusTones := object{}, object{}
-	for _, v := range statuses(col.Kind) {
+	for _, v := range model.EntryStatuses(col.Kind) {
 		views = append(views, object{"name": v, "label": tr("status." + v), "filters": []object{{"field": "status", "operator": "eq", "value": v}}})
 		statusLabels[v] = tr("status." + v)
 		statusTones[v] = map[string]string{"pending": "warning", "processed": "success", "ignored": "neutral", "draft": "warning", "published": "success", "archived": "neutral"}[v]
@@ -686,8 +681,9 @@ const previewImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAMA
 
 func MockRows(col model.Collection) []map[string]any {
 	rows := []object{}
+	states := model.EntryStatuses(col.Kind)
 	for i := 1; i <= 4; i++ {
-		row := object{"id": i, "created_at": fmt.Sprintf("2025-05-%02dT09:00:00Z", i), "status": statuses(col.Kind)[(i-1)%3]}
+		row := object{"id": i, "created_at": fmt.Sprintf("2025-05-%02dT09:00:00Z", i), "status": states[(i-1)%len(states)]}
 		for _, f := range col.Fields {
 			var v any
 			switch f.Type {

@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/duxweb/aula"
+	"github.com/duxweb/aula-modules/system/files"
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/aula-modules/system/internal/service"
 	"github.com/duxweb/oro"
@@ -60,9 +60,7 @@ func uploadOwner(ctx *route.Context) string {
 	return fmt.Sprint(info.Data["id"])
 }
 
-func isInlineImage(value string) bool {
-	return value == "image/png" || value == "image/jpeg" || value == "image/gif" || value == "image/webp"
-}
+func isInlineImage(value string) bool { return files.InlineImage(value) }
 
 func prepareUploadRecord(input uploadInput, settings service.UploadSettings, owner string) (*model.UploadedFile, error) {
 	name := path.Base(strings.ReplaceAll(input.Name, `\`, "/"))
@@ -255,16 +253,7 @@ func (state *storageState) completeUpload(ctx *route.Context, input *uploadInput
 func fileResult(record *model.UploadedFile, configured *model.Storage) uploadedFile {
 	fileURL := "/api/system/files/" + record.ID + "/" + url.PathEscape(record.Name)
 	if configured != nil && configured.URL != "" {
-		fileURL = configured.URL + "/"
-		object := record.Path
-		if configured.Prefix != "" {
-			object = configured.Prefix + "/" + object
-		}
-		segments := strings.Split(object, "/")
-		for index := range segments {
-			segments[index] = url.PathEscape(segments[index])
-		}
-		fileURL += strings.Join(segments, "/")
+		fileURL = files.ObjectURL(configured.URL, configured.Prefix, record.Path)
 	}
 	return uploadedFile{ID: record.ID, Name: record.Name, Path: record.Path, Storage: record.Storage, URL: fileURL, Size: record.Size, Type: record.Type, ContentType: record.Type}
 }
@@ -282,64 +271,24 @@ func withMultipartUpload(ctx *route.Context, settings service.UploadSettings, ha
 	return handle(uploadInput{Name: header.Filename, Size: header.Size, Type: header.Header.Get("Content-Type")}, file)
 }
 
-var errUploadSizeMismatch = errors.New("uploaded size does not match expected length")
-
-type boundedUploadReader struct {
-	r     io.Reader
-	limit int64
-	read  int64
-}
-
-func (b *boundedUploadReader) Read(p []byte) (int, error) {
-	n, err := b.r.Read(p)
-	b.read += int64(n)
-	if b.read > b.limit {
-		return 0, errUploadSizeMismatch
-	}
-	return n, err
-}
-
 func streamUpload(ctx *route.Context, disk storage.Disk, targetPath string, record *model.UploadedFile, src io.Reader, sizeMsg, typeMsg string) error {
-	sniffLimit := int64(512)
-	if record.Size+1 < sniffLimit {
-		sniffLimit = record.Size + 1
-	}
-	prefix, err := io.ReadAll(io.LimitReader(src, sniffLimit))
-	if err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			return ctx.Error(http.StatusBadRequest, sizeMsg)
-		}
+	err := files.StreamUpload(ctx.Context(), disk, targetPath, record.Size, record.Type, src)
+	var maxErr *http.MaxBytesError
+	switch {
+	case errors.Is(err, files.ErrUploadSize) || errors.As(err, &maxErr):
 		return ctx.Error(http.StatusBadRequest, sizeMsg)
-	}
-	if int64(len(prefix)) > record.Size {
-		return ctx.Error(http.StatusBadRequest, sizeMsg)
-	}
-	if isInlineImage(record.Type) && http.DetectContentType(prefix) != record.Type {
+	case errors.Is(err, files.ErrUploadType):
 		return ctx.Error(http.StatusBadRequest, typeMsg)
-	}
-	remaining := record.Size - int64(len(prefix)) + 1
-	counter := &boundedUploadReader{
-		r:     io.MultiReader(bytes.NewReader(prefix), io.LimitReader(src, remaining)),
-		limit: record.Size,
-	}
-	if err := disk.Put(ctx.Context(), targetPath, counter, storage.ContentType(record.Type)); err != nil {
-		_ = disk.Delete(ctx.Context(), targetPath)
-		var maxErr *http.MaxBytesError
-		if errors.Is(err, errUploadSizeMismatch) || errors.As(err, &maxErr) {
-			return ctx.Error(http.StatusBadRequest, sizeMsg)
-		}
+	default:
 		return err
 	}
-	if counter.read != record.Size {
-		_ = disk.Delete(ctx.Context(), targetPath)
-		return ctx.Error(http.StatusBadRequest, sizeMsg)
-	}
-	return nil
 }
 
 func readUpload(ctx *route.Context, record *model.UploadedFile, file io.Reader) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(file, record.Size+1))
+	data, err := core.ReadAllLimit(file, record.Size)
+	if errors.Is(err, core.ErrTooLarge) {
+		return nil, ctx.Error(http.StatusBadRequest, "Uploaded content does not match its metadata")
+	}
 	if err != nil {
 		return nil, err
 	}

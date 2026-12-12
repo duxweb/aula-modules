@@ -2,15 +2,16 @@ package data
 
 import (
 	"context"
+	"errors"
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/data/admin"
 	"github.com/duxweb/aula-modules/data/api"
+	"github.com/duxweb/aula-modules/data/event"
 	"github.com/duxweb/aula-modules/data/internal/cmsservice"
 	"github.com/duxweb/aula-modules/data/internal/model"
 	"github.com/duxweb/aula-modules/data/internal/reportservice"
 	"github.com/duxweb/aula/menu"
-	"github.com/duxweb/runa/event"
 )
 
 type Module struct{}
@@ -18,7 +19,10 @@ type Module struct{}
 func (Module) Name() string { return "data" }
 
 func (Module) Boot(ctx context.Context, k *aula.Kit) error {
-	rs := reportservice.New(k)
+	rs, ok := k.RouteRegistry().LookupService[*reportservice.Service]()
+	if !ok {
+		return errors.New("data: report service is unavailable")
+	}
 	if err := rs.SyncSchedules(ctx); err != nil {
 		return err
 	}
@@ -48,14 +52,15 @@ func (Module) Register(_ context.Context, k *aula.Kit) error {
 	); err != nil {
 		return err
 	}
-	if err := k.AddQueueWorker(aula.WorkerDefinition{Name: "data", Label: "Data worker", LabelKey: "data.queue.worker", Concurrency: 4}); err != nil {
-		return err
-	}
-	if err := k.AddQueue(aula.QueueDefinition{Name: "data", Label: "Data jobs", LabelKey: "data.queue.name", Workers: []string{"data"}, Retry: 3, TimeoutSec: 300}); err != nil {
+	if err := k.AddWorkerQueue(
+		aula.QueueDefinition{Name: "data", Label: "Data jobs", LabelKey: "data.queue.name", Retry: 3, TimeoutSec: 300},
+		aula.WorkerDefinition{Name: "data", Label: "Data worker", LabelKey: "data.queue.worker", Concurrency: 4},
+	); err != nil {
 		return err
 	}
 	cs := cmsservice.New(k)
 	rs := reportservice.New(k)
+	k.RouteRegistry().Service(rs)
 	if err := admin.Register(k, cs, rs); err != nil {
 		return err
 	}
@@ -72,19 +77,8 @@ func (Module) Register(_ context.Context, k *aula.Kit) error {
 	if err := rs.RegisterTools(); err != nil {
 		return err
 	}
-	if err := cmsservice.RegisterEcosystem(k); err != nil {
+	if err := event.Register(k, cs, rs); err != nil {
 		return err
 	}
-	k.Events().On(aula.DynamicPagesEvent, func(ctx context.Context, item *event.EventOf[*aula.DynamicPages]) error {
-		if k.DB() == nil {
-			return nil
-		}
-		pages, err := rs.PublishedPages(ctx)
-		if err != nil {
-			return err
-		}
-		item.Payload.Items = append(item.Payload.Items, pages...)
-		return nil
-	}, event.ListenerName("data.report.published.pages"))
 	return k.Assets(assets)
 }

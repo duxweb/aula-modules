@@ -259,6 +259,12 @@ func (svc *StorageService) Disk(ctx context.Context, name string, writing bool) 
 	if item == nil || (writing && !item.Enabled) {
 		return nil, nil, errors.New("storage not found or disabled")
 	}
+	disk, err := svc.ConfiguredDisk(item)
+	return disk, item, err
+}
+
+// ConfiguredDisk opens an already resolved storage definition.
+func (svc *StorageService) ConfiguredDisk(item *model.Storage) (storage.Disk, error) {
 	var driver storage.Driver
 	if item.Driver == "local" {
 		root := item.Root
@@ -272,8 +278,7 @@ func (svc *StorageService) Disk(ctx context.Context, name string, writing bool) 
 	registry := storage.New()
 	registry.RegisterDriver("configured", driver)
 	registry.Disk("configured", storage.Use("configured"), storage.Prefix(item.Prefix), storage.Public())
-	disk, err := registry.Of("configured")
-	return disk, item, err
+	return registry.Of("configured")
 }
 
 func httpURL(value string) error {

@@ -142,19 +142,12 @@ func (c *menuController) presets() map[string]*menu.Item {
 	return presets
 }
 
-func (c *menuController) requestLocale(ctx *route.Context) string {
-	if locale := ctx.Lang(); locale != "" {
-		return locale
-	}
-	return c.kit.Locale(ctx.Request().Header.Get("Accept-Language"))
-}
-
 func (c *menuController) tree(ctx *route.Context) error {
 	rows, err := c.menus.Rows(ctx.Context())
 	if err != nil {
 		return err
 	}
-	locale := c.requestLocale(ctx)
+	locale := c.kit.RequestLocale(ctx)
 	translate, presets := c.kit.TranslatorFor(locale), c.presets()
 	nodes := make(map[uint64]*menuNode, len(rows))
 	for _, row := range rows {
@@ -184,7 +177,7 @@ func (c *menuController) routes(ctx *route.Context) error {
 	if err != nil {
 		return err
 	}
-	locale := c.requestLocale(ctx)
+	locale := c.kit.RequestLocale(ctx)
 	translate, presets := c.kit.TranslatorFor(locale), c.presets()
 	used := map[string]*model.Menu{}
 	for _, row := range rows {
@@ -288,7 +281,7 @@ func (c *menuController) fail(ctx *route.Context, err error) error {
 }
 
 func (c *menuController) one(ctx *route.Context, row *model.Menu) error {
-	locale := c.requestLocale(ctx)
+	locale := c.kit.RequestLocale(ctx)
 	return ctx.JSON(core.Map{"data": c.describe(row, locale, c.kit.TranslatorFor(locale), c.presets())})
 }
 

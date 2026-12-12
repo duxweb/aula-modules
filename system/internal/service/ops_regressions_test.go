@@ -46,6 +46,7 @@ func TestRetryQueueJobRejectsTruncatedPayload(t *testing.T) {
 	}
 	app := aula.New().Database(db)
 	app.Kit().Queues().RegisterDriver("memory", queue.MemoryDriver())
+	app.Kit().Queues().Job[string]("demo", func(context.Context, *queue.Job[string]) error { return nil })
 	if err := app.Freeze(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -70,6 +71,14 @@ func TestRetryQueueJobRejectsTruncatedPayload(t *testing.T) {
 	if _, err := ops.RetryQueueJob(ctx, rec.ID); err == nil || !strings.Contains(err.Error(), "truncated") {
 		t.Fatalf("expected truncated payload rejection, got %v", err)
 	}
+	exact := storeQueuePayload([]byte(`"` + strings.Repeat("a", maxStoredQueuePayloadBytes-2) + `"`))
+	if _, err := db.Use[model.QueueJobRecord]().Where("ID", rec.ID).Update(ctx, oro.Map{"Payload": exact}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ops.RetryQueueJob(ctx, rec.ID); err != nil {
+		t.Fatalf("retry of complete payload: %v", err)
+	}
+
 }
 
 func TestRunJobDistributedLockAndLocalFallback(t *testing.T) {
@@ -160,20 +169,19 @@ func TestRunJobDistributedLockAndLocalFallback(t *testing.T) {
 
 	// Verify local fallback when kit/locker is nil.
 	localOps := NewOps(nil)
-	rel1, ok1, err1 := localOps.acquireJobRunGuard(ctx, 99)
-	if err1 != nil || !ok1 || rel1 == nil {
-		t.Fatalf("local fallback first acquire failed: ok=%v err=%v", ok1, err1)
+	ok, err := localOps.tryRunJob(ctx, 99, func(ctx context.Context) error {
+		nested, err := localOps.tryRunJob(ctx, 99, func(context.Context) error { t.Fatal("concurrent local run"); return nil })
+		if nested || err != nil {
+			t.Fatalf("local guard contention: acquired=%v err=%v", nested, err)
+		}
+		return context.Canceled
+	})
+	if !ok || err != context.Canceled {
+		t.Fatalf("callback error lost: acquired=%v err=%v", ok, err)
 	}
-	_, ok2, err2 := localOps.acquireJobRunGuard(ctx, 99)
-	if err2 != nil || ok2 {
-		t.Fatalf("local fallback should reject concurrent acquire: ok=%v err=%v", ok2, err2)
+	if ok, err := localOps.tryRunJob(ctx, 99, func(context.Context) error { return nil }); err != nil || !ok {
+		t.Fatalf("guard not released after failure: acquired=%v err=%v", ok, err)
 	}
-	rel1()
-	rel3, ok3, err3 := localOps.acquireJobRunGuard(ctx, 99)
-	if err3 != nil || !ok3 || rel3 == nil {
-		t.Fatalf("local fallback re-acquire after release failed: ok=%v err=%v", ok3, err3)
-	}
-	rel3()
 }
 
 func TestReloadSchedulerSerializedAndGenerationGuarded(t *testing.T) {

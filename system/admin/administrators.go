@@ -17,7 +17,7 @@ import (
 )
 
 type relatedNames struct {
-	roles, departments map[uint64]string
+	roles, departments map[string]string
 	superuser          string
 }
 
@@ -28,18 +28,19 @@ func administratorNames(ctx *crud.Context[model.Administrator], kit *aula.Kit) r
 	if cached, ok := ctx.Locals(key).(relatedNames); ok {
 		return cached
 	}
-	names := relatedNames{roles: map[uint64]string{}, departments: map[uint64]string{}, superuser: "Superuser"}
-	names.superuser = kit.Translator(ctx.Context)("system.role.superuser", names.superuser)
-	if roles, err := kit.DB().Use[model.Role]().Get(ctx.Context.Context()); err == nil {
-		for _, role := range roles {
-			names.roles[role.ID] = role.Name
+	roleIDs := make([]uint64, 0, len(ctx.ListModels()))
+	departmentIDs := make([]uint64, 0, len(ctx.ListModels()))
+	for _, row := range ctx.ListModels() {
+		if row.RoleID != 0 {
+			roleIDs = append(roleIDs, row.RoleID)
+		}
+		if row.DepartmentID != 0 {
+			departmentIDs = append(departmentIDs, row.DepartmentID)
 		}
 	}
-	if departments, err := kit.DB().Use[model.Department]().Get(ctx.Context.Context()); err == nil {
-		for _, department := range departments {
-			names.departments[department.ID] = department.Name
-		}
-	}
+	names := relatedNames{superuser: kit.Translator(ctx.Context)("system.role.superuser", "Superuser")}
+	names.roles, _ = aula.NamesByID[model.Role](kit, "Name", roleIDs...)(ctx.Context.Context())
+	names.departments, _ = aula.NamesByID[model.Department](kit, "Name", departmentIDs...)(ctx.Context.Context())
 	ctx.Locals(key, names)
 	return names
 }
@@ -137,14 +138,14 @@ func registerAdministrators(kit *aula.Kit, authSvc *service.Service) error {
 				if info := auth.InfoFromContext(ctx.Context.Context()); info != nil {
 					actorSuperuser, _ = info.Data["superuser"].(bool)
 				}
-				role := names.roles[admin.RoleID]
+				role := names.roles[core.Cast[string](admin.RoleID)]
 				if role == "" && admin.Superuser {
 					role = names.superuser
 				}
 				return core.Map{
 					"id": admin.ID, "username": admin.Username, "name": admin.Name, "avatar": admin.Avatar,
 					"role_id": admin.RoleID, "role_name": role,
-					"department_id": admin.DepartmentID, "department_name": names.departments[admin.DepartmentID],
+					"department_id": admin.DepartmentID, "department_name": names.departments[core.Cast[string](admin.DepartmentID)],
 					"enabled": admin.Enabled, "superuser": admin.Superuser,
 					"locked":              admin.Superuser || admin.ID == actorID,
 					"created_at":          admin.CreatedAt,

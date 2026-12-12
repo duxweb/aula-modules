@@ -182,6 +182,14 @@ func (c CollectionInput) IsEnabled() bool       { return c.Enabled == nil || *c.
 func (c CollectionInput) ReportsEnabled() bool  { return c.ReportEnabled == nil || *c.ReportEnabled }
 func (c CollectionInput) MentionsEnabled() bool { return c.MentionEnabled != nil && *c.MentionEnabled }
 
+// EntryStatuses returns a fresh list with the default editor status first.
+func EntryStatuses(kind string) []string {
+	if kind == "form" {
+		return []string{"pending", "processed", "ignored"}
+	}
+	return []string{"published", "draft", "archived"}
+}
+
 type Collection struct {
 	oro.Model
 	CollectionInput

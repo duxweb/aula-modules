@@ -38,17 +38,18 @@ func (APIApp) Define(s *oro.SchemaBuilder) {
 // StatBucket stores aggregated multi-domain, multi-dimensional statistics (day/hour buckets).
 type StatBucket struct {
 	oro.Model
-	Domain      string `json:"domain"`
-	Metric      string `json:"metric"`
-	Dim         string `json:"dim"`
-	DimValue    string `json:"dim_value"`
-	Granularity string `json:"granularity"`
-	Bucket      string `json:"bucket"`
-	PV          int64  `json:"pv"`
-	UV          int64  `json:"uv"`
-	SumValue    int64  `json:"sum_value"`
-	MinValue    int64  `json:"min_value"`
-	MaxValue    int64  `json:"max_value"`
+	Domain       string `json:"domain"`
+	Metric       string `json:"metric"`
+	Dim          string `json:"dim"`
+	DimValue     string `json:"dim_value"`
+	Granularity  string `json:"granularity"`
+	Bucket       string `json:"bucket"`
+	PV           int64  `json:"pv"`
+	UV           int64  `json:"uv"`
+	SumValue     int64  `json:"sum_value"`
+	MinValue     int64  `json:"min_value"`
+	MaxValue     int64  `json:"max_value"`
+	ValuePresent bool   `json:"-"`
 }
 
 func (StatBucket) Define(s *oro.SchemaBuilder) {
@@ -64,6 +65,7 @@ func (StatBucket) Define(s *oro.SchemaBuilder) {
 	s.Field("SumValue").BigInt().Default(0)
 	s.Field("MinValue").BigInt().Default(0)
 	s.Field("MaxValue").BigInt().Default(0)
+	s.Field("ValuePresent").Bool().Default(false)
 	s.Unique("system_stats_unique", "Domain", "Metric", "Dim", "DimValue", "Granularity", "Bucket")
 	s.Index("system_stats_query", "Domain", "Metric", "Dim", "Granularity", "Bucket")
 }

@@ -71,7 +71,7 @@ func (c *marketIndexCache) getJSON(ctx context.Context, rawURL, token string, by
 		c.jsonCache.Delete(key)
 	}
 	data, err := c.jsonCache.GetOrLoad(ctx, key, func(ctx context.Context) ([]byte, error) {
-		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		fetchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		raw, err := loader(fetchCtx)
 		if err != nil {
@@ -92,7 +92,7 @@ func (c *marketIndexCache) getGitHubSkills(ctx context.Context, gh githubRepoRef
 		c.ghCache.Delete(key)
 	}
 	items, err := c.ghCache.GetOrLoad(ctx, key, func(ctx context.Context) ([]SkillMarketEntry, error) {
-		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+		fetchCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
 		loaded, err := loader(fetchCtx)
 		if err != nil {

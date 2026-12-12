@@ -68,14 +68,26 @@ const STYLE = `
 .ext-hub__drawer{display:grid;gap:var(--lumi-space-4)}
 `
 
-function newer(next, current) {
-  const parse = v => String(v || '').replace(/^v/, '').split(/[.-]/).map(p => Number.parseInt(p, 10) || 0)
+// Compare numeric identifiers as strings so large version components stay exact.
+export function newer(next, current) {
+  const parse = (value) => {
+    const match = /^v?(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?(?:\.(0|[1-9]\d*))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(value)
+    return match && [match[1], match[2] || '0', match[3] || '0', ...(match[4]?.split('.') || [])]
+  }
   const a = parse(next)
   const b = parse(current)
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0)
+  if (!a || !b) return false
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    if (a[i] === b[i]) continue
+    const numericA = /^\d+$/.test(a[i])
+    const numericB = /^\d+$/.test(b[i])
+    if (numericA !== numericB) return numericB
+    if (numericA && a[i].length !== b[i].length) return a[i].length > b[i].length
+    return a[i] > b[i]
   }
-  return false
+  // A release beats any prerelease. Otherwise a longer equal prefix wins.
+  if (a.length === 3 || b.length === 3) return a.length < b.length
+  return a.length > b.length
 }
 
 const CHECK = 'M5 12l5 5 9-10'

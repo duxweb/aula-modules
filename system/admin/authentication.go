@@ -1,11 +1,9 @@
 package admin
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/duxweb/aula"
-	"github.com/duxweb/aula-modules/system/contract"
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/aula-modules/system/internal/service"
 	"github.com/duxweb/runa/auth"
@@ -39,18 +37,6 @@ func registerAuthentication(kit *aula.Kit, svc *service.Service) error {
 		return err
 	}
 	kit.Auth().Auth("default", svc)
-	if err := aula.Handle(kit, aula.ReportAdminIdentity, svc.ReportAdministrator); err != nil {
-		return err
-	}
-	if err := aula.Handle(kit, contract.CreateAdmin, svc.CreateFirstAdmin); err != nil {
-		return err
-	}
-	if err := aula.Handle(kit, contract.AdminPermissions, func(ctx context.Context, input contract.AdminPermissionsInput) (contract.AdminPermissionsOutput, error) {
-		permissions, err := svc.PermissionsFor(ctx, input.AdminID)
-		return contract.AdminPermissionsOutput{Permissions: permissions}, err
-	}); err != nil {
-		return err
-	}
 	if err := kit.Permissions().Resource("system.permission", "Permission names", "system.permissions"); err != nil {
 		return err
 	}

@@ -332,7 +332,7 @@ func validateActions(d *model.CollectionInput) error {
 		}
 	}
 	for i, a := range d.ListConfig.BulkActions {
-		if a != model.ActionDelete && !slices.Contains(entryStatuses(d.Kind), a) || slices.Contains(d.ListConfig.BulkActions[:i], a) {
+		if a != model.ActionDelete && !slices.Contains(model.EntryStatuses(d.Kind), a) || slices.Contains(d.ListConfig.BulkActions[:i], a) {
 			return invalid("list_config.bulk_actions", "Unknown or repeated bulk action")
 		}
 	}

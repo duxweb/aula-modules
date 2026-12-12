@@ -1,13 +1,11 @@
 package reportservice
 
 import (
-	"container/list"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/duxweb/aula"
@@ -26,63 +24,9 @@ type snapshotCacheKey struct {
 	updatedAt int64
 }
 
-type snapshotCacheItem struct {
-	key  snapshotCacheKey
-	data *aula.ReportResult
-}
-
-type snapshotLRUCache struct {
-	mu      sync.Mutex
-	maxSize int
-	items   map[snapshotCacheKey]*list.Element
-	order   *list.List
-}
-
-func newSnapshotLRUCache(maxSize int) *snapshotLRUCache {
-	if maxSize <= 0 {
-		maxSize = maxSnapshotCacheEntries
-	}
-	return &snapshotLRUCache{
-		maxSize: maxSize,
-		items:   make(map[snapshotCacheKey]*list.Element, maxSize),
-		order:   list.New(),
-	}
-}
-
-func (c *snapshotLRUCache) get(key snapshotCacheKey) (*aula.ReportResult, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	elem, ok := c.items[key]
-	if !ok {
-		return nil, false
-	}
-	c.order.MoveToFront(elem)
-	return elem.Value.(*snapshotCacheItem).data, true
-}
-
-func (c *snapshotLRUCache) put(key snapshotCacheKey, data *aula.ReportResult) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if elem, ok := c.items[key]; ok {
-		c.order.MoveToFront(elem)
-		elem.Value.(*snapshotCacheItem).data = data
-		return
-	}
-	elem := c.order.PushFront(&snapshotCacheItem{key: key, data: data})
-	c.items[key] = elem
-	for c.order.Len() > c.maxSize {
-		tail := c.order.Back()
-		if tail == nil {
-			break
-		}
-		c.order.Remove(tail)
-		delete(c.items, tail.Value.(*snapshotCacheItem).key)
-	}
-}
-
 func (s *Service) decodeSnapshot(ctx context.Context, snap *model.ReportSnapshot) (*aula.ReportResult, error) {
 	key := snapshotCacheKey{id: snap.ID, updatedAt: snap.UpdatedAt.UnixNano()}
-	if cached, ok := s.snapshotCache().get(key); ok {
+	if cached, ok := s.snapshotCache().Get(key); ok {
 		return cached, nil
 	}
 	payload := snap.Payload
@@ -103,7 +47,7 @@ func (s *Service) decodeSnapshot(ctx context.Context, snap *model.ReportSnapshot
 	if err := json.Unmarshal(payload, &data); err != nil {
 		return nil, err
 	}
-	s.snapshotCache().put(key, &data)
+	s.snapshotCache().Set(key, &data)
 	return &data, nil
 }
 

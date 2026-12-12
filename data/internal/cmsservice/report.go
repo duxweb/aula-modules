@@ -11,31 +11,23 @@ import (
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/data/internal/model"
 	"github.com/duxweb/oro"
-	"github.com/duxweb/runa/event"
 )
 
-func registerReportDatasets(kit *aula.Kit) error {
-	kit.Events().On(aula.ReportDatasetsEvent, func(ctx context.Context, e *event.EventOf[*aula.ReportDatasets]) error {
-		cols, err := ecosystemCollections(ctx, kit)
-		if err != nil {
-			return err
-		}
-		s := New(kit)
-		for _, col := range cols {
-			if !col.ReportsEnabled() {
-				continue
-			}
-			if ds, ok := s.viewerDataset(ctx, col); ok {
-				e.Payload.Items = append(e.Payload.Items, ds)
-			}
-		}
-		return nil
-	}, event.ListenerName("data.report.datasets"))
-	s := New(kit)
-	if err := aula.Handle(kit, aula.ReportQueryNamespace("data"), s.queryCollectionReport, event.ListenerName("data.report.query"), event.Isolate(false)); err != nil {
-		return err
+func (s *Service) ReportDatasets(ctx context.Context) ([]aula.ReportDataset, error) {
+	var items []aula.ReportDataset
+	cols, err := s.ecosystemCollections(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return aula.Handle(kit, aula.ReportSourceNamespace("data"), s.collectionReportSource, event.ListenerName("data.report.source"), event.Isolate(false))
+	for _, col := range cols {
+		if !col.ReportsEnabled() {
+			continue
+		}
+		if ds, ok := s.viewerDataset(ctx, col); ok {
+			items = append(items, ds)
+		}
+	}
+	return items, nil
 }
 
 // viewerDataset is a collection's dataset as the current administrator sees
@@ -74,10 +66,13 @@ func collectionDataset(col *model.Collection) aula.ReportDataset {
 	}
 	ds.Fields[1].LabelKey = "cms.status"
 	ds.Fields[2].LabelKey = "cms.created"
-	for _, status := range []string{"draft", "published", "archived", "pending", "processed", "ignored"} {
-		if validStatus(col, status) {
-			ds.Fields[1].Options = append(ds.Fields[1].Options, aula.ReportOption{Value: status, Label: status, LabelKey: "cms.status." + status})
-		}
+	states := model.EntryStatuses(col.Kind)
+	// Keep drafts first in the report filter without changing editor defaults.
+	if i := slices.Index(states, "draft"); i > 0 {
+		states[0], states[i] = states[i], states[0]
+	}
+	for _, status := range states {
+		ds.Fields[1].Options = append(ds.Fields[1].Options, aula.ReportOption{Value: status, Label: status, LabelKey: "cms.status." + status})
 	}
 	sortField := aula.ReportDimension("sort", "sort", "Sort order", "number")
 	sortField.DefaultVisible = false
@@ -315,7 +310,7 @@ func requiredCollectionFields(q aula.ReportQuery) []string {
 	return names
 }
 
-func (s *Service) collectionReportSource(ctx context.Context, in aula.ReportSourceInput) (*aula.ReportSource, error) {
+func (s *Service) CollectionReportSource(ctx context.Context, in aula.ReportSourceInput) (*aula.ReportSource, error) {
 	if len(in.Fields) == 0 {
 		return nil, &aula.HTTPError{Status: 422, Code: "invalid_report_query", Message: "Fields are required"}
 	}
@@ -326,7 +321,7 @@ func (s *Service) collectionReportSource(ctx context.Context, in aula.ReportSour
 	return &aula.ReportSource{Query: query}, nil
 }
 
-func (s *Service) queryCollectionReport(ctx context.Context, q aula.ReportQuery) (*aula.ReportResult, error) {
+func (s *Service) QueryCollectionReport(ctx context.Context, q aula.ReportQuery) (*aula.ReportResult, error) {
 	db, projection, ds, err := s.collectionProjection(ctx, q.DatasetKey, requiredCollectionFields(q), false)
 	if err != nil {
 		return nil, err

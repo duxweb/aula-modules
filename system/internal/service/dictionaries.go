@@ -232,6 +232,8 @@ func (dicts *Dictionaries) Stored(ctx context.Context, code string) ([]aula.Dict
 		return Entries(rows), nil
 	}
 	entries, err := dicts.entriesCache().GetOrLoad(ctx, code, func(ctx context.Context) ([]aula.DictionaryEntry, error) {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
 		rows, err := dicts.Items(ctx, code)
 		if err != nil {
 			return nil, err

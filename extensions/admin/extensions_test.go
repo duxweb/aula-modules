@@ -52,6 +52,9 @@ func newExtensionsApp(t *testing.T, withAIContracts bool) (*aula.App, map[string
 			return []aula.SkillSummary{{ID: 1, Slug: "installed-skill", Name: "Installed Skill", Version: "1.0.0", Enabled: true}}, nil
 		})
 		_ = aula.Handle(kit, aula.SkillsImportURLRequest, func(_ context.Context, in aula.SkillURLImportInput) (aula.SkillInstallResult, error) {
+			if in.ExpectedSlug != "remote-skill" {
+				t.Errorf("expected selected slug, got %q", in.ExpectedSlug)
+			}
 			return aula.SkillInstallResult{ID: 2, Slug: "remote-skill", Name: "Remote Skill", Version: "1.1.0", SkippedScripts: []string{"scripts/run.py"}}, nil
 		})
 		_ = aula.Handle(kit, aula.SkillsInstallRequest, func(_ context.Context, in aula.SkillInstallInput) (aula.SkillInstallResult, error) {

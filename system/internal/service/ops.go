@@ -167,42 +167,40 @@ func ValidateAndPreviewCron(expr, timezone string, count int) ([]time.Time, erro
 
 // RegisterBuiltins registers default & maintenance queues/workers and built-in maintenance tasks.
 func (s *OpsService) RegisterBuiltins() error {
-	if err := s.kit.AddQueueWorker(aula.WorkerDefinition{
-		Name:        queue.DefaultWorker,
-		Label:       "Default worker",
-		LabelKey:    "system.queue.workerDefault",
-		Description: "General purpose queue worker",
-		Concurrency: queue.DefaultConcurrency,
-	}); err != nil {
+	if err := s.kit.AddWorkerQueue(
+		aula.QueueDefinition{
+			Name:        queue.DefaultQueue,
+			Label:       "Default queue",
+			LabelKey:    "system.queue.queueDefault",
+			Description: "General asynchronous jobs and events",
+		},
+		aula.WorkerDefinition{
+			Name:        queue.DefaultWorker,
+			Label:       "Default worker",
+			LabelKey:    "system.queue.workerDefault",
+			Description: "General purpose queue worker",
+			Concurrency: queue.DefaultConcurrency,
+		},
+	); err != nil {
 		return err
 	}
-	if err := s.kit.AddQueue(aula.QueueDefinition{
-		Name:        queue.DefaultQueue,
-		Label:       "Default queue",
-		LabelKey:    "system.queue.queueDefault",
-		Description: "General asynchronous jobs and events",
-		Workers:     []string{queue.DefaultWorker},
-	}); err != nil {
-		return err
-	}
-	if err := s.kit.AddQueueWorker(aula.WorkerDefinition{
-		Name:        "maintenance",
-		Label:       "Maintenance worker",
-		LabelKey:    "system.queue.workerMaintenance",
-		Description: "Dedicated worker for cleanup and scheduled housekeeping",
-		Concurrency: 2,
-	}); err != nil {
-		return err
-	}
-	if err := s.kit.AddQueue(aula.QueueDefinition{
-		Name:        "maintenance",
-		Label:       "Maintenance queue",
-		LabelKey:    "system.queue.queueMaintenance",
-		Description: "Scheduled housekeeping and log retention tasks",
-		Workers:     []string{"maintenance"},
-		Retry:       2,
-		TimeoutSec:  120,
-	}); err != nil {
+	if err := s.kit.AddWorkerQueue(
+		aula.QueueDefinition{
+			Name:        "maintenance",
+			Label:       "Maintenance queue",
+			LabelKey:    "system.queue.queueMaintenance",
+			Description: "Scheduled housekeeping and log retention tasks",
+			Retry:       2,
+			TimeoutSec:  120,
+		},
+		aula.WorkerDefinition{
+			Name:        "maintenance",
+			Label:       "Maintenance worker",
+			LabelKey:    "system.queue.workerMaintenance",
+			Description: "Dedicated worker for cleanup and scheduled housekeeping",
+			Concurrency: 2,
+		},
+	); err != nil {
 		return err
 	}
 
@@ -417,7 +415,7 @@ func (s *OpsService) SyncSchedules(ctx context.Context) error {
 	if s.kit == nil || s.kit.DB() == nil || s.kit.Schedules() == nil {
 		return nil
 	}
-	jobs, err := s.kit.DB().Use[model.ScheduledJob]().Where(oro.Field("Enabled").Eq(true)).Get(ctx)
+	jobs, err := s.kit.DB().Use[model.ScheduledJob]().UsePrimary().Where(oro.Field("Enabled").Eq(true)).Get(ctx)
 	if err != nil {
 		return err
 	}
@@ -485,6 +483,18 @@ func (s *OpsService) ReloadScheduler(ctx context.Context) error {
 		return err
 	}
 	return s.kit.Schedules().Reload(ctx)
+}
+
+// Retry only the reload after a committed change, never the database write.
+func (s *OpsService) reloadAfterChange(ctx context.Context) error {
+	reloadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := s.ReloadScheduler(reloadCtx); err != nil {
+		if retryErr := s.ReloadScheduler(reloadCtx); retryErr != nil {
+			return fmt.Errorf("schedule saved but reload failed: %w", retryErr)
+		}
+	}
+	return nil
 }
 
 // ListTasks returns all event-registered and runa/task-registered schedulable tasks.
@@ -559,8 +569,7 @@ func (s *OpsService) CreateJob(ctx context.Context, input ScheduledJobInput) (*m
 	if err != nil {
 		return nil, err
 	}
-	_ = s.ReloadScheduler(ctx)
-	return created, nil
+	return created, s.reloadAfterChange(ctx)
 }
 
 // UpdateJob validates and updates an existing scheduled job, then reloads the cron scheduler.
@@ -592,19 +601,34 @@ func (s *OpsService) UpdateJob(ctx context.Context, id uint64, input ScheduledJo
 	}); err != nil {
 		return nil, err
 	}
-	_ = s.ReloadScheduler(ctx)
-	return &row, nil
+	return &row, s.reloadAfterChange(ctx)
 }
 
 // DeleteJob removes a scheduled job and its run logs, then reloads the cron scheduler.
 func (s *OpsService) DeleteJob(ctx context.Context, id uint64) error {
-	_, _ = s.kit.DB().Use[model.ScheduleRunLog]().Where(oro.Field("JobID").Eq(id)).Delete(ctx)
-	_, err := s.kit.DB().Use[model.ScheduledJob]().Where(oro.Field("ID").Eq(id)).Delete(ctx)
+	return s.deleteJobs(ctx, oro.Field("ID").Eq(id))
+}
+
+func (s *OpsService) deleteJobs(ctx context.Context, match oro.Condition) error {
+	err := s.kit.DB().Transaction(ctx, func(tx *oro.DB) error {
+		rows, err := tx.Use[model.ScheduledJob]().Select("ID").Where(match).Get(ctx)
+		if err != nil || len(rows) == 0 {
+			return err
+		}
+		ids := make([]any, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.ID)
+		}
+		if _, err := tx.Use[model.ScheduleRunLog]().Where(oro.Field("JobID").In(ids...)).Delete(ctx); err != nil {
+			return err
+		}
+		_, err = tx.Use[model.ScheduledJob]().Where(oro.Field("ID").In(ids...)).Delete(ctx)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	_ = s.ReloadScheduler(ctx)
-	return nil
+	return s.reloadAfterChange(ctx)
 }
 
 // UpsertManagedJob creates or updates a module-managed scheduled job identified by ManagedKey.
@@ -652,8 +676,7 @@ func (s *OpsService) UpsertManagedJob(ctx context.Context, input aula.ManagedSch
 			existing.LastStatus = ""
 			existing.LastError = ""
 		}
-		_ = s.ReloadScheduler(ctx)
-		return existing, nil
+		return existing, s.reloadAfterChange(ctx)
 	}
 	paramsJSON := ""
 	if len(input.Params) > 0 {
@@ -685,8 +708,7 @@ func (s *OpsService) UpsertManagedJob(ctx context.Context, input aula.ManagedSch
 		if err != nil {
 			return nil, err
 		}
-		_ = s.ReloadScheduler(ctx)
-		return created, nil
+		return created, s.reloadAfterChange(ctx)
 	}
 	row, err := s.prepareJobWithOwner(ctx, *existing, jobInput, input.OwnerID)
 	if err != nil {
@@ -709,8 +731,7 @@ func (s *OpsService) UpsertManagedJob(ctx context.Context, input aula.ManagedSch
 	}); err != nil {
 		return nil, err
 	}
-	_ = s.ReloadScheduler(ctx)
-	return &row, nil
+	return &row, s.reloadAfterChange(ctx)
 }
 
 // DeleteManagedJob removes all scheduled jobs matching ManagedKey and their run logs.
@@ -719,21 +740,7 @@ func (s *OpsService) DeleteManagedJob(ctx context.Context, key string) error {
 	if key == "" || s.kit.DB() == nil {
 		return nil
 	}
-	rows, err := s.kit.DB().Use[model.ScheduledJob]().Where(oro.Field("ManagedKey").Eq(key)).Get(ctx)
-	if err != nil || len(rows) == 0 {
-		return err
-	}
-	for _, row := range rows {
-		if row == nil {
-			continue
-		}
-		_, _ = s.kit.DB().Use[model.ScheduleRunLog]().Where(oro.Field("JobID").Eq(row.ID)).Delete(ctx)
-		if _, err := s.kit.DB().Use[model.ScheduledJob]().Where(oro.Field("ID").Eq(row.ID)).Delete(ctx); err != nil {
-			return err
-		}
-	}
-	_ = s.ReloadScheduler(ctx)
-	return nil
+	return s.deleteJobs(ctx, oro.Field("ManagedKey").Eq(key))
 }
 
 func (s *OpsService) prepareJob(ctx context.Context, base model.ScheduledJob, input ScheduledJobInput) (model.ScheduledJob, error) {
@@ -820,45 +827,11 @@ func (s *OpsService) prepareJobWithOwner(ctx context.Context, base model.Schedul
 
 const scheduledJobLockTTL = 5 * time.Minute
 
-func (s *OpsService) acquireJobRunGuard(ctx context.Context, jobID uint64) (func(), bool, error) {
-	var locker lock.Locker
-	if s.kit != nil {
-		locker = s.kit.Locker()
-	}
-	if locker != nil {
+func (s *OpsService) tryRunJob(ctx context.Context, jobID uint64, fn func(context.Context) error) (bool, error) {
+	if s.kit != nil && s.kit.Locker() != nil {
 		key := fmt.Sprintf("system:schedule:job:%d", jobID)
-		lease, ok, err := locker.Try(ctx, key, lock.TTL(scheduledJobLockTTL))
-		if err != nil {
-			return nil, false, err
-		}
-		if !ok {
-			return nil, false, nil
-		}
-		renewCtx, stopRenew := context.WithCancel(context.WithoutCancel(ctx))
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			ticker := time.NewTicker(scheduledJobLockTTL / 3)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-renewCtx.Done():
-					return
-				case <-ticker.C:
-					_ = lease.Renew(renewCtx, scheduledJobLockTTL)
-				}
-			}
-		}()
-		release := func() {
-			stopRenew()
-			<-done
-			relCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_ = lease.Release(relCtx)
-		}
-		return release, true, nil
+		return lock.TryWith(ctx, s.kit.Locker(), key, fn, lock.TTL(scheduledJobLockTTL), lock.AutoRenew(true))
 	}
-
 	s.mu.Lock()
 	if s.running == nil {
 		s.running = map[uint64]bool{}
@@ -869,56 +842,61 @@ func (s *OpsService) acquireJobRunGuard(ctx context.Context, jobID uint64) (func
 	}
 	s.mu.Unlock()
 	if busy {
-		return nil, false, nil
+		return false, nil
 	}
-	return func() {
+	defer func() {
 		s.mu.Lock()
 		delete(s.running, jobID)
 		s.mu.Unlock()
-	}, true, nil
+	}()
+	return true, fn(ctx)
 }
 
 // RunJob triggers a scheduled job immediately (from cron, manual click, or AI tool) and records a run log.
 func (s *OpsService) RunJob(ctx context.Context, id uint64, trigger string) (*model.ScheduleRunLog, error) {
-	job, err := s.kit.DB().Use[model.ScheduledJob]().Where(oro.Field("ID").Eq(id)).First(ctx)
+	job, err := s.kit.DB().Use[model.ScheduledJob]().UsePrimary().Where(oro.Field("ID").Eq(id)).First(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if job == nil {
 		return nil, errors.New("scheduled job not found")
 	}
+	if trigger == "cron" && !job.Enabled {
+		return nil, nil
+	}
 	if trigger == "" {
 		trigger = "manual"
 	}
-	if !job.AllowConcurrent {
-		release, acquired, lockErr := s.acquireJobRunGuard(ctx, id)
-		if lockErr != nil {
-			return nil, lockErr
-		}
-		if !acquired {
-			now := time.Now()
-			logRow := model.ScheduleRunLog{
-				JobID:      job.ID,
-				JobName:    job.Name,
-				TaskKey:    job.TaskKey,
-				Trigger:    trigger,
-				Mode:       job.Mode,
-				Queue:      job.Queue,
-				Status:     "skipped",
-				Params:     job.Params,
-				Error:      "skipped because previous run is still active",
-				StartedAt:  now,
-				FinishedAt: &now,
-			}
-			createdLog, _ := s.kit.DB().Use[model.ScheduleRunLog]().Create(ctx, &logRow)
-			if createdLog != nil {
-				return createdLog, nil
-			}
-			return &logRow, nil
-		}
-		defer release()
+	if job.AllowConcurrent {
+		return s.executeJob(ctx, job, trigger)
 	}
+	var result *model.ScheduleRunLog
+	acquired, err := s.tryRunJob(ctx, id, func(work context.Context) error {
+		row, err := s.executeJob(work, job, trigger)
+		result = row
+		return err
+	})
+	if err != nil || acquired {
+		return result, err
+	}
+	now := time.Now()
+	logRow := model.ScheduleRunLog{
+		JobID:      job.ID,
+		JobName:    job.Name,
+		TaskKey:    job.TaskKey,
+		Trigger:    trigger,
+		Mode:       job.Mode,
+		Queue:      job.Queue,
+		Status:     "skipped",
+		Params:     job.Params,
+		Error:      "skipped because previous run is still active",
+		StartedAt:  now,
+		FinishedAt: &now,
+	}
+	return s.kit.DB().Use[model.ScheduleRunLog]().Create(ctx, &logRow)
+}
 
+func (s *OpsService) executeJob(ctx context.Context, job *model.ScheduledJob, trigger string) (*model.ScheduleRunLog, error) {
 	params := map[string]any{}
 	if strings.TrimSpace(job.Params) != "" {
 		_ = json.Unmarshal([]byte(job.Params), &params)
@@ -943,60 +921,58 @@ func (s *OpsService) RunJob(ctx context.Context, id uint64, trigger string) (*mo
 		Params:    job.Params,
 		StartedAt: started,
 	}
-	if createdLog, createErr := s.kit.DB().Use[model.ScheduleRunLog]().Create(ctx, &logRow); createErr == nil && createdLog != nil {
-		logRow = *createdLog
+	createdLog, err := s.kit.DB().Use[model.ScheduleRunLog]().Create(ctx, &logRow)
+	if err != nil {
+		return nil, err
 	}
+	logRow = *createdLog
 
 	queueJobID, execErr := s.kit.DispatchScheduledTask(ctx, job.TaskKey, params, job.Queue, job.Mode)
+	if execErr == nil {
+		execErr = context.Cause(ctx)
+	}
 	finished := time.Now()
 	durationMs := finished.Sub(started).Milliseconds()
 	logRow.QueueJobID = queueJobID
 	logRow.DurationMs = durationMs
 	logRow.FinishedAt = &finished
 
-	job.LastRunAt = &started
-	job.LastDurationMs = durationMs
-	job.RunCount++
-	if execErr != nil {
+	counts := oro.Map{"RunCount": oro.Increment(1)}
+	switch {
+	case execErr != nil:
 		logRow.Status = "failed"
 		logRow.Error = truncateString(execErr.Error(), 4096)
-		job.LastStatus = "failed"
-		job.LastError = logRow.Error
-		job.FailCount++
-	} else {
-		if job.Mode == "queue" && queueJobID != "" {
-			logRow.Status = "queued"
-			job.LastStatus = "queued"
-		} else {
-			logRow.Status = "succeeded"
-			job.LastStatus = "succeeded"
-		}
-		job.LastError = ""
+		counts["FailCount"] = oro.Increment(1)
+	case job.Mode == "queue" && queueJobID != "":
+		logRow.Status = "queued"
+	default:
+		logRow.Status = "succeeded"
 	}
-	if job.Enabled {
-		if runs, previewErr := ValidateAndPreviewCron(job.CronExpr, job.Timezone, 1); previewErr == nil && len(runs) > 0 {
-			next := runs[0]
-			job.NextRunAt = &next
+
+	// A task timeout must not leave the history record in the running state.
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	err = s.kit.DB().Transaction(finishCtx, func(tx *oro.DB) error {
+		if _, err := tx.Use[model.ScheduleRunLog]().Where("ID", logRow.ID).Update(finishCtx, oro.Map{
+			"QueueJobID": logRow.QueueJobID, "Status": logRow.Status, "Error": logRow.Error,
+			"DurationMs": logRow.DurationMs, "FinishedAt": logRow.FinishedAt,
+		}); err != nil {
+			return err
 		}
-	}
-	if logRow.ID > 0 {
-		_, _ = s.kit.DB().Use[model.ScheduleRunLog]().Where(oro.Field("ID").Eq(logRow.ID)).Update(ctx, map[string]any{
-			"QueueJobID": logRow.QueueJobID,
-			"Status":     logRow.Status,
-			"Error":      logRow.Error,
-			"DurationMs": logRow.DurationMs,
-			"FinishedAt": logRow.FinishedAt,
+		q := tx.Use[model.ScheduledJob]().Where("ID", job.ID)
+		if _, err := q.Update(finishCtx, counts); err != nil {
+			return err
+		}
+		// An earlier run may complete after a later one. Count both but
+		// keep the status of the most recently started run.
+		_, err := q.Where(oro.Or(oro.Field("LastRunAt").IsNull(), oro.Field("LastRunAt").Lte(started))).Update(finishCtx, oro.Map{
+			"LastRunAt": started, "LastStatus": logRow.Status, "LastDurationMs": durationMs, "LastError": logRow.Error,
 		})
-	}
-	_, _ = s.kit.DB().Use[model.ScheduledJob]().Where(oro.Field("ID").Eq(job.ID)).Update(ctx, map[string]any{
-		"LastRunAt":      job.LastRunAt,
-		"LastStatus":     job.LastStatus,
-		"LastDurationMs": job.LastDurationMs,
-		"LastError":      job.LastError,
-		"NextRunAt":      job.NextRunAt,
-		"RunCount":       job.RunCount,
-		"FailCount":      job.FailCount,
+		return err
 	})
+	if err != nil {
+		return &logRow, errors.Join(execErr, err)
+	}
 	return &logRow, execErr
 }
 
@@ -1008,12 +984,16 @@ func (s *OpsService) ListJobLogs(ctx context.Context, jobID uint64, page, pageSi
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
 	}
+	_, _, offset, err := (aula.PageQuery{Page: page, PageSize: pageSize}).Checked()
+	if err != nil {
+		return nil, 0, err
+	}
 	base := s.kit.DB().Use[model.ScheduleRunLog]().Where(oro.Field("JobID").Eq(jobID))
 	total, err := base.Count(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-	rows, err := base.OrderByDesc("StartedAt").OrderByDesc("ID").Limit(pageSize).Offset((page - 1) * pageSize).Get(ctx)
+	rows, err := base.OrderByDesc("StartedAt").OrderByDesc("ID").Limit(pageSize).Offset(offset).Get(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1185,6 +1165,10 @@ func (s *OpsService) ListQueueJobs(ctx context.Context, query QueueJobQuery) ([]
 	if query.PageSize < 1 || query.PageSize > 100 {
 		query.PageSize = 20
 	}
+	_, _, offset, err := (aula.PageQuery{Page: query.Page, PageSize: query.PageSize}).Checked()
+	if err != nil {
+		return nil, 0, err
+	}
 	q := s.kit.DB().Use[model.QueueJobRecord]()
 	if v := strings.TrimSpace(query.Queue); v != "" {
 		q = q.Where(oro.Field("Queue").Eq(v))
@@ -1208,7 +1192,7 @@ func (s *OpsService) ListQueueJobs(ctx context.Context, query QueueJobQuery) ([]
 	if err != nil {
 		return nil, 0, err
 	}
-	rows, err := q.OrderByDesc("QueuedAt").OrderByDesc("ID").Limit(query.PageSize).Offset((query.Page - 1) * query.PageSize).Get(ctx)
+	rows, err := q.OrderByDesc("QueuedAt").OrderByDesc("ID").Limit(query.PageSize).Offset(offset).Get(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1242,7 +1226,7 @@ func (s *OpsService) RetryQueueJob(ctx context.Context, id uint64) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if strings.HasSuffix(row.Payload, truncatedPayloadMarker) || len(row.Payload) >= maxStoredQueuePayloadBytes {
+	if strings.HasSuffix(row.Payload, truncatedPayloadMarker) || len(row.Payload) > maxStoredQueuePayloadBytes {
 		return "", errors.New("queue job payload was truncated and cannot be safely retried")
 	}
 	return s.kit.Queues().PushMessage(ctx, row.Queue, row.JobName, []byte(row.Payload), queue.PushOptions{
@@ -1256,21 +1240,31 @@ func (s *OpsService) DeleteQueueJob(ctx context.Context, id uint64) error {
 	return err
 }
 
-// PurgeQueueJobs deletes queue job history records matching status ("completed", "failed", or "all") and optional age.
+// PurgeQueueJobs only deletes history. "all" explicitly includes active records.
 func (s *OpsService) PurgeQueueJobs(ctx context.Context, status string, olderThanDays int) (int64, error) {
+	status = strings.ToLower(strings.TrimSpace(status))
+	var match oro.Condition
+	switch status {
+	case "failed", "succeeded":
+		match = oro.Field("Status").Eq(status)
+	case "completed":
+		match = oro.Field("Status").In("succeeded", "failed")
+	case "all":
+		match = oro.Field("ID").Gt(0)
+	default:
+		return 0, &aula.HTTPError{Status: 400, Code: "invalid_status", Message: "Invalid queue history status"}
+	}
+	now := time.Now()
+	// Constrain the age before calendar arithmetic to avoid overflow.
+	if olderThanDays < 0 || olderThanDays > now.Year()*366 || now.AddDate(0, 0, -olderThanDays).Year() < 1 {
+		return 0, &aula.HTTPError{Status: 400, Code: "invalid_age", Message: "Invalid queue history age"}
+	}
 	if s.kit.DB() == nil {
 		return 0, nil
 	}
-	q := s.kit.DB().Use[model.QueueJobRecord]()
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "failed":
-		q = q.Where(oro.Field("Status").Eq("failed"))
-	case "completed", "succeeded":
-		q = q.Where(oro.Field("Status").In("succeeded", "failed"))
-	}
+	q := s.kit.DB().Use[model.QueueJobRecord]().Where(match)
 	if olderThanDays > 0 {
-		cutoff := time.Now().AddDate(0, 0, -olderThanDays)
-		q = q.Where(oro.Field("QueuedAt").Lt(cutoff))
+		q = q.Where(oro.Field("QueuedAt").Lt(now.AddDate(0, 0, -olderThanDays)))
 	}
 	return q.Delete(ctx)
 }
