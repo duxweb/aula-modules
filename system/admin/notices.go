@@ -16,7 +16,8 @@ type noticeListQuery struct {
 }
 
 type noticeReadInput struct {
-	IDs []uint64 `json:"ids" desc:"Notice IDs to mark read (empty marks all read)"`
+	Unread bool     `json:"unread" desc:"Restore the specified notices to unread"`
+	IDs    []uint64 `json:"ids" desc:"Notice IDs to mark read (empty marks all read)"`
 }
 
 type noticeIDInput struct {
@@ -55,21 +56,23 @@ func registerNotices(kit *aula.Kit, notices *service.Notices) error {
 			return err
 		}
 		var request struct {
-			Body struct {
-				IDs []uint64 `json:"ids"`
-			} `body:"json"`
+			Body noticeReadInput `body:"json"`
 		}
 		if err := ctx.Bind(&request); err != nil {
 			return ctx.Error(http.StatusBadRequest, err)
 		}
-		if err := notices.Read(ctx.Context(), owner, request.Body.IDs); err != nil {
+		if request.Body.Unread && len(request.Body.IDs) == 0 {
+			return ctx.Error(http.StatusBadRequest, "Notice IDs are required to mark unread")
+		}
+		changed, err := notices.Read(ctx.Context(), owner, request.Body.IDs, request.Body.Unread)
+		if err != nil {
 			return err
 		}
 		unread, err := notices.Unread(ctx.Context(), owner)
 		if err != nil {
 			return err
 		}
-		return ctx.JSON(map[string]any{"data": map[string]any{"unread": unread}})
+		return ctx.JSON(map[string]any{"data": map[string]any{"unread": unread, "changed": changed}})
 	}).Name("system.notice.read").Summary("Mark my notices read; no ids marks all").SkipPermission().Schema(route.TypedSchema[noticeReadInput, map[string]any]())
 	admin.Delete("/system/notices/{id}", func(ctx *route.Context) error {
 		owner, err := aula.OwnerID(ctx)

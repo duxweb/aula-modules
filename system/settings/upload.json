@@ -26,7 +26,6 @@
         "description": {
           "$t": "system.preferences.uploadDescription"
         },
-        "icon": "cloud-upload",
         "valuesPath": "/upload"
       },
       "children": [
@@ -49,6 +48,9 @@
         "widget": "Select",
         "options": {
           "$state": "/storageOptions/data"
+        },
+        "help": {
+          "$t": "system.config.storageHelp"
         }
       },
       "children": []
@@ -97,7 +99,10 @@
         "widget": "NumberInput",
         "min": 1,
         "max": 100,
-        "suffix": "MiB"
+        "suffix": "MiB",
+        "help": {
+          "$t": "system.config.max_sizeHelp"
+        }
       },
       "children": []
     },
@@ -111,7 +116,10 @@
         "value": {
           "$bindState": "/upload/extensions"
         },
-        "fieldType": "custom"
+        "fieldType": "custom",
+        "help": {
+          "$t": "system.config.extensionsHelp"
+        }
       },
       "children": [
         "upload-extensions-control"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,19 +17,26 @@ import (
 
 // systemSections are the system's own sections of the settings page. They
 // are added like any module's, through kit.AddSettingsSection.
-func systemSections() []aula.SettingsSection {
+func systemSections(kit *aula.Kit) []aula.SettingsSection {
+	title := "Aula"
+	if kit.Config() != nil {
+		title = kit.Config().GetString("app.admin.login.title", title)
+	}
 	return []aula.SettingsSection{
 		{
 			Name: "site", Label: "Site", LabelKey: "system.preferences.site", DescriptionKey: "system.preferences.siteSection",
 			Icon: "global", Sort: 0, Page: "settings/site.json",
 			Settings: []aula.SettingDefinition{
-				{Key: "site.title", Label: "Site name", Default: "Aula"},
+				{Key: "site.title", Label: "Site name", Default: title},
 				{Key: "site.home", Label: "Home page"},
+				{Key: "site.brand", Label: "Brand color"},
 				{Key: "site.logo", Label: "Logo", Type: aula.SettingImage},
 				{Key: "site.copyright", Label: "Copyright"},
 				{Key: "login.badge", Label: "Sign-in badge"},
-				{Key: "login.hero_title", Label: "Sign-in headline"},
-				{Key: "login.hero_description", Label: "Sign-in description"},
+				{Key: "login.hero_image", Label: "Illustration", Type: aula.SettingImage},
+				{Key: "login.hero_image_dark", Label: "Dark illustration", Type: aula.SettingImage},
+				{Key: "login.form_title", Label: "Form heading"},
+				{Key: "login.subtitle", Label: "Form subtitle"},
 				{Key: service.NoticeRetentionKey, Label: "Days notices are kept", Default: strconv.Itoa(service.DefaultNoticeRetention), Type: aula.SettingNumber},
 			},
 		},
@@ -41,15 +49,19 @@ func systemSections() []aula.SettingsSection {
 // endpoints every section's forms read and save (GET/PUT
 // /system/preferences/{group}).
 func registerPreferences(kit *aula.Kit) error {
-	for _, section := range systemSections() {
+	for _, section := range systemSections(kit) {
 		if err := kit.AddSettingsSection(section); err != nil {
 			return err
 		}
 	}
+	brandHex := regexp.MustCompile("^#[0-9a-fA-F]{6}$")
 	kit.ValidateSettings("site", func(_ context.Context, values map[string]string) map[string]string {
 		problems := map[string]string{}
 		if title, present := values["site.title"]; present && title == "" {
 			problems["title"] = "Site name is required"
+		}
+		if brand := values["site.brand"]; brand != "" && !brandHex.MatchString(brand) {
+			problems["brand"] = "Use a six-digit hex color such as #2D5BFF"
 		}
 		if home, present := values["site.home"]; present && home != "" {
 			if !validHomePage(kit, home) {

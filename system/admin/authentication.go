@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/duxweb/aula"
@@ -42,7 +43,7 @@ func registerAuthentication(kit *aula.Kit, svc *service.Service) error {
 	}
 	admin := kit.Admin()
 	route.Post[loginInput, loginOutput](admin, "/login", func(ctx *route.Context, input *loginInput) (*loginOutput, error) {
-		result, err := svc.Login(ctx.Context(), input.Username, input.Password, input.Remember)
+		result, err := svc.LoginWithDevice(ctx.Context(), input.Username, input.Password, input.Remember, deviceLabel(ctx.Request().UserAgent()))
 		_ = writeLog(ctx, kit.DB(), "login", result.User.ID, err == nil)
 		if err != nil {
 			return nil, ctx.Error(http.StatusUnauthorized, "Invalid username or password")
@@ -62,5 +63,10 @@ func registerAuthentication(kit *aula.Kit, svc *service.Service) error {
 		return ctx.JSON(core.Map{"data": authmiddleware.PermissionInfo(kit.RouteRegistry().Routes())})
 	}).Name("system.permission.list").Summary("List route permissions").Schema(route.TypedSchema[emptyInput, core.Map]())
 
-	return nil
+	registerProfile(kit, svc)
+	const profilePath = "/system/profile"
+	kit.AppConfig(func(context.Context, func(string) bool) map[string]any {
+		return map[string]any{"profile": profilePath}
+	})
+	return kit.Pages().Add(aula.PageRoute{Name: "system.profile", Path: profilePath, Module: "pages/profile.js", Title: "Profile", TitleKey: "system.profile.title"})
 }

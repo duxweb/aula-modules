@@ -4,7 +4,7 @@
 // Built from Lumi components; the layout rules below use Lumi's theme tokens.
 const STYLE = `
 .aula-languages{display:grid;grid-template-columns:minmax(16.25rem,20rem) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:var(--lumi-space-4);align-items:stretch}
-.aula-languages__panel{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card)}
+.aula-languages__panel{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--lumi-card-border,var(--border));border-radius:var(--lumi-radius-panel);background:var(--card)}
 .aula-languages__list{align-self:start;max-height:100%}
 .aula-languages__list-box,.aula-languages__rows-box{flex:1;min-height:0}
 .aula-languages__list-box{padding:var(--lumi-space-3)}

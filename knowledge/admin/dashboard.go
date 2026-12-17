@@ -37,7 +37,7 @@ func registerDashboard(kit *aula.Kit) error {
 			DescriptionKey: "knowledge.dashboard.description",
 			Icon:           "book-open-01",
 			Sort:           20,
-			Href:           "/knowledge",
+			Href:           "/knowledge/bases",
 			ActionLabelKey: "knowledge.dashboard.viewBases",
 			Items: []aula.DashboardWidgetItem{
 				{Key: "bases", LabelKey: "knowledge.dashboard.bases", Value: strconv.FormatInt(bases, 10)},

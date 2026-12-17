@@ -305,7 +305,7 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 		if err != nil {
 			return nil, err
 		}
-		names := map[uint64]string{}
+		actors := map[uint64]*model.Administrator{}
 		seenIDs := map[uint64]struct{}{}
 		adminIDs := make([]any, 0, len(recent))
 		for _, entry := range recent {
@@ -319,18 +319,21 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 			adminIDs = append(adminIDs, entry.AdminID)
 		}
 		if len(adminIDs) > 0 {
-			adminRows, err := db.Use[model.Administrator]().Select("ID", "Name", "Username").Where(oro.Field("ID").In(adminIDs...)).Get(ctx)
+			adminRows, err := db.Use[model.Administrator]().Select("ID", "Name", "Username", "Avatar").Where(oro.Field("ID").In(adminIDs...)).Get(ctx)
 			if err != nil {
 				return nil, err
 			}
 			for _, admin := range adminRows {
 				if admin != nil {
-					names[admin.ID] = firstNonEmpty(admin.Name, admin.Username)
+					actors[admin.ID] = admin
 				}
 			}
 		}
 		for _, entry := range recent {
-			who := names[entry.AdminID]
+			var who, avatar string
+			if admin := actors[entry.AdminID]; admin != nil {
+				who, avatar = firstNonEmpty(admin.Name, admin.Username), admin.Avatar
+			}
 			kind := "operation"
 			if entry.Kind == "login" {
 				kind = "login"
@@ -349,8 +352,12 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 			}
 			activity = append(activity, core.Map{
 				"key":         fmt.Sprint(entry.ID),
+				"kind":        kind,
+				"action":      entry.Action,
+				"success":     entry.Success,
 				"titleKey":    titleKey,
 				"titleParams": core.Map{"actor": who},
+				"avatar":      avatar,
 				"description": desc,
 				"status":      core.Map{"labelKey": status, "tone": tone},
 				"timestamp":   entry.CreatedAt.UTC().Format(time.RFC3339),

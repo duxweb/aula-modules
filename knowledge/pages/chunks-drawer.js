@@ -1,7 +1,7 @@
 // Read-only document TOC (PageIndex) and chunk browser drawer:
 // inspect headings, search chunks, and expand long content with selectable text.
 const CHUNKS_STYLE = `
-.kb-chunk__card{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card);overflow:hidden;transition:border-color 150ms}
+.kb-chunk__card{display:flex;flex-direction:column;border:1px solid var(--lumi-card-border,var(--border));border-radius:var(--lumi-radius-panel);background:var(--card);overflow:hidden;transition:border-color 150ms}
 .kb-chunk__card:hover{border-color:color-mix(in oklab,var(--foreground) 20%,var(--border))}
 .kb-chunk__head{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--border);background:color-mix(in oklab,var(--muted) 32%,var(--card))}
 .kb-chunk__body{display:flex;flex-direction:column;gap:10px;padding:14px 16px}

@@ -152,18 +152,22 @@ func (notices *Notices) Resolve(ctx context.Context, input aula.NoticeResolveInp
 		}
 	}
 	for recipient, ids := range byRecipient {
-		if err := notices.markRead(ctx, recipient, ids); err != nil {
+		if err := notices.setRead(ctx, recipient, ids, true); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (notices *Notices) markRead(ctx context.Context, recipient string, ids []uint64) error {
+func (notices *Notices) setRead(ctx context.Context, recipient string, ids []uint64, read bool) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	now := time.Now()
+	var readAt *time.Time
+	if read {
+		now := time.Now()
+		readAt = &now
+	}
 	const batchSize = 500
 	for start := 0; start < len(ids); start += batchSize {
 		end := min(start+batchSize, len(ids))
@@ -171,7 +175,7 @@ func (notices *Notices) markRead(ctx context.Context, recipient string, ids []ui
 		for i, id := range ids[start:end] {
 			batch[i] = id
 		}
-		if _, err := notices.kit.DB().Use[model.Notice]().Where(oro.Field("ID").In(batch...)).Where("RecipientID", recipient).Update(ctx, oro.Map{"Read": true, "ReadAt": now}); err != nil {
+		if _, err := notices.kit.DB().Use[model.Notice]().Where(oro.Field("ID").In(batch...)).Where("RecipientID", recipient).Update(ctx, oro.Map{"Read": read, "ReadAt": readAt}); err != nil {
 			return err
 		}
 	}
@@ -209,21 +213,19 @@ func (notices *Notices) List(ctx context.Context, recipient string, unreadOnly b
 	return items, total, nil
 }
 
-// Read marks some of an administrator's notices read; no ids means all of them.
-func (notices *Notices) Read(ctx context.Context, recipient string, ids []uint64) error {
-	if len(ids) == 0 {
-		rows, err := notices.kit.DB().Use[model.Notice]().Select("ID", "RecipientID").Where("RecipientID", recipient).Where("Read", false).Get(ctx)
-		if err != nil {
-			return err
-		}
-		for _, row := range rows {
-			ids = append(ids, row.ID)
-		}
-		if len(ids) == 0 {
-			return nil
-		}
+// Read returns the unread IDs from a bulk action so Undo can restore just that set.
+func (notices *Notices) Read(ctx context.Context, recipient string, ids []uint64, unread bool) ([]uint64, error) {
+	if len(ids) > 0 || unread {
+		return nil, notices.setRead(ctx, recipient, ids, !unread)
 	}
-	return notices.markRead(ctx, recipient, ids)
+	rows, err := notices.kit.DB().Use[model.Notice]().Select("ID", "RecipientID").Where("RecipientID", recipient).Where("Read", false).Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	return ids, notices.setRead(ctx, recipient, ids, true)
 }
 
 // Delete removes one of an administrator's notices.

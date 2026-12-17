@@ -26,13 +26,13 @@
         "description": {
           "$t": "system.preferences.siteCardDescription"
         },
-        "icon": "global",
         "valuesPath": "/site"
       },
       "children": [
         "site-title",
         "site-home",
         "site-logo",
+        "site-brand",
         "site-copyright"
       ]
     },
@@ -149,13 +149,14 @@
         "description": {
           "$t": "system.preferences.loginDescription"
         },
-        "icon": "login-03",
         "valuesPath": "/login"
       },
       "children": [
         "login-badge",
-        "login-hero",
-        "login-description"
+        "login-form_title",
+        "login-subtitle",
+        "login-hero_image",
+        "login-hero_image_dark"
       ]
     },
     "login-badge": {
@@ -174,40 +175,6 @@
       },
       "children": []
     },
-    "login-hero": {
-      "type": "FormField",
-      "props": {
-        "name": "hero_title",
-        "label": {
-          "$t": "system.preferences.heroTitle"
-        },
-        "value": {
-          "$bindState": "/login/hero_title"
-        },
-        "help": {
-          "$t": "system.preferences.heroTitleHelp"
-        }
-      },
-      "children": []
-    },
-    "login-description": {
-      "type": "FormField",
-      "props": {
-        "name": "hero_description",
-        "label": {
-          "$t": "system.preferences.heroDescription"
-        },
-        "value": {
-          "$bindState": "/login/hero_description"
-        },
-        "help": {
-          "$t": "system.preferences.heroDescriptionHelp"
-        },
-        "widget": "Textarea",
-        "rows": 3
-      },
-      "children": []
-    },
     "notice": {
       "type": "SettingsForm",
       "props": {
@@ -219,7 +186,6 @@
         "description": {
           "$t": "system.preferences.noticeCardDescription"
         },
-        "icon": "bell",
         "valuesPath": "/notice"
       },
       "children": [
@@ -256,6 +222,145 @@
         "suffix": {
           "$t": "system.preferences.days"
         }
+      },
+      "children": []
+    },
+    "login-hero_image": {
+      "type": "FormField",
+      "props": {
+        "name": "hero_image",
+        "label": {
+          "$t": "system.preferences.image"
+        },
+        "value": {
+          "$bindState": "/login/hero_image"
+        },
+        "fieldType": "custom",
+        "help": {
+          "$t": "system.preferences.imageHelp"
+        }
+      },
+      "children": [
+        "control-hero_image"
+      ]
+    },
+    "control-hero_image": {
+      "type": "Upload",
+      "props": {
+        "value": {
+          "$bindState": "/login/hero_image"
+        },
+        "variant": "image",
+        "accept": ".png,.jpg,.jpeg,.webp",
+        "hint": {
+          "$t": "system.preferences.logoUploadHint"
+        },
+        "maxFiles": 1
+      },
+      "children": []
+    },
+    "login-hero_image_dark": {
+      "type": "FormField",
+      "props": {
+        "name": "hero_image_dark",
+        "label": {
+          "$t": "system.preferences.imageDark"
+        },
+        "value": {
+          "$bindState": "/login/hero_image_dark"
+        },
+        "fieldType": "custom",
+        "help": {
+          "$t": "system.preferences.imageDarkHelp"
+        }
+      },
+      "children": [
+        "control-hero_image_dark"
+      ]
+    },
+    "control-hero_image_dark": {
+      "type": "Upload",
+      "props": {
+        "value": {
+          "$bindState": "/login/hero_image_dark"
+        },
+        "variant": "image",
+        "accept": ".png,.jpg,.jpeg,.webp",
+        "hint": {
+          "$t": "system.preferences.logoUploadHint"
+        },
+        "maxFiles": 1
+      },
+      "children": []
+    },
+    "login-form_title": {
+      "type": "FormField",
+      "props": {
+        "name": "form_title",
+        "label": {
+          "$t": "system.preferences.formTitle"
+        },
+        "value": {
+          "$bindState": "/login/form_title"
+        },
+        "help": {
+          "$t": "system.preferences.formTitleHelp"
+        }
+      },
+      "children": []
+    },
+    "login-subtitle": {
+      "type": "FormField",
+      "props": {
+        "name": "subtitle",
+        "label": {
+          "$t": "system.preferences.subtitle"
+        },
+        "value": {
+          "$bindState": "/login/subtitle"
+        },
+        "help": {
+          "$t": "system.preferences.subtitleHelp"
+        }
+      },
+      "children": []
+    },
+    "site-brand": {
+      "type": "FormField",
+      "props": {
+        "name": "brand",
+        "label": {
+          "$t": "system.preferences.brand"
+        },
+        "help": {
+          "$t": "system.preferences.brandHelp"
+        },
+        "value": {
+          "$bindState": "/site/brand"
+        },
+        "fieldType": "custom"
+      },
+      "children": [
+        "site-brand-control"
+      ]
+    },
+    "site-brand-control": {
+      "type": "ColorSwatches",
+      "props": {
+        "value": {
+          "$bindState": "/site/brand"
+        },
+        "swatches": [
+          "#2d5bff",
+          "#7652e8",
+          "#e85088",
+          "#f97316",
+          "#c1ff44",
+          "#109968",
+          "#009bbf"
+        ],
+        "clearable": true,
+        "allowCustom": true
       },
       "children": []
     }

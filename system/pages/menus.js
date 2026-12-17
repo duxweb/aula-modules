@@ -4,7 +4,7 @@
 // components; the layout rules below use Lumi's theme tokens.
 const STYLE = `
 .aula-menus{display:grid;grid-template-columns:minmax(17.5rem,21.25rem) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:var(--lumi-space-4);align-items:stretch}
-.aula-menus__panel{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card)}
+.aula-menus__panel{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--lumi-card-border,var(--border));border-radius:var(--lumi-radius-panel);background:var(--card)}
 .aula-menus__search{flex:none;padding:var(--lumi-space-3);border-bottom:1px solid var(--border)}
 /* A scroll box carries the padding; its scrolling element takes it over. */
 .aula-menus__tree-box,.aula-menus__body-box{flex:1;min-height:0}

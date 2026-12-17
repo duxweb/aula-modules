@@ -14,6 +14,7 @@ type CreateAdminInput struct {
 }
 
 type Admin struct {
+	Avatar   string `json:"avatar,omitempty"`
 	ID       uint64 `json:"id"`
 	Username string `json:"username"`
 	Name     string `json:"name"`

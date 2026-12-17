@@ -17,7 +17,7 @@ const SEARCH_STYLE = `
 .kb-search__summary{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap;padding:0 var(--lumi-space-1)}
 .kb-search__actions{display:flex;align-items:center;gap:var(--lumi-space-2)}
 .kb-search__actions > :first-child{flex:1}
-.kb-search__card{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card);overflow:hidden;transition:border-color 150ms}
+.kb-search__card{display:flex;flex-direction:column;border:1px solid var(--lumi-card-border,var(--border));border-radius:var(--lumi-radius-panel);background:var(--card);overflow:hidden;transition:border-color 150ms}
 .kb-search__card:hover{border-color:color-mix(in oklab,var(--foreground) 20%,var(--border))}
 .kb-search__card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--lumi-space-3);flex-wrap:wrap;padding:var(--lumi-space-3) var(--lumi-space-4);border-bottom:1px solid var(--border);background:color-mix(in oklab,var(--muted) 32%,var(--card))}
 .kb-search__card-title{display:flex;flex-direction:column;gap:var(--lumi-space-1);min-width:0;flex:1 1 auto}

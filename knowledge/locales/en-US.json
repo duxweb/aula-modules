@@ -176,7 +176,7 @@
   "knowledge.emptyFilteredHint": "Try adjusting or resetting your filters",
   "knowledge.reuseQuery": "Use query",
   "knowledge.searchParams": "Parameters",
-  "knowledge.dashboard.title": "Knowledge Overview",
+  "knowledge.dashboard.title": "Knowledge bases",
   "knowledge.dashboard.description": "Knowledge bases, documents and indexed chunks",
   "knowledge.dashboard.viewBases": "Open bases",
   "knowledge.dashboard.bases": "Bases",

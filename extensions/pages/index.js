@@ -20,7 +20,7 @@ const STYLE = `
 
 .ext-hub__split{display:grid;grid-template-columns:var(--lumi-layout-aside) minmax(0,1fr);gap:var(--lumi-space-4);align-items:start}
 @media (max-width:860px){.ext-hub__split{grid-template-columns:1fr}}
-.ext-hub__side,.ext-hub__detail{border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card)}
+.ext-hub__side,.ext-hub__detail{border:1px solid var(--lumi-card-border,var(--border));border-radius:var(--lumi-radius-panel);background:var(--card)}
 .ext-hub__side{display:grid;gap:2px;padding:var(--lumi-space-2)}
 .ext-hub__side .ext-hub__search{width:auto;margin:var(--lumi-space-1) var(--lumi-space-1) var(--lumi-space-2)}
 .ext-hub__item{display:flex;align-items:center;gap:var(--lumi-space-3);width:100%;padding:var(--lumi-space-2) var(--lumi-space-3);border:0;border-radius:var(--lumi-radius-control);background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
@@ -52,7 +52,7 @@ const STYLE = `
 .ext-hub__group h3{margin:0;font-size:var(--lumi-fs-body);font-weight:var(--lumi-font-weight-semibold)}
 .ext-hub__group span{color:var(--muted-foreground)}
 .ext-hub__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(18rem,1fr));gap:var(--lumi-space-4)}
-.ext-hub__card{display:flex;flex-direction:column;gap:var(--lumi-space-3);min-width:0;padding:var(--lumi-space-5);border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card);cursor:pointer;transition:border-color .15s,transform .15s}
+.ext-hub__card{display:flex;flex-direction:column;gap:var(--lumi-space-3);min-width:0;padding:var(--lumi-space-5);border:1px solid var(--lumi-card-border,var(--border));border-radius:var(--lumi-radius-panel);background:var(--card);cursor:pointer;transition:border-color .15s,transform .15s}
 .ext-hub__card:hover{border-color:color-mix(in oklab,var(--foreground) 18%,var(--border));transform:translateY(-1px)}
 .ext-hub__card-head{display:flex;align-items:flex-start;gap:var(--lumi-space-3)}
 .ext-hub__card-body{display:grid;gap:var(--lumi-space-1);flex:1;min-width:0}

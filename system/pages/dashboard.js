@@ -1,59 +1,182 @@
 const STYLE = `
 .aula-dashboard .lumi-dashboard-body{display:flex;flex-direction:column;gap:var(--lumi-space-4)}
-.aula-dashboard .lumi-metric-cards + .lumi-dashboard-content,.aula-dashboard .lumi-metric-cards + .aula-dashboard__primary{margin-top:0}
-.aula-dashboard__header-actions{display:flex;align-items:center;gap:var(--lumi-space-2);flex-wrap:wrap}
-.aula-dashboard__alerts{display:flex;flex-direction:column;gap:var(--lumi-space-2)}
+.aula-dashboard{--chart-1:var(--brand);--chart-2:#11aaa6;--chart-3:#a381f2;--chart-4:#f8b34b}
+.aula-dashboard__hero{padding:22px 20px 18px;background:linear-gradient(100deg,#ffffff9e,transparent 65%),#bfdaf7 url('/admin/brand/profile-light.webp') 55% center/cover;border-radius:14px}
+[data-theme=dark] .aula-dashboard__hero{background:linear-gradient(100deg,#132134be,transparent 80%),#253a5c url('/admin/brand/profile-dark.webp') center/cover}
+.aula-dashboard__hero .lumi-page-header{margin:0 5px 54px;align-items:flex-start;flex-wrap:wrap}
+.aula-dashboard__hero .lumi-page-header h1{font-size:clamp(23px,2.4cqw,29px);letter-spacing:-.035em}
+.aula-dashboard__hero .lumi-page-header p{font-size:var(--lumi-fs-label);color:var(--foreground);opacity:.82}
+.aula-dashboard__updated{display:inline-flex;align-items:center;gap:8px;margin-inline-end:12px;padding-inline-end:12px;border-inline-end:1px solid color-mix(in oklab,var(--foreground) 18%,transparent);line-height:1}
+.aula-dashboard__updated:before,.aula-dashboard__legend span:before{content:'';width:7px;height:7px;flex:none;border-radius:50%;background:#23b588}
+.aula-dashboard .lumi-segmented{border:0;border-radius:10px;background:var(--muted)}
+.aula-dashboard__hero .lumi-segmented{height:36px;background:var(--card)}
+.aula-dashboard .lumi-segmented__option{border-radius:7px;display:grid;place-items:center}
+.aula-dashboard__hero .lumi-segmented__option{padding-inline:14px}
+.aula-dashboard .lumi-segmented__option[data-active]{background:var(--brand);color:var(--brand-foreground)}
+.aula-dashboard .aula-dashboard__hero .lumi-metric-cards{margin:0;gap:10px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.aula-dashboard .lumi-metric-card{height:100%;min-height:124px;display:grid;align-items:center;grid-template-columns:minmax(0,auto) minmax(0,1fr);padding:16px 18px;gap:8px 12px;border-radius:11px}
+.aula-dashboard .lumi-metric-card__head{padding:0;min-height:0;grid-column:1/-1;border:0}
+.aula-dashboard .lumi-metric-card__figure{display:contents}
+.aula-dashboard .lumi-metric-card .lumi-metric-card__value{gap:5px;font-size:clamp(24px,2.8cqw,32px)}
+.aula-dashboard .lumi-metric-card__foot{grid-column:1/-1;grid-row:3;font-size:var(--lumi-fs-caption)}
+.aula-dashboard .lumi-metric-card > .lumi-metric-card__spark{grid-column:2;grid-row:2;margin:0;padding:0;width:100%;max-width:96px;height:32px;gap:3px;justify-self:end}
+.aula-dashboard .lumi-metric-card__spark[data-placeholder]{opacity:.4}
+.aula-dashboard .lumi-metric-card__col{min-width:0}
+.aula-dashboard .lumi-metric-card__col:not([data-last]) i{background:color-mix(in oklab,var(--brand) 66%,transparent)}
+.aula-dashboard .lumi-metric-card[data-chart=area] .lumi-metric-card__spark{color:var(--chart-3)}
+.aula-dashboard .lumi-metric-card__progress{height:18px;border-radius:2px;mask:repeating-linear-gradient(90deg,black 0 4px,transparent 4px 6px)}
+.aula-dashboard .lumi-metric-card[data-tone=success] .lumi-metric-card__progress-fill{background:#52c49a}
+.aula-dashboard [data-slot=alert]{border:0;border-radius:12px;padding-block:11px}
+.aula-dashboard [data-slot=alert] [data-slot=alert-title]{font-size:var(--lumi-fs-body);padding-inline-end:30px}
+.aula-dashboard__alert,.aula-dashboard__legend,.aula-dashboard__legend span{display:flex;align-items:center;gap:7px}
+.aula-dashboard__alert{justify-content:space-between;white-space:normal}
+.aula-dashboard .lumi-dashboard-card > [data-slot=card]{border-radius:12px}
+.aula-dashboard .lumi-dashboard-card:not([data-flush]) [data-slot=card-header]{border:0;padding:20px 20px 0}
+.aula-dashboard .lumi-dashboard-card:not([data-flush]) [data-slot=card-content]{padding:16px 20px 20px}
+.aula-dashboard .lumi-dashboard-card [data-slot=card-title]{font-size:var(--lumi-fs-section)}
+.aula-dashboard__legend{gap:10px 20px;flex-wrap:wrap;margin-bottom:14px;color:var(--muted-foreground);font-size:var(--lumi-fs-label)}
+.aula-dashboard__legend b{color:var(--foreground);font-weight:var(--lumi-font-weight-medium)}
+.aula-dashboard__legend span:before{background:var(--chart-1)}
+.aula-dashboard__legend span+span:before{background:var(--chart-2)}
+.aula-dashboard .lumi-chart[data-chart-type=donut][data-legend]:not([data-auto-height]) .lumi-chart__body{grid-template-columns:minmax(0,1fr);gap:14px}
+.aula-dashboard .lumi-chart__legend li{padding:3px 0}
+.aula-dashboard .lumi-chart__center strong{font-size:var(--lumi-fs-page)}
 .aula-dashboard__metric-link{cursor:pointer;border-radius:var(--lumi-radius-panel);transition:border-color 140ms ease,background-color 140ms ease}
 .aula-dashboard__metric-link:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .aula-dashboard__primary{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:stretch;gap:var(--lumi-space-4);width:100%}
-@container dashboard (width < 900px){.aula-dashboard__primary{grid-template-columns:minmax(0,1fr)}}
-@media (width < 960px){.aula-dashboard__primary{grid-template-columns:minmax(0,1fr)}}
-.aula-dashboard__summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding-bottom:var(--lumi-space-4);margin-bottom:var(--lumi-space-4);border-bottom:1px solid var(--border)}
-.aula-dashboard__summary-item{display:flex;flex-direction:column;gap:var(--lumi-space-1);padding-inline:var(--lumi-space-4);border-inline-start:1px solid var(--border);min-width:0}
-.aula-dashboard__summary-item:first-child{padding-inline-start:0;border-inline-start:0}
-@media (width < 640px){.aula-dashboard__summary{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:var(--lumi-space-3)}.aula-dashboard__summary-item:nth-child(odd){padding-inline-start:0;border-inline-start:0}}
-.aula-dashboard__summary-label{font-size:var(--lumi-fs-caption);color:var(--muted-foreground)}
-.aula-dashboard__summary-value{font-size:var(--lumi-fs-section);line-height:var(--lumi-leading-tight);font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground);letter-spacing:-0.015em}
-.aula-dashboard__summary-value[data-tone="warning"]{color:var(--lumi-warning-fg,var(--foreground))}
-.aula-dashboard__widget-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%}
-.aula-dashboard__widget-cell{display:flex;flex-direction:column;gap:var(--lumi-space-1);padding:var(--lumi-space-1) var(--lumi-space-4);border-inline-start:1px solid var(--border);min-width:0}
-.aula-dashboard__widget-cell:first-child{padding-inline-start:0;border-inline-start:0}
-.aula-dashboard__widget-cell[data-clickable="true"]{cursor:pointer}
-.aula-dashboard__widget-cell[data-clickable="true"]:hover .aula-dashboard__stat-value{opacity:0.8}
-.aula-dashboard__widget-cell[data-clickable="true"]:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:var(--lumi-radius-control)}
-@media (width < 640px){.aula-dashboard__widget-strip{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:var(--lumi-space-4)}.aula-dashboard__widget-cell:nth-child(odd){padding-inline-start:0;border-inline-start:0}}
-.aula-dashboard__stat-label{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.aula-dashboard__stat-value{font-size:var(--lumi-fs-title);line-height:var(--lumi-leading-tight);font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground);letter-spacing:-0.01em}
-.aula-dashboard__stat-value[data-tone="warning"]{color:var(--lumi-warning-fg,var(--foreground))}
-.aula-dashboard__stat-value[data-tone="danger"]{color:var(--destructive)}
-.aula-dashboard__right-stack{display:flex;flex-direction:column;gap:var(--lumi-space-4);min-width:0}
-.aula-dashboard__right-stack > .lumi-dashboard-card:last-child{flex:1}
-.aula-dashboard__ops-body{display:flex;flex:1;flex-direction:column;gap:var(--lumi-space-4);min-height:0}
-.aula-dashboard__ops-strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding-bottom:var(--lumi-space-4);border-bottom:1px solid var(--border)}
-.aula-dashboard__ops-cell{display:flex;flex-direction:column;gap:var(--lumi-space-1);padding-inline:var(--lumi-space-4);border-inline-start:1px solid var(--border);background:none;border-top:0;border-bottom:0;border-inline-end:0;text-align:start;cursor:pointer;min-width:0}
-.aula-dashboard__ops-cell:first-child{padding-inline-start:0;border-inline-start:0}
-.aula-dashboard__ops-cell:hover .aula-dashboard__ops-head{color:var(--foreground)}
-.aula-dashboard__ops-cell:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:var(--lumi-radius-control)}
-.aula-dashboard__ops-head{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);font-size:var(--lumi-fs-caption);color:var(--muted-foreground);transition:color 140ms ease}
-.aula-dashboard__ops-sub{font-size:var(--lumi-fs-caption);color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.aula-dashboard__runtime-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding-bottom:var(--lumi-space-4);border-bottom:1px solid var(--border)}
-.aula-dashboard__runtime-cell{display:flex;flex-direction:column;gap:var(--lumi-space-1);padding-inline:var(--lumi-space-3);border-inline-start:1px solid var(--border);min-width:0}
-.aula-dashboard__runtime-cell:first-child{padding-inline-start:0;border-inline-start:0}
-@media (width < 640px){.aula-dashboard__runtime-strip{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:var(--lumi-space-3)}.aula-dashboard__runtime-cell:nth-child(odd){padding-inline-start:0;border-inline-start:0}}
-.aula-dashboard__runtime-val{font-size:var(--lumi-fs-section);line-height:var(--lumi-leading-tight);font-weight:var(--lumi-font-weight-semibold);font-variant-numeric:tabular-nums;color:var(--foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.aula-dashboard__shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--lumi-space-2)}
-@media (width < 640px){.aula-dashboard__shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.aula-dashboard__shortcut{display:flex;align-items:center;justify-content:space-between;gap:var(--lumi-space-2);width:100%;padding:var(--lumi-space-2) var(--lumi-space-3);border:1px solid var(--border);border-radius:var(--lumi-radius-control);background:transparent;color:var(--foreground);font-size:var(--lumi-fs-label);font-weight:var(--lumi-font-weight-normal);text-align:start;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease}
-.aula-dashboard__shortcut:hover{background:var(--lumi-hover-bg,var(--accent))}
-.aula-dashboard__shortcut:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
-.aula-dashboard__shortcut-main{display:flex;align-items:center;gap:var(--lumi-space-2);min-width:0}
-.aula-dashboard__shortcut-arrow{color:var(--muted-foreground);flex:none;opacity:0.65;transition:transform 140ms ease,opacity 140ms ease}
-.aula-dashboard__shortcut:hover .aula-dashboard__shortcut-arrow{transform:translateX(2px);opacity:1}
-.aula-dashboard__shortcut-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.aula-dashboard__env-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-2) var(--lumi-space-6);margin-top:auto;padding-top:var(--lumi-space-2)}
-.aula-dashboard__env-row{display:flex;align-items:baseline;justify-content:space-between;gap:var(--lumi-space-2);min-width:0;font-size:var(--lumi-fs-caption)}
-.aula-dashboard__env-key{color:var(--muted-foreground);white-space:nowrap}
-.aula-dashboard__env-val{color:var(--foreground);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aula-dashboard__primary > :only-child{grid-column:1/-1}
+@container dashboard (width < 900px){
+  .aula-dashboard__primary{grid-template-columns:minmax(0,1fr)}
+  .aula-dashboard .aula-dashboard__hero .lumi-metric-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .aula-dashboard__hero .lumi-page-header{margin-bottom:32px}
+}
+@container dashboard (width < 540px){
+  .aula-dashboard__hero{padding:16px 10px 10px}
+  .aula-dashboard__hero .lumi-page-header{margin:0 4px 24px;gap:14px;display:grid}
+  .aula-dashboard__hero .lumi-page-header__actions{justify-content:start}
+  .aula-dashboard__hero .lumi-segmented{height:auto}
+  .aula-dashboard__hero .lumi-segmented .lumi-segmented__option{padding-inline:14px}
+  .aula-dashboard__hero .lumi-page-header p{font-size:var(--lumi-fs-caption)}
+  .aula-dashboard .aula-dashboard__hero .lumi-metric-cards{gap:7px}
+  .aula-dashboard .lumi-metric-card{padding:12px;gap:6px;min-height:106px}
+  .aula-dashboard .lumi-metric-card > .lumi-metric-card__spark{height:20px;max-width:54px}
+  .aula-dashboard .lumi-metric-card__change{display:none}
+  .aula-dashboard .lumi-metric-card .lumi-metric-card__value{font-size:var(--lumi-fs-page)}
+  .aula-dashboard .lumi-metric-card__unit{font-size:var(--lumi-fs-caption)}
+  .aula-dashboard .lumi-dashboard-card:not([data-flush]) [data-slot=card-header]{padding:14px 12px 0}
+  .aula-dashboard .lumi-dashboard-card:not([data-flush]) [data-slot=card-content]{padding:12px}
+  .aula-dashboard .lumi-segmented__option{padding-inline:7px}
+}
+@container dashboard (width < 350px){
+  .aula-dashboard .lumi-metric-card > .lumi-metric-card__spark{display:none}
+  .aula-dashboard .lumi-metric-card__value{grid-column:1/-1}
+}
+.aula-dashboard__lower{--pad:22px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--lumi-space-4);font-variant-numeric:tabular-nums}
+.aula-dashboard__lower [data-slot=card]{border-radius:14px;min-width:0}
+.aula-dashboard__lower .lumi-dashboard-card:not([data-flush]) [data-slot=card-header]{display:flex;align-items:center;justify-content:space-between;padding:12px var(--pad);min-height:62px}
+.aula-dashboard__lower .lumi-dashboard-card:not([data-flush]) [data-slot=card-content]{padding:0 var(--pad) 18px;gap:0}
+.aula-dashboard__lower .aula-dashboard__sub,.aula-dashboard__lower small{font-size:var(--lumi-fs-caption);font-weight:400;color:var(--muted-foreground);letter-spacing:0}
+.aula-dashboard__lower .aula-dashboard__sub{gap:5px;margin-inline-end:-7px}
+.aula-dashboard__lower .aula-dashboard__sub:hover{color:var(--foreground)}
+.aula-dashboard__lower [data-slot=badge][data-tone][data-appearance]{background:transparent;border:0;padding:0;font-size:var(--lumi-fs-caption);font-weight:400;gap:6px}
+.aula-dashboard__lower [data-span=full],.aula-dashboard__lower .aula-dashboard__module:only-child,.aula-dashboard__quick,.aula-dashboard__service{grid-column:1/-1}
+.aula-dashboard__quick [data-slot=card-content]:first-child{padding:12px;gap:4px}
+.aula-dashboard__quick-title{display:none}
+.aula-dashboard__shortcut-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.aula-dashboard__shortcut-row .aula-dashboard__shortcut{gap:11px;height:auto;min-height:54px;padding:6px 4px;white-space:normal;overflow-wrap:anywhere;line-height:1.3;font-weight:450;color:var(--lumi-fg-secondary);border-radius:10px}
+.aula-dashboard__tile{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:10px;color:var(--tint,var(--muted-foreground));background:color-mix(in oklab,currentColor 12%,transparent)}
+.aula-dashboard__tile svg{width:18px;height:18px}
+.aula-dashboard__tile[data-key=administrators]{--tint:var(--brand)}
+.aula-dashboard__tile[data-key=files]{--tint:var(--chart-4)}
+.aula-dashboard__tile[data-key=schedules],.aula-dashboard__module[data-widget="knowledge.overview"]{--tint:var(--chart-2)}
+.aula-dashboard__tile[data-key=queues],.aula-dashboard__module[data-widget="ai.overview"]{--tint:var(--chart-3)}
+.aula-dashboard__tile[data-key=menus]{--tint:color-mix(in oklab,var(--chart-1),var(--chart-2))}
+.aula-dashboard__feed{grid-row:span 2}
+.aula-dashboard__feed--wide{grid-column:1/-1;grid-row:auto}
+.aula-dashboard__feed [data-slot=activity-feed-item]{grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center;padding-block:9px}
+.aula-dashboard__feed [data-slot=activity-feed-item]>*{grid-row:1;align-self:center}
+.aula-dashboard__feed [data-slot=activity-feed-summary]{color:var(--muted-foreground);font-size:var(--lumi-fs-label);overflow-wrap:anywhere}
+.aula-dashboard__feed [data-slot=activity-feed-summary] strong{margin-inline-end:5px}
+.aula-dashboard__feed [data-slot=activity-feed-status]{grid-column:3}
+.aula-dashboard__feed [data-slot=activity-feed-time]{grid-column:4;min-width:55px;text-align:end}
+.aula-dashboard__feed [data-slot=avatar]{width:24px;height:24px}
+.aula-dashboard__module{--tint:var(--brand);container-type:inline-size}
+.aula-dashboard__module [data-slot=card-content]:first-child{padding:0 var(--pad) 20px;gap:0;justify-content:center;flex:1}
+.aula-dashboard__module-head{display:flex;align-items:center;gap:13px;min-height:93px;padding-block:10px}
+.aula-dashboard__module-head h2{font-size:var(--lumi-fs-section);font-weight:var(--lumi-font-weight-semibold);overflow-wrap:anywhere}
+.aula-dashboard__module-head .aula-dashboard__tile{height:42px;width:42px;border-radius:13px}
+.aula-dashboard__module-head .aula-dashboard__tile svg{width:23px;height:23px}
+.aula-dashboard__module-head .aula-dashboard__sub{height:21px;padding:0;margin-top:3px;justify-content:flex-start}
+.aula-dashboard__module-head .aula-dashboard__sub:hover{background:transparent;color:var(--tint)}
+.aula-dashboard__art{width:min(30%,142px);margin-inline-start:auto;margin-inline-end:-8px;color:var(--tint);opacity:.7}
+.aula-dashboard__module .lumi-stat-strip{grid-template-columns:repeat(auto-fit,minmax(21%,1fr));margin:0;gap:14px 0}
+.aula-dashboard__module .lumi-stat-strip__item{padding:0 6px 0 0;border:0;border-radius:0;gap:5px;background:none}
+.aula-dashboard__module .lumi-stat-strip__item+.lumi-stat-strip__item{border-inline-start:1px solid var(--border);padding-inline-start:clamp(8px,3.5cqw,20px)}
+.aula-dashboard__module .lumi-stat-strip__label,.aula-dashboard__stat>span,.aula-dashboard__env dt{font-size:var(--lumi-fs-caption);color:var(--muted-foreground)}
+.aula-dashboard__module .lumi-stat-strip__label{flex:1;align-items:flex-start;overflow-wrap:anywhere}
+.aula-dashboard__module .lumi-stat-strip__value,.aula-dashboard__stat b{font-size:21px;font-weight:540;line-height:1.3;letter-spacing:-.025em;overflow-wrap:anywhere}
+.aula-dashboard__module .lumi-stat-strip__value button{font:inherit;padding:0;height:auto}
+.aula-dashboard__status,.aula-dashboard__stat>span,.aula-dashboard__stat b{display:flex;align-items:center;gap:7px}
+.aula-dashboard__status{flex-wrap:wrap;gap:4px 14px}
+.aula-dashboard__runtime,.aula-dashboard__env:not([hidden]){display:grid;grid-template-columns:repeat(var(--count,6),minmax(0,1fr));row-gap:18px}
+.aula-dashboard__runtime .aula-dashboard__stat{display:flex;flex-direction:column;align-items:flex-start;text-align:start;gap:8px;padding:4px 0;color:var(--foreground);border:0;height:auto;font-weight:400;white-space:normal;border-radius:0}
+.aula-dashboard__runtime .aula-dashboard__stat+.aula-dashboard__stat{padding-inline-start:var(--pad);border-inline-start:1px solid var(--border)}
+.aula-dashboard__runtime button:hover{background:none}
+.aula-dashboard__runtime button:hover>span{color:var(--brand)}
+.aula-dashboard__stat b{align-items:baseline;flex-wrap:wrap;gap:4px 6px}
+.aula-dashboard__stat[data-warning] :is(b,small){color:var(--lumi-text-warning)}
+.aula-dashboard__env{padding-top:17px;margin:18px 0 0;border-top:1px solid var(--border);column-gap:var(--pad);font-size:var(--lumi-fs-label)}
+.aula-dashboard__env dt{margin-bottom:5px}
+.aula-dashboard__env dd{margin:0;overflow-wrap:anywhere}
+@container dashboard (width < 1000px){
+  .aula-dashboard__lower{--pad:16px}
+  .aula-dashboard__runtime,.aula-dashboard__env:not([hidden]){grid-template-columns:repeat(3,minmax(0,1fr))}
+  .aula-dashboard__runtime .aula-dashboard__stat:nth-child(3n+1){padding-inline-start:0;border:0}
+  .aula-dashboard__shortcut-row .aula-dashboard__shortcut{flex-direction:column;gap:7px;font-size:var(--lumi-fs-caption)}
+}
+@container dashboard (width < 840px){
+  .aula-dashboard__lower{grid-template-columns:minmax(0,1fr)}
+  .aula-dashboard__feed{grid-row:auto}
+}
+@container dashboard (width < 680px){
+  .aula-dashboard__shortcut-row{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .aula-dashboard__shortcut-row .aula-dashboard__shortcut{flex-direction:row}
+  .aula-dashboard__status small{display:none}
+}
+@container dashboard (width < 520px){
+  .aula-dashboard__lower{--pad:14px;gap:12px}
+  .aula-dashboard__lower .lumi-dashboard-card:not([data-flush]) [data-slot=card-header]{min-height:50px;flex-wrap:wrap}
+  .aula-dashboard__quick [data-slot=card-content]:first-child{padding:8px 14px}
+  .aula-dashboard__quick-title{display:block;font-size:var(--lumi-fs-section);font-weight:var(--lumi-font-weight-semibold)}
+  .aula-dashboard__quick:lang(en) nav{grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr))}
+  .aula-dashboard__shortcut-row .aula-dashboard__shortcut{min-height:40px;gap:5px}
+  .aula-dashboard__shortcut .aula-dashboard__tile{width:28px;height:28px}
+  .aula-dashboard__stat>span svg:last-child:not(:first-child){display:none}
+  .aula-dashboard__stat>span{gap:4px}
+  .aula-dashboard__runtime .aula-dashboard__stat+.aula-dashboard__stat{padding-inline-start:8px}
+  .aula-dashboard__runtime .aula-dashboard__stat:nth-child(3n+1){padding-inline-start:0}
+  .aula-dashboard__stat b{font-size:18px}
+  .aula-dashboard__feed [data-slot=activity-feed-item]{gap:6px}
+  .aula-dashboard__feed [data-slot=activity-feed-summary]{font-size:var(--lumi-fs-caption)}
+  .aula-dashboard__feed [data-slot=activity-feed-time]{min-width:36px}
+}
+@container dashboard (width < 355px){
+  .aula-dashboard__runtime,.aula-dashboard__env:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .aula-dashboard__runtime .aula-dashboard__stat:nth-child(even){padding-inline-start:var(--pad);border-inline-start:1px solid var(--border)}
+  .aula-dashboard__runtime .aula-dashboard__stat:nth-child(odd){padding-inline-start:0;border:0}
+  .aula-dashboard__feed [data-slot=activity-feed-status]{grid-row:2;grid-column:3}
+  .aula-dashboard__feed [data-slot=activity-feed-time]{grid-column:3;grid-row:1}
+  .aula-dashboard__feed [data-slot=activity-feed-item]{grid-template-columns:auto minmax(0,1fr) auto;row-gap:0}
+  .aula-dashboard__feed [data-slot=activity-feed-item]>:is(span:first-child,p){grid-row:span 2}
+}
+@container (width < 460px){
+  .aula-dashboard__module-head{min-height:82px}
+  .aula-dashboard__module .lumi-stat-strip__value{font-size:18px}
+}
+@container (width < 340px){
+  .aula-dashboard__module .lumi-stat-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .aula-dashboard__module .lumi-stat-strip__item:nth-child(odd){border:0;padding-inline-start:0}
+}
 .aula-dashboard__empty-wrap{display:flex;flex:1;align-items:center;justify-content:center;padding:var(--lumi-space-6) var(--lumi-space-3)}
 `
 
@@ -77,21 +200,135 @@ export default function (runtime) {
   const ui = runtime.ui
   const admin = runtime.admin
 
+  const icon = (name, size = 16) => h(ui.LumiIcon, { name, size })
+
+  function Shortcuts({ items, go }) {
+    const { t, translate, locale } = ui.useUiText()
+    const title = t('system.dashboard.shortcutsTitle', 'Quick access')
+    return h(ui.LumiCard, { className: 'aula-dashboard__quick', lang: locale },
+      h('h2', { className: 'aula-dashboard__quick-title' }, title),
+      h('nav', { className: 'aula-dashboard__shortcut-row', 'aria-label': title },
+        items.map(sc => h(ui.LumiButton, {
+          key: sc.key, appearance: 'ghost', className: 'aula-dashboard__shortcut',
+          onClick: () => go(sc.href),
+        }, h('span', { className: 'aula-dashboard__tile', 'data-key': sc.key }, icon(sc.icon || 'arrow-right-01', 18)),
+        translate(sc.labelKey, undefined, sc.key)))))
+  }
+
+  function artwork(id) {
+    const book = id === 'knowledge.overview'
+    if (!book && id !== 'ai.overview') return null
+    return h('svg', { className: 'aula-dashboard__art', viewBox: '0 0 165 92', 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 1.15 },
+      Array.from({ length: book ? 10 : 23 }, (_, i) => book
+        ? h('rect', { key: i, x: -34, y: -34, width: 68, height: 68, rx: 8, transform: 'translate(92 ' + (28 + i * 3.55) + ') scale(1.22 .54) rotate(45)', opacity: 1 - i * .084 })
+        : h('ellipse', { key: i, cx: 84 + 1.6 * i, cy: 46, rx: 19, ry: 38, transform: 'rotate(' + (i * 5 - 38) + ' ' + (84 + i * 1.6) + ' 46)', opacity: .62 + .32 * Math.sin(i / 5) })))
+  }
+
+  function Widget({ widget, go }) {
+    const { t, translate, locale } = ui.useUiText()
+    const text = (key, fallback) => key ? translate(key, undefined, fallback) : fallback
+    const title = text(widget.titleKey, widget.title || widget.id)
+    const description = text(widget.descriptionKey, widget.description)
+    const items = (widget.items || []).map(item => {
+      const label = text(item.labelKey, item.label || item.key)
+      const value = item.valueKey ? translate(item.valueKey, item.valueParams, item.value || '') : (item.value ?? '0')
+      const formatted = /^(0|[1-9][0-9]*)$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value).toLocaleString(locale) : value
+      return {
+        key: item.key, tone: item.tone, label,
+        hint: text(item.descriptionKey, item.description),
+        value: item.href ? h(ui.LumiButton, {
+          appearance: 'ghost', 'aria-label': label + ' ' + formatted, onClick: () => go(item.href),
+        }, formatted, icon('arrow-up-right-01', 13)) : formatted,
+      }
+    })
+    return h(ui.LumiCard, { className: 'aula-dashboard__module', 'data-widget': widget.id, 'data-span': widget.span },
+      h('div', { className: 'aula-dashboard__module-head' },
+        h('span', { className: 'aula-dashboard__tile' }, icon(widget.icon || 'grid-view', 23)),
+        h('div', null,
+          h('h2', { title: description }, title),
+          widget.href ? h(ui.LumiButton, {
+            appearance: 'ghost', size: 'sm', className: 'aula-dashboard__sub',
+            label: text(widget.actionLabelKey, widget.actionLabel || t('system.dashboard.viewDetails', 'View')),
+            icon: 'arrow-up-right-01', iconPosition: 'right', onClick: () => go(widget.href),
+          }) : description && h('small', null, description)),
+        artwork(widget.id)),
+      items.length ? h(admin.LumiStatStrip, { ariaLabel: title, items })
+        : h(ui.LumiEmpty, { size: 'sm', title: t('system.dashboard.widgetEmpty', 'No data') }))
+  }
+
+  function Runtime({ sys, ops, days, go, stale }) {
+    const { t, translate } = ui.useUiText()
+    const [expanded, setExpanded] = useState(false)
+    const envId = runtime.React.useId()
+    const duration = { days: sys.uptimeDays, hours: sys.uptimeHours, minutes: sys.uptimeMinutes }
+    const uptime = duration.days ? translate('system.dashboard.rt.days', duration, '{days}d {hours}h')
+      : duration.hours ? translate('system.dashboard.rt.hours', duration, '{hours}h {minutes}m')
+        : duration.minutes ? translate('system.dashboard.rt.minutes', duration, '{minutes}m')
+          : t('system.dashboard.rt.justStarted', 'under a minute')
+    const memory = formatBytes(sys.memAllocBytes)
+    const reserved = formatBytes(sys.memSysBytes)
+    const schedules = ops.canReadSchedules
+    const queues = ops.canReadQueues
+    const issues = (schedules && ops.schedulesFailed > 0) || (queues && ops.queueFailed > 0)
+    const failed = t('system.dashboard.rt.failed', 'failed')
+    const metrics = [
+      schedules && { label: t('system.dashboard.ops.schedules', 'Schedules'), icon: 'clock', href: '/system/schedules',
+        value: ops.schedulesFailed || ops.schedulesEnabled, warning: ops.schedulesFailed > 0, unit: ops.schedulesFailed ? failed : '/ ' + ops.schedulesTotal },
+      queues && { label: t('system.dashboard.ops.queue', 'Queue jobs'), icon: 'layers-01', href: '/system/queues',
+        value: ops.queueFailed || ops.queueRunning, warning: ops.queueFailed > 0, unit: ops.queueFailed ? failed : t('system.dashboard.rt.active', 'running') },
+      { label: t('system.dashboard.rt.memory', 'Memory'), icon: 'hard-drive', value: memory.value, unit: memory.unit },
+      { label: t('system.dashboard.rt.goroutines', 'Goroutines'), icon: 'workflow', value: sys.goroutines },
+      { label: t('system.dashboard.rt.cpu', 'CPU cores'), icon: 'cpu', value: sys.cpuCores, unit: t('system.dashboard.rt.coreUnit', 'cores') },
+      { label: t('system.dashboard.rt.dbConns', 'DB connections'), icon: 'database', value: sys.dbOpenConns, unit: translate('system.dashboard.rt.idle', { count: sys.dbIdleConns }, '{count} idle') },
+    ].filter(Boolean)
+    const details = [
+      [t('system.dashboard.runtime', 'Go runtime'), sys.runtime],
+      [t('system.dashboard.platform', 'Platform'), sys.platform],
+      [t('system.dashboard.database', 'Database'), sys.database],
+      [t('system.dashboard.rt.reserved', 'Runtime memory'), reserved.value + ' ' + reserved.unit],
+      [t('system.dashboard.rt.gc', 'GC cycles'), sys.gcCycles],
+      [t('system.dashboard.rt.inUse', 'Active connections'), sys.dbInUseConns],
+      [t('system.dashboard.uptime', 'Uptime'), translate('system.dashboard.duration', duration, uptime)],
+      schedules && [t('system.dashboard.rt.enabled', 'Enabled schedules'), ops.schedulesEnabled + ' / ' + ops.schedulesTotal],
+      queues && [t('system.dashboard.rt.pending', 'Queued'), ops.queuePending],
+      queues && [t('system.dashboard.rt.running', 'Running jobs'), ops.queueRunning],
+      queues && [translate('system.dashboard.rt.finished', { days }, 'Completed in {days}d'), ops.queueCompleted],
+    ].filter(row => row && row[1] != null && row[1] !== '')
+    return h(admin.LumiDashboardCard, {
+      className: 'aula-dashboard__service',
+      title: h('span', { className: 'aula-dashboard__status' }, t('system.dashboard.runtimeCard', 'Service status'),
+        !stale && (schedules || queues) && h(ui.LumiBadge, { dot: true, tone: issues ? 'warning' : 'success',
+          label: issues ? t('system.dashboard.rt.issues', 'Task failures') : t('system.dashboard.rt.healthy', 'Running normally') }),
+        h('small', null, translate('system.dashboard.rt.up', { duration: uptime }, 'Up {duration}'))),
+      action: h(ui.LumiButton, { appearance: 'ghost', size: 'sm', className: 'aula-dashboard__sub',
+        'aria-expanded': expanded, 'aria-controls': envId, icon: expanded ? 'arrow-up-01' : 'arrow-down-01', iconPosition: 'right',
+        label: expanded ? t('system.dashboard.rt.hide', 'Collapse') : t('system.dashboard.rt.details', 'Environment'),
+        onClick: () => setExpanded(!expanded) }),
+    },
+    h('div', { className: 'aula-dashboard__runtime', style: { '--count': metrics.length } },
+      metrics.map(item => h(item.href ? ui.LumiButton : 'div', {
+        key: item.icon, className: 'aula-dashboard__stat', 'data-warning': item.warning || undefined,
+        ...(item.href ? { appearance: 'ghost', onClick: () => go(item.href) } : {}),
+      },
+      h('span', null, icon(item.icon), item.label, item.href && icon('arrow-up-right-01', 13)),
+      h('b', null, item.value, item.unit && h('small', null, item.unit))))),
+    h('dl', { className: 'aula-dashboard__env', id: envId, hidden: !expanded },
+      details.map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value)))))
+  }
+
   return function DashboardPage() {
     const lumi = runtime.lumi.useLumi()
     const { t, translate, locale } = ui.useUiText()
+    const { data: identity } = runtime.lumi.useIdentity()
+    const [dismissed, setDismissed] = useState({})
+    const request = useRef(0)
     const [days, setDays] = useState('14')
     const [chartMode, setChartMode] = useState('bar')
     const [data, setData] = useState(null)
-    const [loading, setLoading] = useState(true)
-    const [refreshing, setRefreshing] = useState(false)
     const [error, setError] = useState(null)
 
-    const load = useCallback(async (windowDays, silent = false) => {
-      if (silent)
-        setRefreshing(true)
-      else
-        setLoading(true)
+    const load = useCallback(async (windowDays) => {
+      const id = ++request.current
       setError(null)
       try {
         const result = await lumi.getDataProvider().custom({
@@ -99,29 +336,28 @@ export default function (runtime) {
           method: 'GET',
           query: { days: Number(windowDays) || 14 },
         })
-        setData(result?.data ?? null)
+        if (request.current === id)
+          setData(result?.data ?? null)
       }
       catch (err) {
+        if (request.current !== id) return
         setError(err instanceof Error ? err.message : t('system.dashboard.loadFailed', 'Failed to load dashboard'))
-      }
-      finally {
-        setLoading(false)
-        setRefreshing(false)
       }
     }, [lumi, t])
 
     useEffect(() => {
-      void load(days, Boolean(data))
+      void load(days)
+      return () => { request.current++ }
     }, [days, load])
 
     useEffect(() => {
-      const onMutated = () => { void load(days, true) }
+      const onMutated = () => { void load(days) }
       window.addEventListener('lumi:data-mutated', onMutated)
       return () => window.removeEventListener('lumi:data-mutated', onMutated)
     }, [days, load])
 
     const agentStateRef = useRef(null)
-    agentStateRef.current = { days: Number(days) || 14, data }
+    agentStateRef.current = { days: data?.days ?? Number(days), data }
     useEffect(() => lumi.agentBridge?.registerState('dashboard', () => {
       const cur = agentStateRef.current
       if (!cur?.data) return undefined
@@ -140,18 +376,7 @@ export default function (runtime) {
       lumi.routerProvider?.go({ to: href })
     }, [lumi])
 
-    const dayNumber = Number(days) || 14
-
-    const formatTime = useCallback((iso) => {
-      if (!iso)
-        return ''
-      try {
-        return new Date(iso).toLocaleString(locale, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-      }
-      catch {
-        return iso
-      }
-    }, [locale])
+    const dayNumber = data?.days ?? Number(days)
 
     const periodOptions = useMemo(() => [
       { value: '7', label: t('system.dashboard.range.7', '7d') },
@@ -160,9 +385,13 @@ export default function (runtime) {
     ], [t])
 
     const chartModeOptions = useMemo(() => [
-      { value: 'bar', label: t('system.dashboard.chart.bar', 'Bar') },
-      { value: 'matrix', label: t('system.dashboard.chart.matrix', 'Matrix') },
-    ], [t])
+      ['line', 'chart-line', t('system.dashboard.chart.line', 'Line')],
+      ['bar', 'bar-chart', t('system.dashboard.chart.bar', 'Bar')],
+      ['matrix', 'grid-view', t('system.dashboard.chart.matrix', 'Matrix')],
+    ].map(([value, icon, label]) => ({
+      value,
+      label: h('span', { title: label }, h(ui.LumiIcon, { name: icon, size: 16, label, fallback: label })),
+    })), [t])
 
     const metricCards = useMemo(() => {
       const items = data?.metrics ?? []
@@ -245,6 +474,7 @@ export default function (runtime) {
           key: pt.key,
           label: pt.label,
           value: Number(pt.value) || 0,
+          logins: Number(pt.logins) || 0,
           ...(pt.tone ? { tone: pt.tone } : {}),
           ...(note ? { note } : {}),
         }
@@ -254,65 +484,100 @@ export default function (runtime) {
     const breakdownItems = useMemo(() => {
       return (data?.breakdown ?? []).map(item => ({
         key: item.key,
-        label: item.labelKey ? translate(item.labelKey, undefined, item.label || item.key) : (item.label || item.key),
+        label: translate(item.labelKey || `system.dashboard.breakdown.${item.key}`, undefined, item.label || item.key),
         value: Number(item.value) || 0,
         ...(item.other ? { other: true } : {}),
       }))
     }, [data, translate])
 
     const activityItems = useMemo(() => {
-      return (data?.activity ?? []).map(item => ({
-        key: item.key,
-        title: item.titleKey ? translate(item.titleKey, item.titleParams, item.titleKey) : item.key,
-        description: item.description,
-        status: item.status
-          ? {
-              tone: item.status.tone,
-              label: item.status.labelKey ? translate(item.status.labelKey, undefined, item.status.labelKey) : '',
-            }
-          : undefined,
-        meta: formatTime(item.timestamp),
-      }))
-    }, [data, translate, formatTime])
+      const today = new Date(data?.system?.serverTime || Date.now())
+      const clock = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      const date = new Intl.DateTimeFormat(locale, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      return (data?.activity ?? []).map(item => {
+        const stamp = new Date(item.timestamp)
+        const action = item.kind === 'login'
+          ? item.success ? t('system.dashboard.activity.signedIn', 'signed in') : t('system.dashboard.activity.signInAttempt', 'tried to sign in')
+          : item.success && item.action === 'system.file.download' ? t('system.dashboard.activity.downloaded', 'downloaded a file')
+            : item.success && item.action === 'system.file.upload' ? t('system.dashboard.activity.uploaded', 'uploaded a file')
+              : t(item.action || 'system.log.kind.operation', t('system.log.kind.operation', 'Operation'))
+        return {
+          key: item.key, action, avatar: item.avatar,
+          actor: item.titleParams?.actor || t('system.dashboard.activity.system', 'System'),
+          dateTime: item.timestamp,
+          timestamp: Number.isNaN(stamp.getTime()) ? '' : (stamp.toDateString() === today.toDateString() ? clock : date).format(stamp),
+          status: item.success
+            ? { label: t('system.status.succeeded', 'Success'), tone: 'success' }
+            : { label: t('system.status.failed', 'Failed'), tone: 'danger' },
+        }
+      })
+    }, [data, t, locale])
 
-    const alerts = data?.alerts ?? []
+    const alerts = (data?.alerts ?? []).filter(alert => !(alert.key in dismissed) || dismissed[alert.key] !== alert.params?.count)
     const widgets = data?.widgets ?? []
     const shortcuts = data?.shortcuts ?? []
     const ops = data?.ops ?? {}
     const summary = data?.trendSummary ?? {}
     const sys = data?.system ?? {}
 
-    const headerActions = h('div', { className: 'aula-dashboard__header-actions' },
-      h(admin.LumiSegmented, {
-        options: periodOptions,
-        value: days,
-        size: 'sm',
-        ariaLabel: t('system.dashboard.range.label', 'Time window'),
-        onChange: next => setDays(String(next)),
-      }),
-      h(ui.LumiButton, {
-        size: 'sm',
-        appearance: 'outline',
-        icon: 'refresh',
-        label: t('system.dashboard.refresh', 'Refresh'),
-        loading: refreshing,
-        onClick: () => void load(days, true),
-      }),
-    )
+    const series = useMemo(() => [
+      { key: 'value', name: t('system.dashboard.chart.operations', 'Admin actions'), total: summary.total },
+      { key: 'logins', name: t('system.dashboard.chart.logins', 'Successful sign-ins'), total: summary.logins },
+    ], [t, summary.total, summary.logins])
+    const chartPoints = useMemo(() => trendPoints.flatMap(point => series.map(({ key, name }) => ({
+      label: point.label, series: name, value: point[key],
+    }))), [trendPoints, series])
+
+    const periodSelector = h(admin.LumiSegmented, {
+      options: periodOptions,
+      value: String(dayNumber),
+      ariaLabel: t('system.dashboard.range.label', 'Time window'),
+      onChange: next => setDays(String(next)),
+    })
 
     const pageStyle = h('style', { href: 'aula-dashboard', precedence: 'default' }, STYLE)
 
-    if (loading && !data) {
-      return h(admin.LumiPage, { className: 'lumi-dashboard-page aula-dashboard', ariaLabel: t('system.dashboard.title', 'Dashboard') },
-        pageStyle,
-        h(admin.LumiPageHeader, {
-          title: t('system.dashboard.title', 'Dashboard'),
-          description: t('system.dashboard.description', 'Operational health, audit trends and module overview'),
-          actions: headerActions,
-        }),
-        h(admin.LumiLoadingState, null),
-      )
-    }
+    const now = new Date(sys.serverTime || Date.now())
+    const hour = now.getHours()
+    const name = identity?.name || identity?.username
+    const greeting = !name ? t('system.dashboard.title', 'Dashboard')
+      : hour < 12 ? translate('system.dashboard.morning', { name }, `Good morning, ${name}`)
+        : hour < 18 ? translate('system.dashboard.afternoon', { name }, `Good afternoon, ${name}`)
+          : translate('system.dashboard.evening', { name }, `Good evening, ${name}`)
+    const time = now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+    const pageProps = { className: 'lumi-dashboard-page aula-dashboard', ariaLabel: t('system.dashboard.title', 'Dashboard') }
+    const hero = h('div', { className: 'aula-dashboard__hero' },
+      h(admin.LumiPageHeader, {
+        title: greeting,
+        description: h('span', null,
+          sys.serverTime && !error ? h('span', { className: 'aula-dashboard__updated' }, translate('system.dashboard.updated', { time }, `Updated at ${time}`)) : null,
+          now.toLocaleDateString(locale, { month: 'long', day: 'numeric', weekday: 'long' }),
+        ),
+        actions: periodSelector,
+      }),
+      metricCards.length > 0
+        ? h('div', { className: 'lumi-metric-cards', 'aria-label': t('lumi.dashboard.metrics', 'Key metrics') },
+            metricCards.map(({ key, href, ...metric }) =>
+              h('div', {
+                key,
+                className: href ? 'aula-dashboard__metric-link' : undefined,
+                role: href ? 'link' : undefined,
+                tabIndex: href ? 0 : undefined,
+                onClick: href ? () => go(href) : undefined,
+                onKeyDown: href
+                  ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        go(href)
+                      }
+                    }
+                  : undefined,
+              }, h(admin.LumiMetricCard, { ...metric, scale: 'md' }))))
+        : null,
+    )
+
+    if (!error && !data)
+      return h(admin.LumiPage, pageProps, pageStyle, hero, h(admin.LumiLoadingState))
 
     if (error && !data) {
       return h(admin.LumiPage, {
@@ -327,126 +592,42 @@ export default function (runtime) {
       })
     }
 
-    const uptimeText = translate('system.dashboard.duration', {
-      days: sys.uptimeDays ?? 0,
-      hours: sys.uptimeHours ?? 0,
-      minutes: sys.uptimeMinutes ?? 0,
-    }, `${sys.uptimeDays ?? 0}d ${sys.uptimeHours ?? 0}h ${sys.uptimeMinutes ?? 0}m`)
+    const paired = data.canReadLogs && widgets.length >= 2 && widgets.slice(0, 2).every(widget => widget.span !== 'full')
+    const firstWidgets = paired ? widgets.slice(0, 2) : []
+    const remaining = widgets.slice(firstWidgets.length)
 
-    const memAlloc = formatBytes(sys.memAllocBytes)
-    const memSys = formatBytes(sys.memSysBytes)
-    const runtimeMetrics = [
-      {
-        key: 'memory',
-        label: t('system.dashboard.rt.memory', 'Memory'),
-        value: `${memAlloc.value} ${memAlloc.unit}`,
-        sub: translate('system.dashboard.rt.memSys', { size: `${memSys.value} ${memSys.unit}` }, `Sys ${memSys.value} ${memSys.unit}`),
-      },
-      {
-        key: 'goroutines',
-        label: t('system.dashboard.rt.goroutines', 'Goroutines'),
-        value: String(sys.goroutines ?? 0),
-        sub: translate('system.dashboard.rt.gcCycles', { count: sys.gcCycles ?? 0 }, `${sys.gcCycles ?? 0} GC runs`),
-      },
-      {
-        key: 'cpu',
-        label: t('system.dashboard.rt.cpu', 'CPU cores'),
-        value: translate('system.dashboard.rt.cpuCores', { count: sys.cpuCores ?? 0 }, String(sys.cpuCores ?? 0)),
-        sub: t('system.dashboard.rt.cpuHint', 'Logical cores'),
-      },
-      {
-        key: 'db',
-        label: t('system.dashboard.rt.dbConns', 'DB conns'),
-        value: String(sys.dbOpenConns ?? 0),
-        sub: translate('system.dashboard.rt.dbPool', { inUse: sys.dbInUseConns ?? 0, idle: sys.dbIdleConns ?? 0 }, `${sys.dbInUseConns ?? 0} active ${sys.dbIdleConns ?? 0} idle`),
-      },
-    ]
-
-    const envRows = [
-      sys.runtime ? { key: 'runtime', label: t('system.dashboard.runtime', 'Go runtime'), value: sys.runtime } : null,
-      sys.platform ? { key: 'platform', label: t('system.dashboard.platform', 'Platform'), value: sys.platform } : null,
-      sys.database ? { key: 'database', label: t('system.dashboard.database', 'Database'), value: sys.database } : null,
-      { key: 'uptime', label: t('system.dashboard.uptime', 'Uptime'), value: uptimeText },
-    ].filter(Boolean)
-
-    return h(admin.LumiPage, { className: 'lumi-dashboard-page aula-dashboard', ariaLabel: t('system.dashboard.title', 'Dashboard') },
+    return h(admin.LumiPage, pageProps,
       pageStyle,
-      h(admin.LumiPageHeader, {
-        title: t('system.dashboard.title', 'Dashboard'),
-        description: t('system.dashboard.description', 'Operational health, audit trends and module overview'),
-        actions: headerActions,
-      }),
       h('div', { className: 'lumi-dashboard-body' },
-        // Layer 1: Conditional anomaly alerts (omitted when system is healthy)
-        alerts.length > 0
-          ? h('div', { className: 'aula-dashboard__alerts' },
-              alerts.map(alert => h(ui.LumiAlert, {
-                key: alert.key,
-                tone: alert.tone || 'warning',
-                title: translate(alert.titleKey, alert.params, alert.titleKey),
-                description: translate(alert.descriptionKey, alert.params, alert.descriptionKey),
-                action: alert.href
-                  ? h(ui.LumiButton, {
-                      size: 'sm',
-                      appearance: 'ghost',
-                      label: translate(alert.actionKey, undefined, t('system.dashboard.viewDetails', 'View')),
-                      onClick: () => go(alert.href),
-                    })
-                  : undefined,
-              })))
-          : null,
+        hero,
+        error ? h(ui.LumiAlert, { tone: 'danger', title: error }) : null,
+        alerts.map(alert => h(ui.LumiAlert, {
+          key: alert.key,
+          tone: alert.tone || 'warning',
+          closable: true,
+          onClose: () => setDismissed(prev => ({ ...prev, [alert.key]: alert.params?.count })),
+          title: h('span', { className: 'aula-dashboard__alert' },
+            translate(alert.descriptionKey || alert.titleKey, alert.params, alert.titleKey),
+            alert.href ? h(ui.LumiButton, {
+              appearance: 'ghost', icon: 'arrow-right-01', iconPosition: 'right',
+              label: translate(alert.actionKey, undefined, t('system.dashboard.viewDetails', 'View')),
+              onClick: () => go(alert.href),
+            }) : null,
+          ),
+        })),
 
-        // Layer 2: 4 Operational KPI Metric Cards
-        metricCards.length > 0
-          ? h('div', { className: 'lumi-metric-cards', 'aria-label': t('lumi.dashboard.metrics', 'Key metrics') },
-              metricCards.map(({ key, href, ...metric }) =>
-                h('div', {
-                  key,
-                  className: href ? 'aula-dashboard__metric-link' : undefined,
-                  role: href ? 'link' : undefined,
-                  tabIndex: href ? 0 : undefined,
-                  onClick: href ? () => go(href) : undefined,
-                  onKeyDown: href
-                    ? (e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault()
-                          go(href)
-                        }
-                      }
-                    : undefined,
-                }, h(admin.LumiMetricCard, { ...metric, scale: 'md' }))))
-          : null,
-
-        // Layer 3: 2:1 Primary Visual Row (Activity Trend + Action Breakdown)
         h('div', { className: 'aula-dashboard__primary' },
           h(admin.LumiDashboardCard, {
             title: t('system.dashboard.trend', 'Activity trend'),
-            description: translate('system.dashboard.trendWindow', { days: dayNumber }, `Daily admin operations in the last ${dayNumber} days`),
             action: h(admin.LumiSegmented, {
               options: chartModeOptions,
               value: chartMode,
-              size: 'sm',
               ariaLabel: t('system.dashboard.chart.mode', 'Chart view'),
               onChange: next => setChartMode(String(next)),
             }),
           },
-            h('div', { className: 'aula-dashboard__summary' },
-              h('div', { className: 'aula-dashboard__summary-item' },
-                h('span', { className: 'aula-dashboard__summary-label' }, t('system.dashboard.summary.total', 'Operations')),
-                h('span', { className: 'aula-dashboard__summary-value' }, String(summary.total ?? 0)),
-              ),
-              h('div', { className: 'aula-dashboard__summary-item' },
-                h('span', { className: 'aula-dashboard__summary-label' }, t('system.dashboard.summary.dailyAvg', 'Daily avg')),
-                h('span', { className: 'aula-dashboard__summary-value' }, String(summary.dailyAvg ?? 0)),
-              ),
-              h('div', { className: 'aula-dashboard__summary-item' },
-                h('span', { className: 'aula-dashboard__summary-label' }, t('system.dashboard.summary.logins', 'Sign-ins')),
-                h('span', { className: 'aula-dashboard__summary-value' }, String(summary.logins ?? 0)),
-              ),
-              h('div', { className: 'aula-dashboard__summary-item' },
-                h('span', { className: 'aula-dashboard__summary-label' }, t('system.dashboard.summary.failed', 'Failures')),
-                h('span', { className: 'aula-dashboard__summary-value', 'data-tone': (summary.failed ?? 0) > 0 ? 'warning' : undefined }, String(summary.failed ?? 0)),
-              ),
+            h('div', { className: 'aula-dashboard__legend' },
+              series.slice(0, chartMode === 'matrix' ? 1 : 2).map(item => h('span', { key: item.key }, item.name, h('b', null, item.total ?? 0))),
             ),
             chartMode === 'matrix'
               ? h(admin.LumiMatrixChart, {
@@ -455,25 +636,24 @@ export default function (runtime) {
                   rows: 10,
                   labelEvery: dayNumber <= 7 ? 1 : dayNumber <= 14 ? 2 : 5,
                 })
-              : h(admin.LumiBarChart, {
-                  points: trendPoints,
+              : h(ui.LumiChart, {
+                  type: chartMode === 'line' ? 'line' : 'column',
+                  points: chartPoints, locale, showLegend: false, height: 'auto',
                   ariaLabel: t('system.dashboard.trend', 'Activity trend'),
-                  tone: 'neutral',
-                  highlight: 'peak',
-                  axis: true,
                 }),
           ),
 
           h(admin.LumiDashboardCard, {
             title: t('system.dashboard.breakdown.title', 'Activity breakdown'),
-            description: t('system.dashboard.breakdown.description', 'Top action categories in the selected period'),
+            action: data?.canReadLogs ? h(ui.LumiButton, {
+              appearance: 'ghost', shape: 'square', icon: 'arrow-up-right-01',
+              label: t('system.dashboard.viewLogs', 'View logs'), onClick: () => go('/system/logs'),
+            }) : undefined,
           },
             breakdownItems.length > 0
-              ? h(admin.LumiProportionList, {
-                  items: breakdownItems,
+              ? h(ui.LumiChart, {
+                  type: 'donut', points: breakdownItems, locale, height: 156,
                   ariaLabel: t('system.dashboard.breakdown.title', 'Activity breakdown'),
-                  showShare: true,
-                  sort: 'desc',
                 })
               : h('div', { className: 'aula-dashboard__empty-wrap' },
                   h(ui.LumiEmpty, {
@@ -483,168 +663,24 @@ export default function (runtime) {
           ),
         ),
 
-        // Layer 4: Module Extension Widgets (ai, knowledge, plugins)
-        widgets.length > 0
-          ? h('div', { className: 'lumi-dashboard-content' },
-              widgets.map(widget => h(admin.LumiDashboardCard, {
-                key: widget.id,
-                title: widget.titleKey ? translate(widget.titleKey, undefined, widget.title || widget.id) : (widget.title || widget.id),
-                description: widget.descriptionKey ? translate(widget.descriptionKey, undefined, widget.description || '') : widget.description,
-                span: widget.span === 'full' ? 'full' : undefined,
-                action: widget.href
-                  ? h(ui.LumiButton, {
-                      size: 'sm',
-                      appearance: 'ghost',
-                      label: widget.actionLabelKey
-                        ? translate(widget.actionLabelKey, undefined, widget.actionLabel || t('system.dashboard.viewDetails', 'View'))
-                        : (widget.actionLabel || t('system.dashboard.viewDetails', 'View')),
-                      onClick: () => go(widget.href),
-                    })
-                  : undefined,
-              },
-                (widget.items?.length ?? 0) > 0
-                  ? h('div', { className: 'aula-dashboard__widget-strip' },
-                      widget.items.map(item => h('div', {
-                        key: item.key,
-                        className: 'aula-dashboard__widget-cell',
-                        'data-clickable': item.href ? 'true' : undefined,
-                        role: item.href ? 'link' : undefined,
-                        tabIndex: item.href ? 0 : undefined,
-                        onClick: item.href ? () => go(item.href) : undefined,
-                        onKeyDown: item.href
-                          ? (e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault()
-                                go(item.href)
-                              }
-                            }
-                          : undefined,
-                      },
-                        h('span', { className: 'aula-dashboard__stat-label' },
-                          item.labelKey ? translate(item.labelKey, undefined, item.label || item.key) : (item.label || item.key)),
-                        h('span', { className: 'aula-dashboard__stat-value', 'data-tone': item.tone || undefined },
-                          item.valueKey ? translate(item.valueKey, item.valueParams, item.value || '') : (item.value ?? '0')),
-                      )))
-                  : h('div', { className: 'aula-dashboard__empty-wrap' },
-                      h(ui.LumiEmpty, { size: 'sm', title: t('system.dashboard.widgetEmpty', 'No data') })),
-              )))
-          : null,
-
-        // Layer 5: Bottom 2-Column Row (Recent Activity + Ops & Quick Shortcuts + Quiet Env Footer)
-        h('div', { className: 'lumi-dashboard-content' },
-          h(admin.LumiDashboardCard, {
+        h('div', { className: 'aula-dashboard__lower' },
+          shortcuts.length > 0 && h(Shortcuts, { items: shortcuts, go }),
+          data.canReadLogs && h(admin.LumiDashboardCard, {
+            className: 'aula-dashboard__feed' + (paired ? '' : ' aula-dashboard__feed--wide'),
             title: t('system.dashboard.activity', 'Recent activity'),
-            description: t('system.dashboard.activityDescription', 'Latest sign-ins and changes'),
-            flush: true,
-            action: data?.canReadLogs
-              ? h(ui.LumiButton, {
-                  size: 'sm',
-                  appearance: 'ghost',
-                  label: t('system.dashboard.viewLogs', 'View logs'),
-                  onClick: () => go('/system/logs'),
-                })
-              : undefined,
-          },
-            activityItems.length > 0
-              ? h(admin.LumiRecordList, {
-                  ariaLabel: t('system.dashboard.activity', 'Recent activity'),
-                  items: activityItems,
-                })
-              : h('div', { className: 'aula-dashboard__empty-wrap' },
-                  h(ui.LumiEmpty, {
-                    size: 'sm',
-                    title: t('system.dashboard.activityEmpty', 'No activity or no access to logs'),
-                  })),
-          ),
-
-          h('div', { className: 'aula-dashboard__right-stack' },
-            shortcuts.length > 0
-              ? h(admin.LumiDashboardCard, {
-                  title: t('system.dashboard.shortcutsTitle', 'Quick access'),
-                  description: t('system.dashboard.shortcutsDesc', 'Frequent admin pages'),
-                },
-                  h('div', { className: 'aula-dashboard__shortcuts' },
-                    shortcuts.map(sc => h('button', {
-                      key: sc.key,
-                      type: 'button',
-                      className: 'aula-dashboard__shortcut',
-                      onClick: () => go(sc.href),
-                    },
-                      h('span', { className: 'aula-dashboard__shortcut-main' },
-                        h(ui.LumiIcon, { name: sc.icon || 'arrow-right-01', size: 15 }),
-                        h('span', { className: 'aula-dashboard__shortcut-label' }, translate(sc.labelKey, undefined, sc.key)),
-                      ),
-                      h(ui.LumiIcon, { name: 'chevron-right', size: 14, className: 'aula-dashboard__shortcut-arrow' }),
-                    ))))
-              : null,
-
-            h(admin.LumiDashboardCard, {
-              title: t('system.dashboard.runtimeCard', 'Service & background ops'),
-              description: t('system.dashboard.runtimeCardDesc', 'Schedules, queues and current runtime'),
-            },
-              h('div', { className: 'aula-dashboard__ops-body' },
-                (ops.canReadSchedules || ops.canReadQueues)
-                  ? h('div', { className: 'aula-dashboard__ops-strip' },
-                      ops.canReadSchedules
-                        ? h('button', {
-                            type: 'button',
-                            className: 'aula-dashboard__ops-cell',
-                            onClick: () => go('/system/schedules'),
-                          },
-                            h('span', { className: 'aula-dashboard__ops-head' },
-                              h('span', null, t('system.dashboard.ops.schedules', 'Schedules')),
-                              h(ui.LumiIcon, { name: 'chevron-right', size: 14 }),
-                            ),
-                            h('span', {
-                              className: 'aula-dashboard__stat-value',
-                              'data-tone': (ops.schedulesFailed ?? 0) > 0 ? 'warning' : undefined,
-                            }, `${ops.schedulesEnabled ?? 0} / ${ops.schedulesTotal ?? 0}`),
-                            h('span', { className: 'aula-dashboard__ops-sub' },
-                              (ops.schedulesFailed ?? 0) > 0
-                                ? translate('system.dashboard.ops.schedulesFailedSub', { count: ops.schedulesFailed }, `${ops.schedulesFailed} failed on last run`)
-                                : t('system.dashboard.ops.schedulesHealthy', 'All schedules healthy')),
-                          )
-                        : null,
-                      ops.canReadQueues
-                        ? h('button', {
-                            type: 'button',
-                            className: 'aula-dashboard__ops-cell',
-                            onClick: () => go('/system/queues'),
-                          },
-                            h('span', { className: 'aula-dashboard__ops-head' },
-                              h('span', null, t('system.dashboard.ops.queue', 'Queue jobs')),
-                              h(ui.LumiIcon, { name: 'chevron-right', size: 14 }),
-                            ),
-                            h('span', {
-                              className: 'aula-dashboard__stat-value',
-                              'data-tone': (ops.queueFailed ?? 0) > 0 ? 'danger' : undefined,
-                            }, (ops.queueFailed ?? 0) > 0
-                              ? translate('system.dashboard.ops.queueFailed', { count: ops.queueFailed }, `${ops.queueFailed} failed`)
-                              : translate('system.dashboard.ops.queuePending', { count: (ops.queuePending ?? 0) + (ops.queueRunning ?? 0) }, `${(ops.queuePending ?? 0) + (ops.queueRunning ?? 0)} active`)),
-                            h('span', { className: 'aula-dashboard__ops-sub' },
-                              translate('system.dashboard.ops.queueCompletedSub', { days: dayNumber, count: ops.queueCompleted ?? 0 }, `${ops.queueCompleted ?? 0} completed in last ${dayNumber}d`)),
-                          )
-                        : null,
-                    )
-                  : null,
-
-                h('div', { className: 'aula-dashboard__runtime-strip' },
-                  runtimeMetrics.map(item => h('div', { key: item.key, className: 'aula-dashboard__runtime-cell' },
-                    h('span', { className: 'aula-dashboard__stat-label' }, item.label),
-                    h('span', { className: 'aula-dashboard__runtime-val' }, item.value),
-                    h('span', { className: 'aula-dashboard__ops-sub' }, item.sub),
-                  ))),
-
-                envRows.length > 0
-                  ? h('div', { className: 'aula-dashboard__env-grid' },
-                      envRows.map(row => h('div', { key: row.key, className: 'aula-dashboard__env-row' },
-                        h('span', { className: 'aula-dashboard__env-key' }, row.label),
-                        h('span', { className: 'aula-dashboard__env-val' }, row.value),
-                      )))
-                  : null,
-              ),
-            ),
-          ),
+            action: h(ui.LumiButton, {
+              appearance: 'ghost', className: 'aula-dashboard__sub', size: 'sm',
+              label: t('system.dashboard.viewLogs', 'View logs'),
+              icon: 'arrow-right-01', iconPosition: 'right', onClick: () => go('/system/logs'),
+            }),
+          }, h(ui.LumiActivityFeed, {
+            items: activityItems, ariaLabel: t('system.dashboard.activity', 'Recent activity'),
+            empty: t('system.dashboard.activityEmpty', 'No recent activity'),
+          })),
+          firstWidgets.map(widget => h(Widget, { key: widget.id, widget, go })),
+          remaining.length > 0 && h('div', { className: 'lumi-dashboard-content', 'data-span': 'full' },
+            remaining.map(widget => h(Widget, { key: widget.id, widget, go }))),
+          h(Runtime, { sys, ops, days: dayNumber, go, stale: Boolean(error) }),
         ),
       ),
     )

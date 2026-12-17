@@ -170,13 +170,17 @@ func (InstalledModule) Define(s *oro.SchemaBuilder) {
 }
 
 type Session struct {
-	TokenHash string
-	AdminID   uint64
-	Expires   int64
+	Device     string
+	SignedInAt int64
+	TokenHash  string
+	AdminID    uint64
+	Expires    int64
 }
 
 func (Session) Define(s *oro.SchemaBuilder) {
 	s.Table("system_sessions")
+	s.Field("Device").String().Size(64).Default("")
+	s.Field("SignedInAt").BigInt().Default(0)
 	s.Field("TokenHash").String().Size(64).Primary()
 	s.Field("AdminID").UnsignedBigInt().Index()
 	s.Field("Expires").BigInt().Index()

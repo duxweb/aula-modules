@@ -16,7 +16,6 @@
         "description": {
           "$t": "extensions.settings.desc"
         },
-        "icon": "blocks",
         "valuesPath": "/extensionsSources"
       },
       "children": [
@@ -33,7 +32,10 @@
         "value": {
           "$bindState": "/extensionsSources/sources"
         },
-        "fieldType": "custom"
+        "fieldType": "custom",
+        "help": {
+          "$t": "extensions.settings.sourcesHelp"
+        }
       },
       "children": [
         "extensions-sources-repeater"
@@ -71,6 +73,7 @@
           },
           {
             "key": "url",
+            "required": true,
             "label": {
               "$t": "extensions.source.url"
             }
@@ -156,7 +159,15 @@
         },
         "placeholder": {
           "$t": "extensions.source.urlPlaceholder"
-        }
+        },
+        "checks": [
+          {
+            "type": "required",
+            "message": {
+              "$t": "extensions.source.urlRequired"
+            }
+          }
+        ]
       },
       "children": []
     },

@@ -1,5 +1,10 @@
-// Every notice of the signed-in administrator: the full list behind the
-// bell's "View all", with the same rows, filters and actions.
+// Supply the same day and night landscapes as the account page.
 export default function (runtime) {
-  return runtime.admin.LumiNoticesPage
+  const { React: { createElement: h }, admin } = runtime
+  return function NoticesPage() {
+    return h(admin.LumiNoticesPage, {
+      cover: '/admin/brand/profile-light.webp',
+      coverDark: '/admin/brand/profile-dark.webp',
+    })
+  }
 }

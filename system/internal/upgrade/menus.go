@@ -28,7 +28,7 @@ func Register(kit *aula.Kit, menus *service.Menus) error {
 	}); err != nil {
 		return err
 	}
-	return kit.Upgrade("20261212-stat-samples", func(ctx context.Context, tx *oro.DB) error {
+	if err := kit.Upgrade("20261212-stat-samples", func(ctx context.Context, tx *oro.DB) error {
 		// Legacy API hits always measured latency. Other domains can only
 		// prove a sample existed if a stored aggregate was nonzero.
 		_, err := tx.Use[model.StatBucket]().Where(oro.Or(
@@ -36,7 +36,57 @@ func Register(kit *aula.Kit, menus *service.Menus) error {
 			oro.Field("MaxValue").NotEq(0), oro.Field("SumValue").NotEq(0),
 		)).Update(ctx, oro.Map{"ValuePresent": true})
 		return err
-	})
+	}); err != nil {
+		return err
+	}
+	return kit.Upgrade("20261217-knowledge-search-menu", knowledgeSearchMenu)
+}
+
+// knowledgeSearchMenu moves the original search entry out of a retired
+// directory. Leave renamed, hidden or repurposed directories alone.
+func knowledgeSearchMenu(ctx context.Context, tx *oro.DB) error {
+	groups, err := tx.Use[model.Menu]().SelectHidden("Translations").Where("Source", "knowledge").Where("Kind", string(menu.Group)).Get(ctx)
+	if err != nil {
+		return err
+	}
+	var legacy, content *model.Menu
+	for _, group := range groups {
+		switch group.PresetKey {
+		case "knowledge.tools":
+			legacy = group
+		case "knowledge.content":
+			content = group
+		}
+	}
+	if legacy == nil || content == nil || legacy.Hidden || legacy.Title != "" || legacy.Icon != "" || len(legacy.Translations) > 0 || legacy.ParentID != content.ParentID {
+		return nil
+	}
+	children, err := tx.Use[model.Menu]().Where("ParentID", legacy.ID).Get(ctx)
+	if err != nil {
+		return err
+	}
+	if len(children) > 1 {
+		return nil
+	}
+	if len(children) == 1 {
+		search := children[0]
+		if search.Source != "knowledge" || search.Kind != string(menu.Route) || search.Route != "knowledge.search" {
+			return nil
+		}
+		last, err := tx.Use[model.Menu]().Where("ParentID", content.ID).OrderByDesc("Sort").First(ctx)
+		if err != nil {
+			return err
+		}
+		position := 30
+		if last != nil {
+			position = max(position, last.Sort+10)
+		}
+		if _, err := tx.Use[model.Menu]().Where("ID", search.ID).Update(ctx, oro.Map{"ParentID": content.ID, "Sort": position}); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Use[model.Menu]().Where("ID", legacy.ID).Delete(ctx)
+	return err
 }
 
 // storedMenus moves an installation from code-defined menus with saved

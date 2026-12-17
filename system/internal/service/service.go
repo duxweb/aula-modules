@@ -100,6 +100,10 @@ type LoginResult struct {
 }
 
 func (svc *Service) Login(ctx context.Context, username, password string, remember bool) (LoginResult, error) {
+	return svc.LoginWithDevice(ctx, username, password, remember, "")
+}
+
+func (svc *Service) LoginWithDevice(ctx context.Context, username, password string, remember bool, device string) (LoginResult, error) {
 	admin, err := svc.DB.Use[model.Administrator]().UsePrimary().SelectHidden("PasswordHash").Where("Username", username).First(ctx)
 	if err != nil {
 		return LoginResult{}, err
@@ -126,10 +130,10 @@ func (svc *Service) Login(ctx context.Context, username, password string, rememb
 	if remember {
 		lifetime = 30 * 24 * time.Hour
 	}
-	if _, err := svc.DB.Use[model.Session]().Create(ctx, &model.Session{TokenHash: TokenHash(token), AdminID: admin.ID, Expires: time.Now().Add(lifetime).Unix()}); err != nil {
+	if _, err := svc.DB.Use[model.Session]().Create(ctx, &model.Session{Device: device, SignedInAt: time.Now().Unix(), TokenHash: TokenHash(token), AdminID: admin.ID, Expires: time.Now().Add(lifetime).Unix()}); err != nil {
 		return LoginResult{}, err
 	}
-	return LoginResult{Token: token, User: contract.Admin{ID: admin.ID, Username: admin.Username, Name: admin.Name}, Permissions: permissions}, nil
+	return LoginResult{Token: token, User: contract.Admin{Avatar: admin.Avatar, ID: admin.ID, Username: admin.Username, Name: admin.Name}, Permissions: permissions}, nil
 }
 
 func TokenHash(token string) string {

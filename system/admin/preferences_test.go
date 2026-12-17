@@ -209,3 +209,76 @@ func TestSiteHomeOptionsValidationAndManifestRefresh(t *testing.T) {
 		t.Fatalf("expected restored dashboard at '/', got %#v", manifest.Routes[0])
 	}
 }
+
+func TestSignInPreferenceOverridesAndRestoresConfiguration(t *testing.T) {
+	f := newUploadTest(t)
+	cfg := f.app.Kit().Config()
+	for key, value := range map[string]string{"form_title": "From config", "hero_image": "/day.webp", "page": "/admin/login.json"} {
+		if err := cfg.Set("app.admin.login."+key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	login := func() map[string]any {
+		w := f.request("GET", "/admin/config.json", nil, "", "")
+		f.expect(w, 200)
+		var doc struct {
+			Panels struct{ Login map[string]any }
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc.Panels.Login
+	}
+	save := func(data map[string]any, status int) {
+		f.expect(f.json("PUT", "/system/preferences/login", data, "valid"), status)
+	}
+	f.expect(f.json("PUT", "/system/preferences/site", map[string]any{"title": "North Studio"}, "valid"), 200)
+	save(map[string]any{"hero_image": []string{"/art.webp"}, "form_title": "Saved", "page": "/admin/untrusted.js", "hero_title": "Retired", "features": []any{map[string]string{"title": "Reports"}}}, 200)
+	got := login()
+	if got["title"] != "North Studio" || got["badge"] != "NORTH STUDIO / WORKSPACE" || got["heroImage"] != "/art.webp" || got["formTitle"] != "Saved" || got["page"].(map[string]any)["src"] != "/admin/login.json" {
+		t.Fatalf("Saved branding = %v", got)
+	}
+	if got["features"] != nil || got["heroTitle"] != nil {
+		t.Fatalf("Retired settings reached sign-in page: %v", got)
+	}
+	save(map[string]any{"hero_image": []string{}, "form_title": ""}, 200)
+	got = login()
+	if got["heroImage"] != "/day.webp" || got["formTitle"] != "From config" {
+		t.Fatalf("Restored branding = %v", got)
+	}
+}
+
+func TestSharedBrandColorOverridesAndRestoresTheme(t *testing.T) {
+	f := newUploadTest(t)
+	if err := f.app.Kit().Config().Set("app.admin.theme.brand", "#109968"); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		w := f.request("GET", "/admin/config.json", nil, "", "")
+		f.expect(w, http.StatusOK)
+		var config struct {
+			Panels struct {
+				Brand string
+				Login struct{ Variant string }
+			}
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &config); err != nil {
+			t.Fatal(err)
+		}
+		if config.Panels.Brand != want || config.Panels.Login.Variant != "signal" {
+			t.Fatalf("public panel = %+v, want Signal with brand %q", config.Panels, want)
+		}
+	}
+	save := func(color string, status int) {
+		t.Helper()
+		f.expect(f.json(http.MethodPut, "/system/preferences/site", map[string]any{"brand": color}, "valid"), status)
+	}
+	check("#109968")
+	save("#C1FF44", http.StatusOK)
+	check("#C1FF44")
+	save("invalid", http.StatusUnprocessableEntity)
+	check("#C1FF44")
+	save("", http.StatusOK)
+	check("#109968")
+}
