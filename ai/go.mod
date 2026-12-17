@@ -4,9 +4,9 @@ go 1.27.3
 
 require (
 	github.com/cloudwego/eino v0.9.23
-	github.com/duxweb/aula v0.1.14
-	github.com/duxweb/aula-modules/knowledge v0.1.10
-	github.com/duxweb/aula-modules/system v0.1.10
+	github.com/duxweb/aula v0.1.17
+	github.com/duxweb/aula-modules/knowledge v0.1.12
+	github.com/duxweb/aula-modules/system v0.1.12
 	github.com/duxweb/oro v0.1.7
 	github.com/duxweb/runa/ai v0.1.5
 	github.com/duxweb/runa/ai/agent v0.1.7

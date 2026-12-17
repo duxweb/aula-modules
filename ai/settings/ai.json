@@ -37,7 +37,6 @@
         "fields": ["enabled", "assistant"],
         "title": { "$t": "ai.settings.card" },
         "description": { "$t": "ai.settings.sectionDescription" },
-        "icon": "sparkles",
         "valuesPath": "/aiGeneral"
       },
       "children": ["ai-enabled", "ai-assistant"]
@@ -50,7 +49,6 @@
         "fields": ["defaultMaxIterations", "summaryThreshold", "failoverCooldown", "mcpTimeout"],
         "title": { "$t": "ai.settings.runtimeCard" },
         "description": { "$t": "ai.settings.runtimeDesc" },
-        "icon": "sliders",
         "valuesPath": "/aiRuntime"
       },
       "children": ["ai-max-iter", "ai-summary-tokens", "ai-failover-cooldown", "ai-mcp-timeout"]
@@ -63,7 +61,6 @@
         "fields": ["externalApiEnabled", "defaultRpm"],
         "title": { "$t": "ai.settings.externalCard" },
         "description": { "$t": "ai.settings.externalDesc" },
-        "icon": "key-01",
         "valuesPath": "/aiExternal"
       },
       "children": ["ai-external-enabled", "ai-default-rpm"]
@@ -110,6 +107,7 @@
       "props": {
         "name": "defaultMaxIterations",
         "label": { "$t": "ai.settings.defaultMaxIterations" },
+        "help": { "$t": "ai.settings.defaultMaxIterationsHelp" },
         "value": { "$bindState": "/aiRuntime/defaultMaxIterations" },
         "widget": "NumberInput",
         "fieldType": "number"
@@ -121,6 +119,7 @@
       "props": {
         "name": "summaryThreshold",
         "label": { "$t": "ai.settings.summaryThreshold" },
+        "help": { "$t": "ai.settings.summaryThresholdHelp" },
         "value": { "$bindState": "/aiRuntime/summaryThreshold" },
         "fieldType": "custom"
       },
@@ -142,6 +141,7 @@
       "props": {
         "name": "failoverCooldown",
         "label": { "$t": "ai.settings.failoverCooldown" },
+        "help": { "$t": "ai.settings.failoverCooldownHelp" },
         "value": { "$bindState": "/aiRuntime/failoverCooldown" },
         "widget": "NumberInput",
         "fieldType": "number"
@@ -153,6 +153,7 @@
       "props": {
         "name": "mcpTimeout",
         "label": { "$t": "ai.settings.mcpTimeout" },
+        "help": { "$t": "ai.settings.mcpTimeoutHelp" },
         "value": { "$bindState": "/aiRuntime/mcpTimeout" },
         "widget": "NumberInput",
         "fieldType": "number"
@@ -180,6 +181,7 @@
       "props": {
         "name": "defaultRpm",
         "label": { "$t": "ai.settings.defaultRpm" },
+        "help": { "$t": "ai.settings.defaultRpmHelp" },
         "value": { "$bindState": "/aiExternal/defaultRpm" },
         "widget": "NumberInput",
         "fieldType": "number"

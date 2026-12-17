@@ -7,7 +7,7 @@ import { brandLogo, brandOf } from './brand-logos.js'
 
 const STYLE = `
 .ai-models__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:var(--lumi-space-4)}
-.ai-models__card{display:flex;flex-direction:column;min-width:0;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card);transition:border-color .15s}
+.ai-models__card{display:flex;flex-direction:column;min-width:0;border:1px solid var(--lumi-card-border,var(--border));border-radius:var(--lumi-radius-panel);background:var(--card);transition:border-color .15s}
 .ai-models__card:hover{border-color:color-mix(in oklab,var(--foreground) 18%,var(--border))}
 .ai-models__head.lumi-panel-header{flex-wrap:nowrap;align-items:center;gap:var(--lumi-space-3);border-bottom:0}
 /* The provider's mark in the head's square; an unknown provider gets the generic AI mark. */

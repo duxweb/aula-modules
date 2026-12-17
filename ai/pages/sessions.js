@@ -4,7 +4,7 @@
 // assistant panel. Built from Lumi components and theme tokens.
 const STYLE = `
 .ai-sessions{display:grid;grid-template-columns:minmax(16.25rem,21.25rem) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:var(--lumi-space-4);align-items:stretch}
-.ai-sessions__panel{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--border);border-radius:var(--lumi-radius-panel);background:var(--card)}
+.ai-sessions__panel{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--lumi-card-border,var(--border));border-radius:var(--lumi-radius-panel);background:var(--card)}
 .ai-sessions__search{flex:none;padding:var(--lumi-space-3);border-bottom:1px solid var(--border)}
 .ai-sessions__list-box,.ai-sessions__thread-box{flex:1;min-height:0}
 .ai-sessions__list-box{padding:var(--lumi-space-3)}
