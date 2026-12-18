@@ -3,7 +3,7 @@ module github.com/duxweb/aula-modules/extensions
 go 1.27.3
 
 require (
-	github.com/duxweb/aula v0.1.17
+	github.com/duxweb/aula v0.1.18
 	github.com/duxweb/runa/auth v0.1.7
 	github.com/duxweb/runa/core v0.1.7
 	github.com/duxweb/runa/route v0.1.8

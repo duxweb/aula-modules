@@ -12,7 +12,7 @@ const STYLE = `
 .aula-profile :is(dt,small,.handle){font-size:14px;color:var(--muted-foreground)}
 .aula-profile .panels{display:grid;grid-template-columns:1fr 1.1fr;gap:20px;margin-top:20px}
 .aula-profile .panels section{display:flex;flex-direction:column;padding:0 clamp(18px,3cqw,30px)}
-.aula-profile h2{margin:24px 0 14px;font-size:18px;font-weight:600}
+.aula-profile h2{margin:24px 0 14px;font-size:18px;font-weight:var(--lumi-font-weight-normal)}
 .aula-profile dl{margin:0 0 10px}
 .aula-profile dl>div,.aula-profile footer,.aula-profile dd,.aula-profile .device{display:flex;align-items:center;gap:10px;min-height:55px}
 .aula-profile dt{width:34%;flex:none}
@@ -26,7 +26,7 @@ const STYLE = `
 .aula-profile .device+.device{border-top:1px solid var(--border)}
 .aula-profile .device>span{display:grid;place-items:center;width:40px;height:40px;border-radius:11px;background:var(--muted);flex:none}
 .aula-profile .device small{display:block;font-size:13px;margin-top:4px}
-.aula-profile .device b{display:inline-block;margin-inline-start:10px;padding:2px 8px;border-radius:6px;background:color-mix(in srgb,var(--lumi-text-success) 10%,transparent);color:var(--lumi-text-success);font-weight:500;font-size:12px}
+.aula-profile .device b{display:inline-block;margin-inline-start:10px;padding:2px 8px;border-radius:6px;background:color-mix(in srgb,var(--lumi-text-success) 10%,transparent);color:var(--lumi-text-success);font-weight:var(--lumi-font-weight-normal);font-size:12px}
 @container profile (width < 660px){.aula-profile .panels{grid-template-columns:1fr;gap:14px;margin-top:14px}.aula-profile dl>div,.aula-profile dd{min-height:44px}.aula-profile footer{min-height:54px}.aula-profile h2{margin:18px 0 6px}}
 @container profile (width < 520px){.aula-profile .identity{display:grid;grid-template-columns:1fr auto;gap:8px;padding:0 18px 18px}.aula-profile .portrait{justify-self:start}.aula-profile .portrait [data-slot=avatar]{width:76px;height:76px}.aula-profile .identity>button{grid-column:2;grid-row:1;margin:0}.aula-profile .identity>div{grid-column:1/-1;padding:0}.aula-profile .device{gap:9px;font-size:14px}.aula-profile .device>span{width:32px;height:32px}.aula-profile .device b{margin-inline-start:5px}}
 `

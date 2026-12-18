@@ -1,6 +1,7 @@
 // Standalone Documents Management page built on LumiListPage + LumiFilterBar
 // + reusable two-pane LumiImportDialog (File / Q&A XLSX / Web URL queues).
 import { createChunksDrawer } from './chunks-drawer.js'
+import { createDocumentReader, pageTotal } from './document-reader.js'
 import {
   createChunkGranularityControl,
   detectChunkPreset,
@@ -11,6 +12,7 @@ const DOCS_STYLE = `
 .kb-docs__err-icon{display:inline-flex;align-items:center;justify-content:center;padding:2px;border-radius:var(--lumi-radius-item);color:var(--lumi-text-danger);cursor:help}
 `
 
+const statusTones = { ready: 'success', processing: 'info', pending: 'warning', failed: 'danger' }
 const MAX_FILE_BYTES = 20 * 1024 * 1024
 const DOC_ACCEPT = '.md,.markdown,.txt,.pdf,.docx,.pptx,.xlsx,.csv,.json,.yaml,.yml,.html,.log'
 
@@ -32,44 +34,61 @@ function parseTagInput(raw) {
   return String(raw || '').split(',').map(s => s.trim()).filter(Boolean)
 }
 
+function baseFilter(value) {
+  if (Array.isArray(value)) value = value[0]
+  const id = String(value ?? '').replace(/^0+/, '')
+  return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) ? id : ''
+}
+
 export default function (runtime) {
   const { createElement: h, Fragment, useCallback, useEffect, useMemo, useRef, useState } = runtime.React
   const ui = runtime.ui
   const admin = runtime.admin
   const useAccess = runtime.lumi.useAccess ?? (() => () => true)
   const ChunksDrawer = createChunksDrawer(runtime)
+  const DocumentReader = createDocumentReader(runtime)
   const ChunkGranularityControl = createChunkGranularityControl(runtime)
 
-  return function KnowledgeDocumentsPage() {
+  return function KnowledgeDocumentsPage({ params, query } = {}) {
     const lumi = runtime.lumi.useLumi()
     const toast = runtime.lumi.useToast()
-    const go = runtime.lumi.useGo ? runtime.lumi.useGo() : null
+    const { go } = runtime.lumi.useNavigation()
+    const route = runtime.lumi.useParsedLocation()
+    // AdminModulePage passes the tab's own route params. The location hook
+    // follows the foreground tab, so only use its path as a mount-time fallback.
+    const readPath = /\/knowledge\/bases\/([^/]*)\/read\/?$/.exec(route.pathname)
+    // Per-base manifest entries use literal paths and can have empty params.
+    const [boundId] = useState(() => params?.id ?? readPath?.[1])
+    const fixed = boundId !== undefined
+    const fixedId = baseFilter(boundId)
+    const routeBase = fixed ? fixedId : baseFilter((query ?? route.query)?.knowledge_base_id)
+    const onDocuments = fixed
+      ? Boolean(fixedId && fixedId === baseFilter(readPath?.[1]))
+      : /\/knowledge\/documents\/?$/.test(route.pathname)
     const { t } = ui.useUiText()
     const can = useAccess()
 
     const allow = {
+      chunks: can('knowledge.chunk.list'),
       upload: can('knowledge.document.upload'),
+      rechunk: can('knowledge.document.rechunk'),
       edit: can('knowledge.document.edit'),
       delete: can('knowledge.document.delete'),
     }
 
-    const [bases, setBases] = useState([])
     const [view, setView] = useState('')
     const [searchText, setSearchText] = useState('')
     const [keyword, setKeyword] = useState('')
-    const [filterModel, setFilterModel] = useState({})
+    const [filterModel, setFilterModel] = useState(() => routeBase ? { knowledge_base_id: routeBase } : {})
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(20)
-
-    const [docs, setDocs] = useState([])
-    const [total, setTotal] = useState(0)
-    const [loading, setLoading] = useState(true)
 
     const [importing, setImporting] = useState(false)
     const [chunksDoc, setChunksDoc] = useState(null)
     const [editingDoc, setEditingDoc] = useState(null)
     const [savingEdit, setSavingEdit] = useState(false)
     const [deletingDocId, setDeletingDocId] = useState(0)
+    const [deleteTarget, setDeleteTarget] = useState(null)
     const [busyDocId, setBusyDocId] = useState(0)
 
     const [selectedKeys, setSelectedKeys] = useState([])
@@ -106,67 +125,92 @@ export default function (runtime) {
       syncInterval,
     }
 
+    // A cached tab may be reopened with another query. Ignore other routes.
     useEffect(() => {
+      if (fixed || !onDocuments || routeBase === baseFilter(filterModel.knowledge_base_id)) return
+      setFilterModel(routeBase ? { knowledge_base_id: routeBase } : {})
+      setSearchText('')
+      setKeyword('')
+      setView('')
+      setPage(1)
+      setChunksDoc(null)
+      setDeleteTarget(null)
+      setEditingDoc(null)
+      setBatchDeleteOpen(false)
+      setMoveDialogOpen(false)
+    }, [fixed, onDocuments, routeBase])
+
+    useEffect(() => {
+      setSelectedKeys([])
+    }, [filterModel.knowledge_base_id, filterModel.source_type, keyword, view])
+
+    useEffect(() => {
+      if (searchText.trim() === keyword) return
       const timer = setTimeout(() => {
         setKeyword(searchText.trim())
         setPage(1)
       }, 250)
       return () => clearTimeout(timer)
-    }, [searchText])
+    }, [searchText, keyword])
 
-    const loadBases = useCallback(async () => {
-      try {
-        const res = await lumi.getDataProvider().custom({ url: 'knowledge-bases', method: 'GET' })
-        setBases(Array.isArray(res?.data) ? res.data : [])
-      }
-      catch (err) {
-        toast.open({ tone: 'danger', message: err?.message || 'Failed to load knowledge bases' })
-      }
-    }, [lumi, toast])
+    const basesQuery = runtime.lumi.useCustom({ url: 'knowledge-bases', method: 'GET' })
+    const bases = useMemo(() => Array.isArray(basesQuery.data?.data) ? basesQuery.data.data : [], [basesQuery.data])
+    useEffect(() => {
+      if (basesQuery.error) toast.open({ tone: 'danger', message: basesQuery.error.message || t('knowledge.reader.basesFailed', 'Could not load knowledge bases') })
+    }, [basesQuery.error, toast, t])
 
-    const loadDocs = useCallback(async (opts = {}) => {
-      if (!opts.silent) setLoading(true)
-      try {
-        const qs = new URLSearchParams({
-          page: String(page),
-          pageSize: String(pageSize),
-        })
-        if (filterModel.knowledge_base_id) qs.set('knowledge_base_id', String(filterModel.knowledge_base_id))
-        if (view) qs.set('status', view)
-        if (filterModel.source_type) qs.set('source_type', String(filterModel.source_type))
-        if (keyword) qs.set('keyword', keyword)
-        const res = await lumi.getDataProvider().custom({ url: 'knowledge/documents?' + qs.toString(), method: 'GET' })
-        const list = Array.isArray(res?.data) ? res.data : []
-        setDocs(list)
-        setTotal(Number(res?.meta?.total ?? list.length))
-      }
-      catch (err) {
-        if (!opts.silent) {
-          toast.open({ tone: 'danger', message: err?.message || 'Failed to load documents' })
-        }
-      }
-      finally {
-        if (!opts.silent) setLoading(false)
-      }
-    }, [filterModel.knowledge_base_id, filterModel.source_type, view, keyword, page, pageSize, lumi, toast])
+    // Never broaden a fixed reader to the management list, even if its base
+    // disappears or the route contains an invalid identifier.
+    const baseId = fixed ? fixedId : filterModel.knowledge_base_id
+    const validScope = !fixed || Boolean(fixedId)
+    const docsQuery = runtime.lumi.useCustom({
+      url: 'knowledge/documents', method: 'GET', enabled: validScope,
+      query: {
+        page, pageSize,
+        ...(baseId && { knowledge_base_id: baseId }),
+        ...(filterModel.source_type && { source_type: filterModel.source_type }),
+        ...(view && { status: view }),
+        ...(keyword && { keyword }),
+      },
+    })
+    const docs = useMemo(() => {
+      const rows = docsQuery.data?.data
+      if (!validScope || !Array.isArray(rows)) return []
+      return fixed ? rows.filter(row => String(row.knowledge_base_id) === fixedId) : rows
+    }, [docsQuery.data, validScope, fixed, fixedId])
+    const scopeMismatch = fixed && docs.length !== (docsQuery.data?.data?.length ?? 0)
+    const total = validScope && !scopeMismatch && docsQuery.data ? pageTotal(docsQuery.data) : 0
+    const loading = docsQuery.isLoading
+    const loadDocs = docsQuery.refetch
+    const loadBases = basesQuery.refetch
+    const listState = docsQuery.error ? {
+      kind: 'error', title: t('knowledge.reader.listFailed', 'Could not load documents'),
+      reason: docsQuery.error.message || t('knowledge.status.failed', 'Failed'),
+      nextStep: t('knowledge.reader.retryHint', 'Check your connection and try again'),
+      actionLabel: t('knowledge.retry', 'Retry'), onAction: () => void loadDocs(),
+    } : undefined
 
-    useEffect(() => { void loadBases() }, [loadBases])
-    useEffect(() => { void loadDocs() }, [loadDocs])
+    useEffect(() => {
+      const lastPage = Math.max(1, Math.ceil(total / pageSize))
+      if (docsQuery.isSuccess && page > lastPage) setPage(lastPage)
+    }, [docsQuery.isSuccess, total, page, pageSize])
     useEffect(() => {
       const onMutated = () => {
         void loadBases()
-        void loadDocs({ silent: true })
+        if (validScope) void loadDocs()
       }
       window.addEventListener('lumi:data-mutated', onMutated)
       return () => window.removeEventListener('lumi:data-mutated', onMutated)
-    }, [loadBases, loadDocs])
+    }, [loadBases, loadDocs, validScope])
 
-    const hasProcessing = useMemo(() => docs.some(d => d.status === 'processing'), [docs])
+    const hasProcessing = docs.some(d => d.status === 'processing' || d.status === 'pending')
     useEffect(() => {
-      if (!hasProcessing) return undefined
-      const timer = setInterval(() => { void loadDocs({ silent: true }) }, 2500)
+      if (!onDocuments || !hasProcessing) return
+      const timer = setInterval(() => {
+        if (!document.hidden) void loadDocs({ cancelRefetch: false })
+      }, 2500)
       return () => clearInterval(timer)
-    }, [hasProcessing, loadDocs])
+    }, [onDocuments, hasProcessing, loadDocs])
 
     const enabledBases = useMemo(() => bases.filter(b => b.enabled !== false), [bases])
     const baseMap = useMemo(() => {
@@ -174,8 +218,17 @@ export default function (runtime) {
       for (const b of bases) m[b.id] = b
       return m
     }, [bases])
-    const baseOptions = useMemo(() => bases.map(b => ({ value: String(b.id), label: b.name })), [bases])
+    const baseOptions = useMemo(() => {
+      const options = bases.map(b => ({ value: String(b.id), label: b.name }))
+      const id = filterModel.knowledge_base_id
+      if (id && !baseMap[id]) {
+        // Document access need not imply access to the base directory.
+        options.push({ value: id, label: docs[0]?.knowledge_base_name || '#' + id })
+      }
+      return options
+    }, [bases, baseMap, docs, filterModel.knowledge_base_id])
     const enabledBaseOptions = useMemo(() => enabledBases.map(b => ({ value: String(b.id), label: b.name })), [enabledBases])
+    const importBase = enabledBases.find(b => String(b.id) === baseId) ?? (fixed ? undefined : enabledBases[0])
 
     const sourceOptions = useMemo(() => [
       { value: 'file', label: t('knowledge.sourceFile', 'File') },
@@ -203,8 +256,8 @@ export default function (runtime) {
     }, [])
 
     const openImport = () => {
-      const initial = enabledBases.find(b => String(b.id) === String(filterModel.knowledge_base_id || '')) || enabledBases[0]
-      syncBaseDefaults(initial)
+      if (!importBase) return
+      syncBaseDefaults(importBase)
       setOverrideChunk(false)
       setImportTagsInput('')
       setDuplicatePolicy('allow')
@@ -274,11 +327,15 @@ export default function (runtime) {
       }
     }
 
-    const activeFilters = [filterModel.knowledge_base_id, filterModel.source_type].filter(Boolean).length
+    const goBases = () => go({ to: '/knowledge/bases' })
 
-    const goBases = () => {
-      if (go) go({ to: '/knowledge/bases' })
-      else window.location.href = '/admin/knowledge/bases'
+    function changeFilters(next = {}) {
+      const base = fixed ? fixedId : baseFilter(next?.knowledge_base_id)
+      if (!fixed && base !== routeBase) {
+        go({ query: { ...(query ?? route.query), knowledge_base_id: base || undefined }, replace: true })
+      }
+      setFilterModel({ ...next, knowledge_base_id: base || undefined })
+      setPage(1)
     }
 
     async function toggleDocEnabled(row, next) {
@@ -400,7 +457,7 @@ export default function (runtime) {
             }))
         : null)
 
-    const renderBaseField = (disabled) => h(ui.LumiFormField, {
+    const renderBaseField = (disabled) => fixed ? null : h(ui.LumiFormField, {
       label: t('knowledge.targetBase', 'Target knowledge base'),
       required: true,
       disabled,
@@ -619,13 +676,22 @@ export default function (runtime) {
       syncBaseDefaults,
     ])
 
+    const statusLabels = useMemo(() => ({
+      ready: t('knowledge.status.ready', 'Ready'),
+      processing: t('knowledge.status.processing', 'Processing'),
+      pending: t('knowledge.status.pending', 'Pending'),
+      failed: t('knowledge.status.failed', 'Failed'),
+    }), [t])
+    const locale = runtime.lumi.useLocale()
     const displayDocs = useMemo(() => docs.map(d => ({
       ...d,
       display_title: d.title || d.filename || ('#' + d.id),
       parsed_tags: parseTagsValue(d.tags),
-      base_name: baseMap[d.knowledge_base_id]?.name || ('#' + d.knowledge_base_id),
+      base_name: d.knowledge_base_name || baseMap[d.knowledge_base_id]?.name || ('#' + d.knowledge_base_id),
       chars_fmt: formatCompact(d.char_count),
-    })), [docs, baseMap])
+      source_label: sourceValueMap[d.source_type] || d.source_type,
+      size_label: t('knowledge.reader.size', '{count} chars', { count: Number(d.char_count || 0).toLocaleString(locale) }),
+    })), [docs, baseMap, sourceValueMap, locale, t])
 
     const bulkActions = useMemo(() => {
       const list = []
@@ -653,177 +719,223 @@ export default function (runtime) {
         label: t('knowledge.docStatus', 'Status'),
         kind: 'badge',
         width: 110,
-        valueMap: {
-          ready: t('knowledge.status.ready', 'Ready'),
-          processing: t('knowledge.status.processing', 'Processing'),
-          pending: t('knowledge.status.pending', 'Pending'),
-          failed: t('knowledge.status.failed', 'Failed'),
-        },
-        toneMap: { ready: 'success', processing: 'info', pending: 'warning', failed: 'danger' },
+        valueMap: statusLabels,
+        toneMap: statusTones,
       },
       { field: 'enabled', label: t('knowledge.enabled', 'Enabled'), kind: 'switch', editable: allow.edit, width: 85 },
       { field: 'updated_at', label: t('knowledge.updatedAt', 'Updated'), kind: 'datetime', width: 165 },
       { field: 'actions', kind: 'actions', label: t('knowledge.docActions', 'Actions') },
-    ], [allow.edit, sourceValueMap, t])
+    ], [allow.edit, sourceValueMap, statusLabels, t])
+
+    const pager = {
+      loading, page, pageSize, total,
+      pageSizeOptions: [10, 20, 50, 100],
+      onPageChange: setPage,
+      onPageSizeChange: size => { setPageSize(size); setPage(1) },
+    }
+    const grid = {
+      ...pager,
+      state: listState,
+      rows: displayDocs,
+      columns: filterModel.knowledge_base_id ? columns.filter(col => col.field !== 'base_name') : columns,
+      rowKey: 'id',
+      selectable: bulkActions.length > 0,
+      selectedKeys,
+      onSelectionChange: keys => setSelectedKeys(Array.isArray(keys) ? keys : []),
+      bulkActions,
+      onBulkAction: ({ action }) => {
+        if (action === 'enable' || action === 'disable') {
+          void runBatchAction(action)
+        }
+        else if (action === 'move') {
+          setMoveTargetBaseId(enabledBaseOptions[0]?.value || '')
+          setMoveDialogOpen(true)
+        }
+        else if (action === 'delete') {
+          setBatchDeleteOpen(true)
+        }
+      },
+      disabled: batchBusy,
+      onCellEdit: ({ row, field, value }) => { if (field === 'enabled') void toggleDocEnabled(row, value) },
+      renderCell: (row, col) => {
+        if (col.field === 'display_title') {
+          const hasTags = Array.isArray(row.parsed_tags) && row.parsed_tags.length > 0
+          const syncLabel = row.sync_interval === 'daily'
+            ? t('knowledge.syncDaily', 'Daily')
+            : row.sync_interval === 'weekly'
+              ? t('knowledge.syncWeekly', 'Weekly')
+              : ''
+          if (!hasTags && !syncLabel) return undefined
+          return h('div', { className: 'flex flex-col gap-1 min-w-0' },
+            h('span', { className: 'text-sm text-foreground truncate' }, row.display_title),
+            h('div', { className: 'flex items-center gap-1 flex-wrap' },
+              row.parsed_tags.map(tag => h(ui.LumiBadge, { key: tag, label: tag, tone: 'neutral', appearance: 'soft' })),
+              syncLabel ? h(ui.LumiBadge, { label: syncLabel, tone: 'info', appearance: 'outline' }) : null))
+        }
+        if (col.field === 'status' && row.status === 'failed' && row.error) {
+          return h('div', { className: 'inline-flex items-center gap-1' },
+            h(ui.LumiBadge, { label: t('knowledge.status.failed', 'Failed'), tone: 'danger', appearance: 'soft' }),
+            h(ui.LumiTooltip, { content: row.error, side: 'left' },
+              h('span', { className: 'kb-docs__err-icon', tabIndex: 0, role: 'img', 'aria-label': row.error },
+                h(ui.LumiIcon, { name: 'alert-circle', size: 15 }))))
+        }
+        return undefined
+      },
+      renderRowActions: row => [
+        allow.chunks && h(ui.LumiButton, {
+          key: 'chunks',
+          icon: 'view',
+          label: t('knowledge.viewChunks', 'Chunks'),
+          appearance: 'ghost',
+          size: 'sm',
+          shape: 'square',
+          onClick: () => setChunksDoc(row),
+        }),
+        allow.edit
+          ? h(ui.LumiButton, {
+              key: 'edit',
+              icon: 'edit',
+              label: t('knowledge.edit', 'Edit'),
+              appearance: 'ghost',
+              size: 'sm',
+              shape: 'square',
+              onClick: () => openEditDoc(row),
+            })
+          : null,
+        allow.rechunk
+          ? h(ui.LumiButton, {
+              key: 'rechunk',
+              icon: 'refresh',
+              label: rechunkLabel(row),
+              appearance: 'ghost',
+              size: 'sm',
+              shape: 'square',
+              loading: busyDocId === row.id,
+              disabled: Boolean(busyDocId),
+              onClick: () => void rechunkDoc(row),
+            })
+          : null,
+        allow.delete
+          ? h(ui.LumiPopconfirm, {
+              key: 'del',
+              title: t('knowledge.deleteDocTitle', 'Delete this document?'),
+              description: row.title || row.filename || '',
+              confirmText: t('knowledge.delete', 'Delete'),
+              cancelText: t('knowledge.cancel', 'Cancel'),
+              onConfirm: () => removeDoc(row),
+            }, h(ui.LumiButton, {
+              icon: 'delete-02',
+              label: t('knowledge.delete', 'Delete'),
+              appearance: 'ghost',
+              size: 'sm',
+              shape: 'square',
+              loading: deletingDocId === row.id,
+              disabled: Boolean(deletingDocId),
+            }))
+          : null,
+      ],
+    }
+
+    function rechunkLabel(row) {
+      return row.status === 'failed' ? t('knowledge.retry', 'Retry') : t('knowledge.rechunk', 'Re-chunk')
+    }
+
+    function getActions(row) {
+      const actions = []
+      if (allow.edit) {
+        actions.push({
+          key: row.enabled ? 'disable' : 'enable',
+          icon: row.enabled ? 'pause' : 'play',
+          label: row.enabled ? t('knowledge.shelf.disable', 'Disable') : t('knowledge.shelf.enable', 'Enable'),
+          onSelect: () => void toggleDocEnabled(row, !row.enabled),
+        }, {
+          key: 'edit', label: t('knowledge.edit', 'Edit'), icon: 'edit',
+          onSelect: () => openEditDoc(row),
+        })
+      }
+      if (allow.rechunk) actions.push({
+        key: 'rechunk', label: rechunkLabel(row), icon: 'refresh', disabled: Boolean(busyDocId),
+        onSelect: () => void rechunkDoc(row),
+      })
+      if (allow.delete) actions.push({
+        key: 'delete', label: t('knowledge.delete', 'Delete'), icon: 'delete-02', danger: true,
+        disabled: Boolean(deletingDocId), onSelect: () => setDeleteTarget(row),
+      })
+      return actions
+    }
+
+    function renderBody(row) {
+      return h(Fragment, null,
+        row.status === 'failed' && row.error ? h(ui.LumiAlert, { tone: 'danger', message: row.error }) : null,
+        allow.chunks
+          ? h(DocumentReader, { key: [row.id, row.updated_at, row.status, row.chunk_count].join(':'), id: row.id })
+          : h(ui.LumiEmpty, { surface: 'plain', title: t('knowledge.reader.permission', 'You don’t have permission to read document chunks') }))
+    }
+
+    const search = {
+      value: searchText,
+      placeholder: t('knowledge.docSearchPlaceholder', 'Search documents'),
+      onChange: setSearchText,
+    }
+    const sourceField = { field: 'source_type', label: t('knowledge.source', 'Source'), widget: 'chips', options: sourceOptions }
+    const baseField = { field: 'knowledge_base_id', label: t('knowledge.baseColumn', 'Knowledge base'), widget: 'select', options: baseOptions }
+
+    if (!validScope) {
+      return h(admin.LumiEmptyState, {
+        title: t('knowledge.reader.listFailed', 'Could not load documents'),
+        actionLabel: t('knowledge.bookshelf', 'Bookshelf'), onAction: goBases,
+      })
+    }
 
     return h(Fragment, null,
       h('style', { href: 'knowledge-documents', precedence: 'default' }, DOCS_STYLE),
       h(admin.LumiListPage, {
         title: t('knowledge.documents', 'Documents'),
-        description: t('knowledge.docsPageDesc', 'Import, organize, and inspect files, web pages, and Q&A documents across knowledge bases'),
-        actions: allow.upload
-          ? (enabledBases.length > 0
-              ? h(ui.LumiButton, {
-                  icon: 'upload',
-                  appearance: 'solid',
-                  label: t('knowledge.import', 'Import'),
-                  onClick: openImport,
-                })
-              : h(ui.LumiButton, {
-                  icon: 'plus',
-                  appearance: 'outline',
-                  label: t('knowledge.goCreateBase', 'Create a knowledge base'),
-                  onClick: goBases,
-                }))
-          : undefined,
+        actions: allow.upload && (!fixed || importBase) && (importBase
+            ? h(ui.LumiButton, {
+                icon: 'upload', appearance: 'solid',
+                label: t('knowledge.import', 'Import'), onClick: openImport,
+              })
+            : h(ui.LumiButton, {
+                icon: 'plus', appearance: 'outline',
+                label: t('knowledge.goCreateBase', 'Create a knowledge base'), onClick: goBases,
+              })),
         views: {
           value: view,
           onChange: next => { setView(next || ''); setPage(1) },
           options: [
             { name: '', label: t('knowledge.all', 'All') },
-            { name: 'ready', label: t('knowledge.status.ready', 'Ready') },
-            { name: 'processing', label: t('knowledge.status.processing', 'Processing') },
-            { name: 'failed', label: t('knowledge.status.failed', 'Failed') },
+            { name: 'ready', label: statusLabels.ready },
+            { name: 'processing', label: statusLabels.processing },
+            { name: 'failed', label: statusLabels.failed },
           ],
         },
-        search: {
-          value: searchText,
-          placeholder: t('knowledge.docSearchPlaceholder', 'Search documents'),
-          onChange: setSearchText,
-        },
+        search: baseId ? undefined : search,
         panel: {
           layout: 'inline',
-          active: activeFilters,
-          onReset: () => { setFilterModel({}); setPage(1) },
+          active: [!fixed && baseId, filterModel.source_type].filter(Boolean).length,
+          onReset: () => changeFilters(),
           bar: {
             applyMode: 'immediate',
-            value: filterModel,
-            onChange: next => { setFilterModel(next || {}); setPage(1) },
-            schema: {
-              fields: [
-                { field: 'knowledge_base_id', label: t('knowledge.baseColumn', 'Knowledge base'), widget: 'select', options: baseOptions },
-                { field: 'source_type', label: t('knowledge.source', 'Source'), widget: 'chips', options: sourceOptions },
-              ],
-            },
+            value: fixed ? { source_type: filterModel.source_type } : filterModel,
+            onChange: changeFilters,
+            schema: { fields: fixed ? [sourceField] : [baseField, sourceField] },
           },
         },
-        grid: {
-          loading,
-          rows: displayDocs,
-          columns,
-          rowKey: 'id',
-          selectable: bulkActions.length > 0,
-          selectedKeys,
-          onSelectionChange: keys => setSelectedKeys(Array.isArray(keys) ? keys : []),
-          bulkActions,
-          onBulkAction: action => {
-            if (action === 'enable' || action === 'disable') {
-              void runBatchAction(action)
-            }
-            else if (action === 'move') {
-              setMoveTargetBaseId(enabledBaseOptions[0]?.value || '')
-              setMoveDialogOpen(true)
-            }
-            else if (action === 'delete') {
-              setBatchDeleteOpen(true)
-            }
-          },
-          page,
-          pageSize,
-          total,
-          onPageChange: (p, ps) => { setPage(p); if (ps) setPageSize(ps) },
-          onCellEdit: ({ row, field, value }) => { if (field === 'enabled') void toggleDocEnabled(row, value) },
-          renderCell: (row, col) => {
-            if (col.field === 'display_title') {
-              const hasTags = Array.isArray(row.parsed_tags) && row.parsed_tags.length > 0
-              const syncLabel = row.sync_interval === 'daily'
-                ? t('knowledge.syncDaily', 'Daily')
-                : row.sync_interval === 'weekly'
-                  ? t('knowledge.syncWeekly', 'Weekly')
-                  : ''
-              if (!hasTags && !syncLabel) return undefined
-              return h('div', { className: 'flex flex-col gap-1 min-w-0' },
-                h('span', { className: 'text-sm text-foreground truncate' }, row.display_title),
-                h('div', { className: 'flex items-center gap-1 flex-wrap' },
-                  row.parsed_tags.map(tag => h(ui.LumiBadge, { key: tag, label: tag, tone: 'neutral', appearance: 'soft' })),
-                  syncLabel ? h(ui.LumiBadge, { label: syncLabel, tone: 'info', appearance: 'outline' }) : null))
-            }
-            if (col.field === 'status' && row.status === 'failed' && row.error) {
-              return h('div', { className: 'inline-flex items-center gap-1' },
-                h(ui.LumiBadge, { label: t('knowledge.status.failed', 'Failed'), tone: 'danger', appearance: 'soft' }),
-                h(ui.LumiTooltip, { content: row.error, side: 'left' },
-                  h('span', { className: 'kb-docs__err-icon', tabIndex: 0, role: 'img', 'aria-label': row.error },
-                    h(ui.LumiIcon, { name: 'alert-circle', size: 15 }))))
-            }
-            return undefined
-          },
-          renderRowActions: row => [
-            h(ui.LumiButton, {
-              key: 'chunks',
-              icon: 'view',
-              label: t('knowledge.viewChunks', 'Chunks'),
-              appearance: 'ghost',
-              size: 'sm',
-              shape: 'square',
-              onClick: () => setChunksDoc(row),
-            }),
-            allow.edit
-              ? h(ui.LumiButton, {
-                  key: 'edit',
-                  icon: 'edit',
-                  label: t('knowledge.edit', 'Edit'),
-                  appearance: 'ghost',
-                  size: 'sm',
-                  shape: 'square',
-                  onClick: () => openEditDoc(row),
-                })
-              : null,
-            allow.upload
-              ? h(ui.LumiButton, {
-                  key: 'rechunk',
-                  icon: 'refresh',
-                  label: row.status === 'failed' ? t('knowledge.retry', 'Retry') : t('knowledge.rechunk', 'Re-chunk'),
-                  appearance: 'ghost',
-                  size: 'sm',
-                  shape: 'square',
-                  loading: busyDocId === row.id,
-                  disabled: Boolean(busyDocId),
-                  onClick: () => void rechunkDoc(row),
-                })
-              : null,
-            allow.delete
-              ? h(ui.LumiPopconfirm, {
-                  key: 'del',
-                  title: t('knowledge.deleteDocTitle', 'Delete this document?'),
-                  description: row.title || row.filename || '',
-                  confirmText: t('knowledge.delete', 'Delete'),
-                  cancelText: t('knowledge.cancel', 'Cancel'),
-                  onConfirm: () => removeDoc(row),
-                }, h(ui.LumiButton, {
-                  icon: 'delete-02',
-                  label: t('knowledge.delete', 'Delete'),
-                  appearance: 'ghost',
-                  size: 'sm',
-                  shape: 'square',
-                  loading: deletingDocId === row.id,
-                  disabled: Boolean(deletingDocId),
-                }))
-              : null,
-          ],
-        },
+        grid: baseId ? undefined : grid,
+        results: baseId ? h(admin.LumiContentList, {
+          rows: displayDocs, rowKey: 'id', titleField: 'display_title', metaField: 'source_label', timeField: 'size_label',
+          sourceField: 'source_label', sizeField: 'size_label',
+          pager, state: listState, search, renderBody, getActions,
+          getStatus: row => ({ label: statusLabels[row.status] || row.status, tone: statusTones[row.status] || 'neutral' }),
+          getAvailability: row => ({
+            label: row.enabled ? t('knowledge.shelf.active', 'Enabled') : t('knowledge.shelf.inactive', 'Disabled'),
+            active: Boolean(row.enabled),
+          }),
+        }) : undefined,
       }),
       h(admin.LumiImportDialog, {
-        open: importing && enabledBases.length > 0,
+        open: importing && Boolean(importBase),
         onOpenChange: setImporting,
         title: t('knowledge.importTitle', 'Batch import'),
         modes: importModes,
@@ -889,6 +1001,19 @@ export default function (runtime) {
           options: enabledBaseOptions,
           onChange: next => { if (next) setMoveTargetBaseId(next) },
         }))),
+      h(ui.LumiDialog, {
+        open: Boolean(deleteTarget),
+        tone: 'danger',
+        title: t('knowledge.deleteDocTitle', 'Delete this document?'),
+        description: deleteTarget?.display_title,
+        confirmText: t('knowledge.delete', 'Delete'),
+        cancelText: t('knowledge.cancel', 'Cancel'),
+        onOpenChange: open => { if (!open) setDeleteTarget(null) },
+        onConfirm: () => {
+          if (allow.delete && deleteTarget) void removeDoc(deleteTarget)
+          setDeleteTarget(null)
+        },
+      }),
       h(ui.LumiDialog, {
         open: batchDeleteOpen,
         tone: 'danger',

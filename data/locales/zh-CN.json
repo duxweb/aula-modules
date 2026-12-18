@@ -1,5 +1,6 @@
 {
   "data.title": "数据中心",
+  "data.rail": "数据",
   "data.group.models": "内容模型",
   "data.group.reports": "报表中心",
   "data.queue.worker": "数据工作进程",

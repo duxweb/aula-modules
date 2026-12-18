@@ -19,6 +19,7 @@ import (
 	"github.com/blevesearch/bleve/v2/analysis"
 	"github.com/blevesearch/bleve/v2/mapping"
 	"github.com/blevesearch/bleve/v2/registry"
+	"github.com/blevesearch/bleve/v2/search"
 	"github.com/blevesearch/bleve/v2/search/highlight/highlighter/html"
 	"github.com/blevesearch/bleve/v2/search/query"
 	"github.com/duxweb/aula-modules/knowledge/internal/model"
@@ -526,6 +527,8 @@ type SearchInput struct {
 	Tags             []string `json:"tags,omitempty"`
 	Query            string   `json:"query"`
 	Limit            int      `json:"limit,omitempty"`
+	PageSize         int      `json:"pageSize,omitempty"`
+	Cursor           string   `json:"cursor,omitempty"`
 	MinScore         float64  `json:"min_score,omitempty"`
 	TitleBoost       *bool    `json:"title_boost,omitempty"`
 	Source           string   `json:"source,omitempty"`
@@ -552,6 +555,7 @@ type SearchHit struct {
 type SearchResponse struct {
 	Items      []SearchHit `json:"items"`
 	Total      int         `json:"total"`
+	NextCursor string      `json:"next_cursor,omitempty"`
 	DurationMS int64       `json:"duration_ms"`
 	Engine     string      `json:"engine"`
 }
@@ -623,7 +627,15 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 	if qText == "" {
 		return &SearchResponse{Items: []SearchHit{}, Total: 0, DurationMS: 0, Engine: "bleve-bm25"}, nil
 	}
+	cursor, err := decodeSearchCursor(input.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	paged := input.PageSize > 0 || input.Cursor != ""
 	limit := input.Limit
+	if input.PageSize > 0 {
+		limit = input.PageSize
+	}
 	if limit <= 0 {
 		limit = 5
 	}
@@ -648,8 +660,10 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 	}
 
 	// Build base filter query.
+	allowed := make(map[uint64]bool, len(allowedBases))
 	baseQueries := make([]query.Query, 0, len(allowedBases))
 	for _, id := range allowedBases {
+		allowed[id] = true
 		tq := bleve.NewTermQuery(strconv.FormatUint(id, 10))
 		tq.SetField("base_id")
 		baseQueries = append(baseQueries, tq)
@@ -683,7 +697,8 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 				conj.AddQuery(bleve.NewDisjunctionQuery(tagQueries...))
 			}
 		}
-		req := bleve.NewSearchRequestOptions(conj, limit*2, 0, false)
+		req := bleve.NewSearchRequestOptions(conj, limit+1, 0, false)
+		req.SortBy([]string{"-_score", "_id"})
 		req.Highlight = bleve.NewHighlightWithStyle(html.Name)
 		req.Highlight.AddField("content")
 		req.Highlight.AddField("answer")
@@ -694,37 +709,98 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 	if err := state.Index.ensureOpen(); err != nil {
 		return nil, err
 	}
-	state.Index.mu.RLock()
-	idx := state.Index.index
-	if idx == nil {
-		state.Index.mu.RUnlock()
-		return &SearchResponse{Items: []SearchHit{}, Total: 0, DurationMS: time.Since(start).Milliseconds(), Engine: "bleve-bm25"}, nil
+	req := buildSearchRequest(buildTextQuery(qText, titleBoost, !cursor.fallback))
+	if input.Cursor != "" {
+		req.SetSearchAfter(searchAfter(cursor.score, chunkBleveID(cursor.chunkID)))
 	}
-	res, err := idx.SearchInContext(ctx, buildSearchRequest(buildTextQuery(qText, titleBoost, true)))
-	if err == nil && ctx.Err() == nil && len(res.Hits) == 0 {
-		res, err = idx.SearchInContext(ctx, buildSearchRequest(buildTextQuery(qText, titleBoost, false)))
+	want := limit
+	if paged {
+		want++ // Only a visible, hydrated hit can prove there is another page.
 	}
-	state.Index.mu.RUnlock()
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	items := make([]SearchHit, 0, want)
+	for len(items) < want {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		hits, err := state.Index.searchBatch(ctx, req)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(hits) == 0 {
+			// Decide recall only on the initial unpositioned search, before filtering.
+			if req.SearchAfter == nil && !cursor.fallback {
+				cursor.fallback = true
+				req = buildSearchRequest(buildTextQuery(qText, titleBoost, false))
+				continue
+			}
+			break
+		}
+		if input.MinScore > 0 {
+			for len(hits) > 0 && hits[len(hits)-1].Score < input.MinScore {
+				hits = hits[:len(hits)-1]
+			}
+		}
+		if len(hits) == 0 {
+			break
+		}
+		items, err = state.appendSearchHits(ctx, input.DocumentID, allowed, hits, items, want)
+		if err != nil {
+			return nil, err
+		}
+		if len(hits) < req.Size || len(items) == want {
+			break
+		}
+		// Refill past stale entries in bounded batches without growing an offset.
+		last := hits[len(hits)-1]
+		req.SetSearchAfter(searchAfter(last.Score, last.ID))
+		req.Size = min(100, req.Size*2)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var next string
+	if len(items) > limit {
+		items = items[:limit]
+		last := items[limit-1]
+		cursor.score, cursor.chunkID = last.Score, last.ChunkID
+		next = cursor.encode()
+	}
+	dur := time.Since(start).Milliseconds()
+	state.enqueueSearchTelemetry(input, qText, items, dur)
+	return &SearchResponse{
+		Items:      items,
+		Total:      len(items),
+		NextCursor: next,
+		DurationMS: dur,
+		Engine:     "bleve-bm25",
+	}, nil
+}
+
+func (e *BleveEngine) searchBatch(ctx context.Context, req *bleve.SearchRequest) (search.DocumentMatchCollection, error) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.index == nil {
+		return nil, nil
+	}
+	res, err := e.index.SearchInContext(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	if len(res.Hits) == 0 {
-		dur := time.Since(start).Milliseconds()
-		state.enqueueSearchTelemetry(input, qText, nil, dur)
-		return &SearchResponse{Items: []SearchHit{}, Total: 0, DurationMS: dur, Engine: "bleve-bm25"}, nil
-	}
+	return res.Hits, nil
+}
 
-	chunkIDs := make([]uint64, 0, len(res.Hits))
-	for _, h := range res.Hits {
+func (state *Service) appendSearchHits(ctx context.Context, documentID uint64, allowed map[uint64]bool, hits search.DocumentMatchCollection, items []SearchHit, want int) ([]SearchHit, error) {
+	chunkIDs := make([]uint64, 0, len(hits))
+	for _, h := range hits {
 		if id := parseChunkBleveID(h.ID); id > 0 {
 			chunkIDs = append(chunkIDs, id)
 		}
 	}
 	if len(chunkIDs) == 0 {
-		return &SearchResponse{Items: []SearchHit{}, Total: 0, DurationMS: time.Since(start).Milliseconds(), Engine: "bleve-bm25"}, nil
+		return items, nil
 	}
 
 	chunkMap, err := state.Kit.DB().Use[model.Chunk]().
@@ -734,13 +810,9 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 		return nil, err
 	}
 	// A stale index entry must not expand the scope of a query.
-	allowed := make(map[uint64]bool, len(allowedBases))
-	for _, id := range allowedBases {
-		allowed[id] = true
-	}
 	docIDs := make([]uint64, 0, len(chunkMap))
 	for id, ch := range chunkMap {
-		if !allowed[ch.KnowledgeBaseID] || (input.DocumentID != 0 && ch.DocumentID != input.DocumentID) {
+		if !allowed[ch.KnowledgeBaseID] || (documentID != 0 && ch.DocumentID != documentID) {
 			delete(chunkMap, id)
 			continue
 		}
@@ -754,13 +826,9 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 		return nil, err
 	}
 
-	items := make([]SearchHit, 0, min(limit, len(res.Hits)))
-	for _, h := range res.Hits {
-		if len(items) >= limit {
+	for _, h := range hits {
+		if len(items) >= want {
 			break
-		}
-		if input.MinScore > 0 && h.Score < input.MinScore {
-			continue
 		}
 		cid := parseChunkBleveID(h.ID)
 		ch, ok := chunkMap[cid]
@@ -797,14 +865,7 @@ func (state *Service) Search(ctx context.Context, input SearchInput) (*SearchRes
 			Score:           h.Score,
 		})
 	}
-	dur := time.Since(start).Milliseconds()
-	state.enqueueSearchTelemetry(input, qText, items, dur)
-	return &SearchResponse{
-		Items:      items,
-		Total:      len(items),
-		DurationMS: dur,
-		Engine:     "bleve-bm25",
-	}, nil
+	return items, nil
 }
 
 const (
@@ -839,7 +900,7 @@ func (state *Service) enqueueSearchTelemetry(input SearchInput, qText string, it
 		}
 	}
 	var logEntry *model.SearchLog
-	if qText != "" {
+	if qText != "" && input.Cursor == "" {
 		source := strings.TrimSpace(input.Source)
 		if source == "" {
 			source = "api"

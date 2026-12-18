@@ -1,43 +1,24 @@
-// Knowledge bases management: flush Book-Spine ShelfList built on LumiListPage
-// (persistent scope preset tabs + built-in search). Documents and search live on
-// their own dedicated top-level menus.
 import {
   DEFAULT_SCOPES,
-  SHELF_LIST_STYLE,
   SWATCHES,
   createChunkGranularityControl,
-  createShelfList,
   detectChunkPreset,
-  formatCompact,
   resolveScope,
 } from './shared.js'
 
-function tileStyle(color) {
-  if (color && /^#[0-9a-f]{6}$/i.test(color)) {
-    return { backgroundColor: `color-mix(in oklab, ${color} 15%, transparent)`, color }
-  }
-  return { backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }
+function hasMenuPath(items, path) {
+  return items.some(item => item.path === path || (item.children && hasMenuPath(item.children, path)))
 }
 
-function strategyParts(t, base) {
-  const st = base.chunk_strategy || 'heading'
-  const stLabel = st === 'fixed'
-    ? t('knowledge.strategyFixed', 'Fixed length')
-    : st === 'qa'
-      ? t('knowledge.strategyQA', 'Q&A pairs')
-      : st === 'delimiter'
-        ? t('knowledge.strategyDelimiter', 'Custom delimiter')
-        : t('knowledge.strategyHeading', 'Heading / paragraph')
-  if (st === 'qa') return [stLabel]
-  const preset = detectChunkPreset(base.chunk_size || 800, base.chunk_overlap ?? 100)
-  const pLabel = preset === 'compact'
-    ? t('knowledge.presetCompact', 'Compact')
-    : preset === 'balanced'
-      ? t('knowledge.presetBalanced', 'Balanced')
-      : preset === 'long'
-        ? t('knowledge.presetLong', 'Long')
-        : `${base.chunk_size || 800}`
-  return [stLabel, pLabel]
+function coverNames(name) {
+  const separator = ' · '
+  const split = name.indexOf(separator)
+  if (split > 0) {
+    const series = name.slice(0, split).trim()
+    const title = name.slice(split + separator.length).trim()
+    if (series && title) return { series, title }
+  }
+  return { title: name }
 }
 
 export default function (runtime) {
@@ -46,7 +27,6 @@ export default function (runtime) {
   const admin = runtime.admin
   const useAccess = runtime.lumi.useAccess ?? (() => () => true)
   const ChunkGranularityControl = createChunkGranularityControl(runtime)
-  const ShelfList = createShelfList(runtime)
 
   function BaseDrawer({ initial, scopes, editable, onClose, onSaved }) {
     const lumi = runtime.lumi.useLumi()
@@ -111,7 +91,9 @@ export default function (runtime) {
           ? { url: 'knowledge-bases/' + initial.id, method: 'PUT', payload }
           : { url: 'knowledge-bases', method: 'POST', payload })
         toast.open({ tone: 'success', message: t('knowledge.saved', 'Knowledge base saved') })
-        onSaved()
+        const menuChanged = Boolean(initial?.enabled) !== payload.enabled
+          || (payload.enabled && (initial?.name !== payload.name || initial?.icon !== payload.icon))
+        onSaved(menuChanged)
         onClose()
       }
       catch (err) {
@@ -192,12 +174,12 @@ export default function (runtime) {
     const lumi = runtime.lumi.useLumi()
     const toast = runtime.lumi.useToast()
     const { t } = ui.useUiText()
+    const { go } = runtime.lumi.useNavigation()
     const can = useAccess()
 
     const [bases, setBases] = useState([])
     const [scopes, setScopes] = useState(DEFAULT_SCOPES)
     const [loading, setLoading] = useState(true)
-    const [scopeFilter, setScopeFilter] = useState('')
     const [search, setSearch] = useState('')
     const [drawer, setDrawer] = useState(null)
     const [removing, setRemoving] = useState(null)
@@ -208,23 +190,25 @@ export default function (runtime) {
       create: can('knowledge.base.create'),
       edit: can('knowledge.base.edit'),
       delete: can('knowledge.base.delete'),
+      rebuild: can('knowledge.base.rebuild'),
+      documents: can('knowledge.document.list'),
+      reader: can('knowledge.base.list') && can('knowledge.document.list') && can('knowledge.chunk.list'),
     }
 
     const load = useCallback(async () => {
       try {
         const res = await lumi.getDataProvider().custom({ url: 'knowledge-bases', method: 'GET' })
         setBases(Array.isArray(res?.data) ? res.data : [])
-        if (Array.isArray(res?.scopes) && res.scopes.length > 0) {
-          setScopes(res.scopes)
-        }
+        const scopes = res.raw?.scopes ?? res.scopes
+        if (Array.isArray(scopes) && scopes.length > 0) setScopes(scopes)
       }
       catch (err) {
-        toast.open({ tone: 'danger', message: err?.message || 'Failed to load knowledge bases' })
+        toast.open({ tone: 'danger', message: err?.message || t('knowledge.reader.basesFailed', 'Could not load knowledge bases') })
       }
       finally {
         setLoading(false)
       }
-    }, [lumi, toast])
+    }, [lumi, toast, t])
 
     useEffect(() => { void load() }, [load])
     useEffect(() => {
@@ -232,6 +216,19 @@ export default function (runtime) {
       window.addEventListener('lumi:data-mutated', onMutated)
       return () => window.removeEventListener('lumi:data-mutated', onMutated)
     }, [load])
+
+    // Rebuild the shell only after a successful change to a published entry.
+    // A manifest failure is not a failed write: never invite a duplicate save.
+    async function syncBases(menuChanged) {
+      await load()
+      if (!menuChanged || !allow.reader) return
+      try {
+        await window.LumiAdmin?.current?.refresh?.()
+      }
+      catch {
+        toast.open({ tone: 'warning', message: t('knowledge.shelf.menuFailed', 'Changes saved, reload the page to update the menu') })
+      }
+    }
 
     async function toggleEnabled(base, enabled) {
       if (toggling[base.id]) return
@@ -242,7 +239,7 @@ export default function (runtime) {
           method: 'PUT',
           payload: { enabled: Boolean(enabled) },
         })
-        await load()
+        await syncBases(true)
       }
       catch (err) {
         toast.open({ tone: 'danger', message: err?.message || 'Update failed' })
@@ -279,7 +276,7 @@ export default function (runtime) {
       try {
         await lumi.getDataProvider().custom({ url: 'knowledge-bases/' + base.id, method: 'DELETE' })
         toast.open({ tone: 'success', message: t('knowledge.deleted', 'Knowledge base deleted') })
-        await load()
+        await syncBases(base.enabled)
       }
       catch (err) {
         toast.open({ tone: 'danger', message: err?.message || 'Delete failed' })
@@ -294,22 +291,65 @@ export default function (runtime) {
 
     const visibleBases = useMemo(() => {
       const q = search.trim().toLowerCase()
-      const activeScope = scopeFilter && scopeMap[scopeFilter] ? scopeFilter : ''
+      if (!q) return bases
       return bases.filter(b => {
         const sc = b.scope || 'general'
-        if (activeScope && sc !== activeScope) return false
-        if (!q) return true
         return (b.name || '').toLowerCase().includes(q)
           || (b.description || '').toLowerCase().includes(q)
           || sc.toLowerCase().includes(q)
           || (b.scope_id || '').toLowerCase().includes(q)
       })
-    }, [bases, scopeFilter, scopeMap, search])
+    }, [bases, search])
 
+    function openDocuments(base) {
+      const id = Number(base.id)
+      if (!allow.documents || !Number.isSafeInteger(id) || id < 1) return
+      // A stale or custom manifest may not yet have the newly published path.
+      const path = `/knowledge/bases/${id}/read`
+      if (base.enabled && allow.reader && hasMenuPath(window.LumiAdmin?.current?.getMenu?.() ?? [], path)) {
+        go({ to: path })
+        return
+      }
+      go({ to: '/knowledge/documents', query: { knowledge_base_id: id } })
+    }
+
+    function getActions(base) {
+      return [
+        allow.edit && {
+          key: 'toggle',
+          icon: base.enabled ? 'pause' : 'play',
+          label: base.enabled ? t('knowledge.shelf.disable', 'Disable') : t('knowledge.shelf.enable', 'Enable'),
+          disabled: Boolean(toggling[base.id]),
+          onSelect: () => void toggleEnabled(base, !base.enabled),
+        },
+        allow.edit && {
+          key: 'edit',
+          icon: 'edit',
+          label: t('knowledge.edit', 'Edit'),
+          onSelect: () => setDrawer({ mode: 'edit', item: base }),
+        },
+        allow.rebuild && {
+          key: 'rebuild',
+          icon: 'refresh',
+          label: t('knowledge.rebuild', 'Rebuild index'),
+          disabled: Boolean(rebuildingId),
+          onSelect: () => void rebuildIndex(base),
+        },
+        allow.delete && {
+          key: 'delete',
+          icon: 'delete-02',
+          label: t('knowledge.delete', 'Delete'),
+          danger: true,
+          onSelect: () => setRemoving(base),
+        },
+      ].filter(Boolean)
+    }
+
+    const searchLabel = t('knowledge.searchPlaceholder', 'Search knowledge bases')
     const resultsBody = loading
       ? h(admin.LumiLoadingState, null)
       : visibleBases.length === 0
-        ? ((scopeFilter || search.trim() !== '') && bases.length > 0
+        ? (bases.length > 0
             ? h(admin.LumiEmptyState, {
                 kind: 'empty',
                 surface: 'plain',
@@ -318,8 +358,7 @@ export default function (runtime) {
                 actions: h(ui.LumiButton, {
                   label: t('knowledge.resetFilters', 'Reset filters'),
                   appearance: 'outline',
-                  size: 'sm',
-                  onClick: () => { setScopeFilter(''); setSearch('') },
+                  onClick: () => setSearch(''),
                 }),
               })
             : h(admin.LumiEmptyState, {
@@ -328,110 +367,41 @@ export default function (runtime) {
                 title: t('knowledge.emptyBases', 'No knowledge bases yet'),
                 reason: t('knowledge.emptyBasesHint', 'Create a knowledge base to import documents for full-text search and AI agents'),
               }))
-        : h(ShelfList, {
+        : h(admin.LumiBookshelf, {
             items: visibleBases,
             getKey: base => base.id,
             getAccent: base => base.color,
-            renderIcon: base => h('span', { className: 'kb-shelf__tile', style: tileStyle(base.color) },
-              h(ui.LumiIcon, { name: base.icon || 'book-open-01', size: 18 })),
-            renderTitle: base => {
-              const sc = resolveScope(t, scopeMap, base.scope)
-              return h('div', { className: 'flex items-center gap-2 min-w-0' },
-                h('span', { className: 'text-sm text-foreground truncate' }, base.name),
-                h(ui.LumiBadge, { label: sc.label, tone: sc.tone, appearance: 'soft' }),
-                base.scope_id ? h('span', { className: 'text-caption text-muted-foreground truncate' }, `#${base.scope_id}`) : null)
-            },
-            renderSubtitle: base => base.description
-              ? h('p', { className: 'mt-1 mb-0 text-caption text-muted-foreground truncate' }, base.description)
-              : h('div', { className: 'mt-1 flex items-center gap-3 text-caption text-muted-foreground truncate' },
-                  strategyParts(t, base).map((part, idx) => h('span', { key: idx }, part))),
-            renderMetrics: base => [
-              h('span', { key: 'docs', className: 'kb-shelf__metric' },
-                h('strong', null, formatCompact(base.doc_count)),
-                t('knowledge.statDocs', 'Docs')),
-              h('span', { key: 'chunks', className: 'kb-shelf__metric' },
-                h('strong', null, formatCompact(base.chunk_count)),
-                t('knowledge.statChunks', 'Chunks')),
-              h('span', { key: 'chars', className: 'kb-shelf__metric' },
-                h('strong', null, formatCompact(base.char_count)),
-                t('knowledge.statChars', 'Chars')),
-            ],
-            renderStatus: base => h(ui.LumiSwitch, {
-              value: Boolean(base.enabled),
-              disabled: !allow.edit || Boolean(toggling[base.id]),
-              loading: Boolean(toggling[base.id]),
-              ariaLabel: base.name || t('knowledge.enabled', 'Enabled'),
-              onChange: next => void toggleEnabled(base, next),
+            ariaLabel: t('knowledge.bases', 'Knowledge bases'),
+            getTitle: base => base.name,
+            getCoverTitle: base => coverNames(base.name).title,
+            getImprint: base => coverNames(base.name).series || resolveScope(t, scopeMap, base.scope).label,
+            getIcon: base => base.icon || 'book-open-01',
+            getCountLabel: base => t('knowledge.shelf.count', '{count} docs', { count: base.doc_count ?? '—' }),
+            getStatus: base => ({
+              active: Boolean(base.enabled),
+              label: base.enabled ? t('knowledge.shelf.active', 'Enabled') : t('knowledge.shelf.inactive', 'Disabled'),
             }),
-            renderActions: base => [
-              allow.edit
-                ? h(ui.LumiButton, {
-                    key: 'rebuild',
-                    icon: 'refresh',
-                    label: t('knowledge.rebuild', 'Rebuild index'),
-                    appearance: 'ghost',
-                    size: 'sm',
-                    shape: 'square',
-                    loading: rebuildingId === base.id,
-                    disabled: Boolean(rebuildingId),
-                    onClick: () => void rebuildIndex(base),
-                  })
-                : null,
-              allow.edit
-                ? h(ui.LumiButton, {
-                    key: 'edit',
-                    icon: 'edit',
-                    label: t('knowledge.edit', 'Edit'),
-                    appearance: 'ghost',
-                    size: 'sm',
-                    shape: 'square',
-                    onClick: () => setDrawer({ mode: 'edit', item: base }),
-                  })
-                : null,
-              allow.delete
-                ? h(ui.LumiButton, {
-                    key: 'del',
-                    icon: 'delete-02',
-                    label: t('knowledge.delete', 'Delete'),
-                    appearance: 'ghost',
-                    size: 'sm',
-                    shape: 'square',
-                    onClick: () => setRemoving(base),
-                  })
-                : null,
-            ],
+            getActions,
+            onOpen: allow.documents ? openDocuments : undefined,
           })
 
     return h(Fragment, null,
-      h('style', { href: 'knowledge-bases', precedence: 'default' }, SHELF_LIST_STYLE),
       h(admin.LumiListPage, {
         title: t('knowledge.bases', 'Knowledge bases'),
-        description: t('knowledge.pageDesc', 'Organize documents, web pages, and Q&A pairs for instant full-text search and AI agents'),
         columnsMenu: false,
-        actions: allow.create
-          ? h(ui.LumiButton, {
-              icon: 'plus',
-              appearance: 'solid',
-              label: t('knowledge.create', 'New'),
-              onClick: () => setDrawer({ mode: 'create', item: null }),
-            })
-          : undefined,
-        views: {
-          value: scopeFilter && scopeMap[scopeFilter] ? scopeFilter : '',
-          onChange: next => setScopeFilter(next || ''),
-          options: [
-            { name: '', label: t('knowledge.scopeAll', 'All scopes') },
-            ...scopes.map(s => ({
-              name: s.key,
-              label: resolveScope(t, scopeMap, s.key).label,
+        actions: h(Fragment, null,
+          h('div', { className: 'lumi-list-page__search' },
+            h(ui.LumiIcon, { name: 'search', 'aria-hidden': true }),
+            h(ui.LumiInput, {
+              type: 'search', clearable: true, value: search,
+              placeholder: searchLabel, ariaLabel: searchLabel, onChange: setSearch,
             })),
-          ],
-        },
-        search: {
-          value: search,
-          placeholder: t('knowledge.searchPlaceholder', 'Search knowledge bases'),
-          onChange: setSearch,
-        },
+          allow.create && h(ui.LumiButton, {
+            icon: 'plus',
+            appearance: 'solid',
+            label: t('knowledge.create', 'New'),
+            onClick: () => setDrawer({ mode: 'create', item: null }),
+          })),
         results: resultsBody,
       }),
       h(ui.LumiDialog, {
@@ -451,7 +421,7 @@ export default function (runtime) {
             scopes,
             editable: drawer.mode === 'create' ? allow.create : allow.edit,
             onClose: () => setDrawer(null),
-            onSaved: () => { void load() },
+            onSaved: syncBases,
           })
         : null)
   }

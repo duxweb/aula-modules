@@ -1,5 +1,6 @@
 {
   "extensions.title": "Extension Center",
+  "extensions.market.list.rail": "Extensions",
   "extensions.description": "Manage plugins, modules, AI skills, and MCP servers",
   "extensions.plugins": "Plugins",
   "extensions.market": "Extension market",

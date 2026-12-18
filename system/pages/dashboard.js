@@ -114,7 +114,7 @@ const STYLE = `
 .aula-dashboard__module .lumi-stat-strip__item+.lumi-stat-strip__item{border-inline-start:1px solid var(--border);padding-inline-start:clamp(8px,3.5cqw,20px)}
 .aula-dashboard__module .lumi-stat-strip__label,.aula-dashboard__stat>span,.aula-dashboard__env dt{font-size:var(--lumi-fs-caption);color:var(--muted-foreground)}
 .aula-dashboard__module .lumi-stat-strip__label{flex:1;align-items:flex-start;overflow-wrap:anywhere}
-.aula-dashboard__module .lumi-stat-strip__value,.aula-dashboard__stat b{font-size:21px;font-weight:540;line-height:1.3;letter-spacing:-.025em;overflow-wrap:anywhere}
+.aula-dashboard__module .lumi-stat-strip__value,.aula-dashboard__stat b{font-size:21px;font-weight:var(--lumi-font-weight-normal);line-height:1.3;letter-spacing:-.025em;overflow-wrap:anywhere}
 .aula-dashboard__module .lumi-stat-strip__value button{font:inherit;padding:0;height:auto}
 .aula-dashboard__status,.aula-dashboard__stat>span,.aula-dashboard__stat b{display:flex;align-items:center;gap:7px}
 .aula-dashboard__status{flex-wrap:wrap;gap:4px 14px}

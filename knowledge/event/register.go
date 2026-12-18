@@ -32,6 +32,15 @@ func RegisterHandlers(kit *aula.Kit, state *service.Service) error {
 	if err := aula.Handle(kit, contract.DeleteExternal, state.DeleteByExternalID); err != nil {
 		return err
 	}
+	kit.AddDynamicPages("knowledge.reader.pages", func(ctx context.Context) ([]aula.DynamicPage, error) {
+		pages, err := state.ReaderPages(ctx)
+		if err != nil {
+			// A listener error would discard every module's dynamic pages.
+			kit.Logger().WarnContext(ctx, "Loading knowledge reader pages", "error", err)
+			return nil, nil
+		}
+		return pages, nil
+	})
 	return aula.Handle(kit, contract.Search, func(ctx context.Context, input contract.SearchInput) (contract.SearchResult, error) {
 		res, err := state.Search(ctx, service.SearchInput{
 			KnowledgeBaseID:  input.KnowledgeBaseID,

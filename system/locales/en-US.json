@@ -1,5 +1,6 @@
 {
   "system.title": "System",
+  "system.rail": "System",
   "system.profile.title": "Profile",
   "system.profile.id": "Account ID",
   "system.profile.failed": "Could not load your profile",
@@ -90,6 +91,7 @@
   "system.dashboard.chart.logins": "Successful sign-ins",
   "system.dashboard.chart.operations": "Admin actions",
   "system.dashboard.title": "Dashboard",
+  "system.dashboard.rail": "Overview",
   "system.dashboard.description": "Operational health, audit trends and module overview",
   "system.dashboard.trend": "Activity trend",
   "system.dashboard.trendDescription": "Daily admin operations and failure markers",

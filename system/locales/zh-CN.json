@@ -1,5 +1,6 @@
 {
   "system.title": "系统管理",
+  "system.rail": "系统",
   "system.profile.title": "个人资料",
   "system.profile.id": "账户 ID",
   "system.profile.failed": "无法加载个人资料",
@@ -90,6 +91,7 @@
   "system.dashboard.chart.logins": "成功登录",
   "system.dashboard.chart.operations": "管理操作",
   "system.dashboard.title": "仪表盘",
+  "system.dashboard.rail": "总览",
   "system.dashboard.description": "运行态概览、审计趋势与模块摘要",
   "system.dashboard.trend": "管理活动趋势",
   "system.dashboard.trendDescription": "所选周期内的每日操作与异常标注",

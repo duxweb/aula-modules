@@ -1,5 +1,6 @@
 {
   "extensions.title": "扩展中心",
+  "extensions.market.list.rail": "扩展",
   "extensions.description": "管理插件、模块、AI 技能与 MCP 服务",
   "extensions.plugins": "插件管理",
   "extensions.market": "扩展市场",

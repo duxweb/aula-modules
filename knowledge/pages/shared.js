@@ -1,5 +1,4 @@
-// Shared UI helpers for knowledge pages: domain scope resolution, safe Bleve
-// <mark> highlighting, formatting, and human-friendly chunk granularity presets.
+// Shared scope resolution, formatting and chunk granularity presets.
 
 export const SWATCHES = [
   '#3b82f6', '#6366f1', '#8b5cf6', '#ec4899', '#f43f5e',
@@ -52,19 +51,6 @@ export function resolveScope(t, scopeMap, scope) {
     : (spec?.label || (key === 'general' ? t('knowledge.scopeGeneral', 'General') : key))
   const tone = spec?.tone || (key === 'general' ? 'neutral' : 'brand')
   return { key, label, tone }
-}
-
-// Safely parse Bleve HTML <mark>...</mark> highlights into React nodes (no dangerouslySetInnerHTML).
-export function renderHighlight(h, text) {
-  if (!text) return null
-  const normalized = String(text).replace(/<\/mark><mark>/g, '')
-  const parts = normalized.split(/(<mark>[\s\S]*?<\/mark>)/g)
-  return parts.map((part, idx) => {
-    if (part.startsWith('<mark>') && part.endsWith('</mark>')) {
-      return h('mark', { key: idx, className: 'kb-ws__mark' }, part.slice(6, -7))
-    }
-    return part
-  })
 }
 
 export function createChunkGranularityControl(runtime) {

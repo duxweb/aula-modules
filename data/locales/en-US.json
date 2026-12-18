@@ -1,5 +1,6 @@
 {
   "data.title": "Data",
+  "data.rail": "Data",
   "data.group.models": "Content models",
   "data.group.reports": "Reports",
   "data.queue.worker": "Data worker",

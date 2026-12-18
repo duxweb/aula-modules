@@ -52,8 +52,8 @@ github.com/dlclark/regexp2 v1.11.4 h1:rPYF9/LECdNymJufQKmri9gV604RvvABwgOA8un7yA
 github.com/dlclark/regexp2 v1.11.4/go.mod h1:DHkYz0B9wPfa6wondMfaivmHpzrQ3v9q8cnmRbL6yW8=
 github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=
 github.com/dustin/go-humanize v1.0.1/go.mod h1:Mu1zIs6XwVuF/gI1OepvI0qD18qycQx+mFykh5fBlto=
-github.com/duxweb/aula v0.1.17 h1:2RRWU1DubsuQi4WIFWaC5VHO9sZ1uD2C9l5tFGpVydU=
-github.com/duxweb/aula v0.1.17/go.mod h1:i2ui3lAVYwxpFcpPr1CB+FCArpSJaR6WfIjklkmCLI0=
+github.com/duxweb/aula v0.1.18 h1:AII6S+4LVENs2fAPgen/ywLIhjOXtYbZaFx4m/MWDqM=
+github.com/duxweb/aula v0.1.18/go.mod h1:i2ui3lAVYwxpFcpPr1CB+FCArpSJaR6WfIjklkmCLI0=
 github.com/duxweb/oro v0.1.7 h1:yn4Nts5WzGFNMbXXRsYoX7zNMq5JT33YGpHOpvTS47Q=
 github.com/duxweb/oro v0.1.7/go.mod h1:BxugLShoeuvI5mKJ7xpULO1+N1+757lC3qqCeQUZl+U=
 github.com/duxweb/runa v0.1.11 h1:pKCQ6e/9mSaMOYxCj9sBqYqfaQAhtOyxvujPOFTkUMc=
