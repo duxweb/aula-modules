@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/duxweb/aula"
+	"github.com/duxweb/aula-modules/system/contract"
 	"github.com/duxweb/aula-modules/system/files"
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/aula-modules/system/internal/service"
@@ -147,7 +148,17 @@ func (state *storageState) signUpload(ctx *route.Context, input *uploadInput) (*
 			}
 		}
 	}
-	if _, err := state.kit.DB().Use[model.UploadedFile]().Create(ctx.Context(), record); err != nil {
+	if err := state.kit.DB().TransactionContext(ctx.Context(), func(txCtx context.Context) error {
+		if err := state.kit.Events().Emit(txCtx, contract.EventFileCreating, contract.FileCreatingEvent{
+			ID:        record.ID,
+			Size:      record.Size,
+			Completed: false,
+		}); err != nil {
+			return err
+		}
+		_, err := state.kit.DB().Use[model.UploadedFile]().Create(txCtx, record)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	return &struct {
@@ -158,7 +169,11 @@ func (state *storageState) signUpload(ctx *route.Context, input *uploadInput) (*
 func (state *storageState) ticketLock(ctx *route.Context, id string, fn func() error) error {
 	original := ctx.Context()
 	defer ctx.SetContext(original)
-	return state.kit.Locker().With(ctx.Context(), "aula:system:upload:"+id, func(callCtx context.Context) error { ctx.SetContext(callCtx); return fn() }, lock.AutoRenew(true))
+	key := "aula:system:upload:" + id
+	if part := state.kit.Partition(original); part != "" {
+		key = fmt.Sprintf("aula:system:p:%d:%s:upload:%s", len(part), part, id)
+	}
+	return state.kit.Locker().With(ctx.Context(), key, func(callCtx context.Context) error { ctx.SetContext(callCtx); return fn() }, lock.AutoRenew(true))
 }
 
 func (state *storageState) receiveUpload(ctx *route.Context) error {
@@ -166,6 +181,14 @@ func (state *storageState) receiveUpload(ctx *route.Context) error {
 		return ctx.Error(http.StatusNotFound, "Upload is unavailable before database configuration")
 	}
 	id := ctx.Param[string]("ticket")
+	// Validate the ticket before acquiring a distributed lock on an unauthenticated endpoint.
+	candidate, err := state.kit.DB().Use[model.UploadedFile]().Where("ID", id).Where("Private", false).First(ctx.Context())
+	if err != nil {
+		return err
+	}
+	if candidate == nil || candidate.Completed || !candidate.Backend || candidate.ExpiresAt < time.Now().Unix() {
+		return ctx.Error(http.StatusNotFound, "Upload ticket is invalid or expired")
+	}
 	return state.ticketLock(ctx, id, func() error {
 		record, err := state.kit.DB().Use[model.UploadedFile]().Where("ID", id).Where("Private", false).First(ctx.Context())
 		if err != nil {
@@ -190,6 +213,9 @@ func (state *storageState) receiveUpload(ctx *route.Context) error {
 func (state *storageState) completeUpload(ctx *route.Context, input *uploadInput) (*struct {
 	Data uploadedFile `json:"data"`
 }, error) {
+	if strings.TrimSpace(input.Ticket) == "" {
+		return nil, ctx.Error(http.StatusNotFound, "Upload ticket not found")
+	}
 	var result uploadedFile
 	err := state.ticketLock(ctx, input.Ticket, func() error {
 		record, err := state.kit.DB().Use[model.UploadedFile]().Where("ID", input.Ticket).Where("Private", false).First(ctx.Context())
@@ -234,7 +260,16 @@ func (state *storageState) completeUpload(ctx *route.Context, input *uploadInput
 					return err
 				}
 			}
-			if _, err := state.kit.DB().Use[model.UploadedFile]().Where("ID", record.ID).Update(ctx.Context(), oro.Map{"Completed": true}); err != nil {
+			if err := state.kit.DB().TransactionContext(ctx.Context(), func(txCtx context.Context) error {
+				changed, err := state.kit.DB().Use[model.UploadedFile]().Where("ID", record.ID).Where("Completed", false).Update(txCtx, oro.Map{"Completed": true})
+				if err != nil || changed == 0 {
+					return err
+				}
+				return state.kit.EmitAfterCommit(txCtx, contract.EventFileCompleted, contract.FileCompletedEvent{
+					ID:   record.ID,
+					Size: record.Size,
+				})
+			}); err != nil {
 				return err
 			}
 			record.Completed = true
@@ -313,8 +348,20 @@ func (state *storageState) upload(ctx *route.Context) error {
 			return err
 		}
 		record.Completed = true
-		if _, err := state.kit.DB().Use[model.UploadedFile]().Create(ctx.Context(), record); err != nil {
-			_ = disk.Delete(ctx.Context(), record.Path)
+		if err := state.kit.DB().TransactionContext(ctx.Context(), func(txCtx context.Context) error {
+			if err := state.kit.Events().Emit(txCtx, contract.EventFileCreating, contract.FileCreatingEvent{
+				ID:        record.ID,
+				Size:      record.Size,
+				Completed: true,
+			}); err != nil {
+				return err
+			}
+			_, err := state.kit.DB().Use[model.UploadedFile]().Create(txCtx, record)
+			return err
+		}); err != nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx.Context()), 5*time.Second)
+			defer cancel()
+			_ = disk.Delete(cleanup, record.Path)
 			return err
 		}
 		return ctx.JSON(map[string]any{"data": fileResult(record, configured)})
@@ -325,11 +372,11 @@ func (state *storageState) download(ctx *route.Context) error {
 	if state.service.DB == nil {
 		return ctx.Error(http.StatusNotFound, "File not found")
 	}
-	record, err := state.kit.DB().Use[model.UploadedFile]().Where("ID", ctx.Param[string]("id")).Where("Completed", true).Where("Private", false).First(ctx.Context())
+	record, err := state.kit.DB().Use[model.UploadedFile]().Where("ID", ctx.Param[string]("id")).Where("Completed", true).Where("Private", false).Where("Retired", false).First(ctx.Context())
 	if err != nil {
 		return err
 	}
-	if record == nil || record.Name != ctx.Param[string]("name") {
+	if record == nil || record.Name != ctx.Param[string]("name") || record.Storage == storage.DiskPrivate {
 		return ctx.Error(http.StatusNotFound, "File not found")
 	}
 	disk, _, err := state.service.Disk(ctx.Context(), record.Storage, false)

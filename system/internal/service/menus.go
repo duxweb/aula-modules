@@ -53,27 +53,63 @@ type MenuInput struct {
 	Hidden   bool
 }
 
+const maxMenuCachePartitions = 256
+
 // Menus stores the navigation tree. Routes and their pages stay in code; a
 // route menu only names one. Preset declarations seed the tree when a module
 // is installed and on a manual sync. A start adds only presets a module added
 // since and removes those it dropped, so a menu an administrator deletes
 // stays deleted.
 type Menus struct {
-	kit *aula.Kit
-	// mu serializes writes and guards the cached rows.
+	kit       *aula.Kit
+	partition aula.PartitionFunc
+	// mu serializes writes and guards the partitioned cached rows.
 	mu     sync.Mutex
-	cached []*model.Menu
-	valid  bool
+	cached map[string][]*model.Menu
+	order  []string
 }
 
 // NewMenus creates the navigation store for the system module.
-func NewMenus(kit *aula.Kit) *Menus { return &Menus{kit: kit} }
+func NewMenus(kit *aula.Kit) *Menus {
+	return &Menus{
+		kit:       kit,
+		partition: kitPartition(kit),
+	}
+}
 
-// Invalidate drops the cached tree after anything that changes navigation.
+func (menus *Menus) partitionKey(ctx context.Context) string {
+	if menus == nil || menus.partition == nil {
+		return ""
+	}
+	return menus.partition(ctx)
+}
+
+// Invalidate drops the cached tree across all database partitions.
 func (menus *Menus) Invalidate() {
 	menus.mu.Lock()
 	defer menus.mu.Unlock()
-	menus.valid = false
+	clear(menus.cached)
+	menus.order = nil
+}
+
+// InvalidatePartition drops the cached rows for a single database partition.
+func (menus *Menus) InvalidatePartition(partition string) {
+	menus.mu.Lock()
+	defer menus.mu.Unlock()
+	menus.invalidatePartitionKeyLocked(partition)
+}
+
+func (menus *Menus) invalidatePartitionKeyLocked(part string) {
+	if len(menus.cached) == 0 {
+		return
+	}
+	if _, ok := menus.cached[part]; !ok {
+		return
+	}
+	delete(menus.cached, part)
+	if idx := slices.Index(menus.order, part); idx >= 0 {
+		menus.order = slices.Delete(menus.order, idx, idx+1)
+	}
 }
 
 // Rows returns every stored menu ordered by position among its siblings.
@@ -88,15 +124,38 @@ func (menus *Menus) Rows(ctx context.Context) ([]*model.Menu, error) {
 }
 
 func (menus *Menus) rows(ctx context.Context) ([]*model.Menu, error) {
-	if menus.valid {
-		return menus.cached, nil
+	db := menus.kit.DB()
+	if db != nil && oro.TxFromContext(ctx, db) != nil {
+		rows, err := all(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		sortRows(rows)
+		return rows, nil
 	}
-	rows, err := all(ctx, menus.kit.DB())
+	part := menus.partitionKey(ctx)
+	if menus.cached != nil {
+		if rows, ok := menus.cached[part]; ok {
+			return rows, nil
+		}
+	}
+	rows, err := all(ctx, db)
 	if err != nil {
 		return nil, err
 	}
 	sortRows(rows)
-	menus.cached, menus.valid = rows, true
+	if menus.cached == nil {
+		menus.cached = make(map[string][]*model.Menu)
+	}
+	if _, exists := menus.cached[part]; !exists {
+		for len(menus.order) >= maxMenuCachePartitions {
+			oldest := menus.order[0]
+			menus.order = menus.order[1:]
+			delete(menus.cached, oldest)
+		}
+		menus.order = append(menus.order, part)
+	}
+	menus.cached[part] = rows
 	return rows, nil
 }
 
@@ -196,14 +255,17 @@ func (menus *Menus) Sync(ctx context.Context, modules []string) (int, error) {
 	menus.mu.Lock()
 	defer menus.mu.Unlock()
 	added := 0
-	err := menus.kit.DB().Transaction(ctx, func(tx *oro.DB) error {
+	db := menus.kit.DB()
+	err := db.TransactionContext(ctx, func(txCtx context.Context) error {
 		var err error
-		if added, err = menus.sync(ctx, tx, modules, nil); err != nil {
+		if added, err = menus.sync(txCtx, db, modules, nil); err != nil {
 			return err
 		}
-		return menus.remember(ctx, tx, modules)
+		return menus.remember(txCtx, db, modules)
 	})
-	menus.valid = false
+	if err == nil {
+		menus.invalidateAfterTxLocked(ctx)
+	}
 	return added, err
 }
 
@@ -211,12 +273,17 @@ func (menus *Menus) Sync(ctx context.Context, modules []string) (int, error) {
 func (menus *Menus) SyncIn(ctx context.Context, tx *oro.DB, modules []string) (int, error) {
 	menus.mu.Lock()
 	defer menus.mu.Unlock()
-	menus.valid = false
 	added, err := menus.sync(ctx, tx, modules, nil)
 	if err != nil {
 		return 0, err
 	}
-	return added, menus.remember(ctx, tx, modules)
+	if err := menus.remember(ctx, tx, modules); err != nil {
+		return 0, err
+	}
+	part := menus.partitionKey(ctx)
+	menus.invalidatePartitionKeyLocked(part)
+	_ = tx.OnCommit(func() { menus.InvalidatePartition(part) })
+	return added, nil
 }
 
 // sync inserts the missing preset menus of the selected modules; keys, when
@@ -389,10 +456,13 @@ func (menus *Menus) remember(ctx context.Context, tx *oro.DB, modules []string) 
 func (menus *Menus) Install(ctx context.Context, only ...string) error {
 	menus.mu.Lock()
 	defer menus.mu.Unlock()
-	err := menus.kit.DB().Transaction(ctx, func(tx *oro.DB) error {
-		return menus.install(ctx, tx, only...)
+	db := menus.kit.DB()
+	err := db.TransactionContext(ctx, func(txCtx context.Context) error {
+		return menus.install(txCtx, db, only...)
 	})
-	menus.valid = false
+	if err == nil {
+		menus.invalidateAfterTxLocked(ctx)
+	}
 	return err
 }
 
@@ -400,8 +470,13 @@ func (menus *Menus) Install(ctx context.Context, only ...string) error {
 func (menus *Menus) InstallIn(ctx context.Context, tx *oro.DB) error {
 	menus.mu.Lock()
 	defer menus.mu.Unlock()
-	menus.valid = false
-	return menus.install(ctx, tx)
+	if err := menus.install(ctx, tx); err != nil {
+		return err
+	}
+	part := menus.partitionKey(ctx)
+	menus.invalidatePartitionKeyLocked(part)
+	_ = tx.OnCommit(func() { menus.InvalidatePartition(part) })
+	return nil
 }
 
 func (menus *Menus) install(ctx context.Context, tx *oro.DB, only ...string) error {
@@ -536,14 +611,22 @@ func (menus *Menus) prune(ctx context.Context, tx *oro.DB, module string, droppe
 	return nil
 }
 
+func (menus *Menus) invalidateAfterTxLocked(ctx context.Context) {
+	part := menus.partitionKey(ctx)
+	menus.invalidatePartitionKeyLocked(part)
+	if db := menus.kit.DB(); db != nil {
+		_ = db.OnCommitContext(ctx, func(context.Context) { menus.InvalidatePartition(part) })
+	}
+}
+
 // Uninstall deletes a removed module's menus and its installation record, so
 // installing it again seeds its menus afresh.
 func (menus *Menus) Uninstall(ctx context.Context, module string) error {
 	menus.mu.Lock()
 	defer menus.mu.Unlock()
-	menus.valid = false
-	return menus.kit.DB().Transaction(ctx, func(tx *oro.DB) error {
-		rows, err := all(ctx, tx)
+	db := menus.kit.DB()
+	err := db.TransactionContext(ctx, func(txCtx context.Context) error {
+		rows, err := all(txCtx, db)
 		if err != nil {
 			return err
 		}
@@ -571,13 +654,17 @@ func (menus *Menus) Uninstall(ctx context.Context, module string) error {
 			}
 		}
 		for id := range remove {
-			if _, err := tx.Use[model.Menu]().Where("ID", id).Delete(ctx); err != nil {
+			if _, err := db.Use[model.Menu]().Where("ID", id).Delete(txCtx); err != nil {
 				return err
 			}
 		}
-		_, err = tx.Use[model.InstalledModule]().Where("Name", module).Delete(ctx)
+		_, err = db.Use[model.InstalledModule]().Where("Name", module).Delete(txCtx)
 		return err
 	})
+	if err == nil {
+		menus.invalidateAfterTxLocked(ctx)
+	}
+	return err
 }
 
 func children(rows []*model.Menu, parent uint64) []*model.Menu {
@@ -677,8 +764,9 @@ func (menus *Menus) Create(ctx context.Context, input MenuInput) (*model.Menu, e
 	menus.mu.Lock()
 	defer menus.mu.Unlock()
 	var created *model.Menu
-	err := menus.kit.DB().Transaction(ctx, func(tx *oro.DB) error {
-		rows, err := all(ctx, tx)
+	db := menus.kit.DB()
+	err := db.TransactionContext(ctx, func(txCtx context.Context) error {
+		rows, err := all(txCtx, db)
 		if err != nil {
 			return err
 		}
@@ -692,7 +780,7 @@ func (menus *Menus) Create(ctx context.Context, input MenuInput) (*model.Menu, e
 			}
 		}
 		base, translations := titleValues(input.Titles)
-		created, err = tx.Use[model.Menu]().Create(ctx, &model.Menu{
+		created, err = db.Use[model.Menu]().Create(txCtx, &model.Menu{
 			Fields:   translation.Fields{Translations: translations},
 			ParentID: input.ParentID, Kind: input.Kind, Route: input.Route, Source: menu.Custom,
 			Title: base, Icon: input.Icon, URL: input.URL, Sort: position + 10, Hidden: input.Hidden,
@@ -702,7 +790,9 @@ func (menus *Menus) Create(ctx context.Context, input MenuInput) (*model.Menu, e
 		}
 		return err
 	})
-	menus.valid = false
+	if err == nil {
+		menus.invalidateAfterTxLocked(ctx)
+	}
 	return created, err
 }
 
@@ -711,8 +801,9 @@ func (menus *Menus) Update(ctx context.Context, id uint64, input MenuInput) (*mo
 	menus.mu.Lock()
 	defer menus.mu.Unlock()
 	var updated *model.Menu
-	err := menus.kit.DB().Transaction(ctx, func(tx *oro.DB) error {
-		rows, err := all(ctx, tx)
+	db := menus.kit.DB()
+	err := db.TransactionContext(ctx, func(txCtx context.Context) error {
+		rows, err := all(txCtx, db)
 		if err != nil {
 			return err
 		}
@@ -736,13 +827,15 @@ func (menus *Menus) Update(ctx context.Context, id uint64, input MenuInput) (*mo
 			}
 			values["ParentID"], values["Sort"] = input.ParentID, position+10
 		}
-		if _, err := tx.Use[model.Menu]().Where("ID", id).Update(ctx, values); err != nil {
+		if _, err := db.Use[model.Menu]().Where("ID", id).Update(txCtx, values); err != nil {
 			return err
 		}
-		updated, err = tx.Use[model.Menu]().SelectHidden("Translations").Where("ID", id).First(ctx)
+		updated, err = db.Use[model.Menu]().SelectHidden("Translations").Where("ID", id).First(txCtx)
 		return err
 	})
-	menus.valid = false
+	if err == nil {
+		menus.invalidateAfterTxLocked(ctx)
+	}
 	return updated, err
 }
 
@@ -750,7 +843,6 @@ func (menus *Menus) Update(ctx context.Context, id uint64, input MenuInput) (*mo
 func (menus *Menus) Reset(ctx context.Context, id uint64) error {
 	menus.mu.Lock()
 	defer menus.mu.Unlock()
-	menus.valid = false
 	rows, err := menus.kit.DB().Use[model.Menu]().Where("ID", id).Get(ctx)
 	if err != nil {
 		return err
@@ -761,8 +853,11 @@ func (menus *Menus) Reset(ctx context.Context, id uint64) error {
 	if rows[0].Kind != string(menu.Route) && rows[0].PresetKey == "" {
 		return invalid("titles", "reset", "Only a page menu or a preset group has a default title")
 	}
-	_, err = menus.kit.DB().Use[model.Menu]().Where("ID", id).Update(ctx, oro.Map{"Title": "", "Translations": oro.JSONRaw(nil), "Icon": ""})
-	return err
+	if _, err = menus.kit.DB().Use[model.Menu]().Where("ID", id).Update(ctx, oro.Map{"Title": "", "Translations": oro.JSONRaw(nil), "Icon": ""}); err != nil {
+		return err
+	}
+	menus.invalidateAfterTxLocked(ctx)
+	return nil
 }
 
 // Move places a menu in parent, before the sibling before, or last when
@@ -770,9 +865,9 @@ func (menus *Menus) Reset(ctx context.Context, id uint64) error {
 func (menus *Menus) Move(ctx context.Context, id, parent, before uint64) error {
 	menus.mu.Lock()
 	defer menus.mu.Unlock()
-	menus.valid = false
-	return menus.kit.DB().Transaction(ctx, func(tx *oro.DB) error {
-		rows, err := all(ctx, tx)
+	db := menus.kit.DB()
+	err := db.TransactionContext(ctx, func(txCtx context.Context) error {
+		rows, err := all(txCtx, db)
 		if err != nil {
 			return err
 		}
@@ -812,12 +907,16 @@ func (menus *Menus) Move(ctx context.Context, id, parent, before uint64) error {
 			if row.Sort == position && (row.ID != id || row.ParentID == parent) {
 				continue
 			}
-			if _, err := tx.Use[model.Menu]().Where("ID", row.ID).Update(ctx, oro.Map{"ParentID": parent, "Sort": position}); err != nil {
+			if _, err := db.Use[model.Menu]().Where("ID", row.ID).Update(txCtx, oro.Map{"ParentID": parent, "Sort": position}); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+	if err == nil {
+		menus.invalidateAfterTxLocked(ctx)
+	}
+	return err
 }
 
 // Delete removes a menu and everything below it. Only the navigation entry
@@ -825,10 +924,10 @@ func (menus *Menus) Move(ctx context.Context, id, parent, before uint64) error {
 func (menus *Menus) Delete(ctx context.Context, id uint64) (int, error) {
 	menus.mu.Lock()
 	defer menus.mu.Unlock()
-	menus.valid = false
 	removed := 0
-	err := menus.kit.DB().Transaction(ctx, func(tx *oro.DB) error {
-		rows, err := all(ctx, tx)
+	db := menus.kit.DB()
+	err := db.TransactionContext(ctx, func(txCtx context.Context) error {
+		rows, err := all(txCtx, db)
 		if err != nil {
 			return err
 		}
@@ -836,13 +935,16 @@ func (menus *Menus) Delete(ctx context.Context, id uint64) (int, error) {
 			return &MenuError{Code: "missing", Message: "Menu not found", Missing: true}
 		}
 		for target := range descendants(rows, id) {
-			if _, err := tx.Use[model.Menu]().Where("ID", target).Delete(ctx); err != nil {
+			if _, err := db.Use[model.Menu]().Where("ID", target).Delete(txCtx); err != nil {
 				return err
 			}
 			removed++
 		}
 		return nil
 	})
+	if err == nil {
+		menus.invalidateAfterTxLocked(ctx)
+	}
 	return removed, err
 }
 

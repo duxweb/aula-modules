@@ -30,6 +30,39 @@ func RegisterWithService(kit *aula.Kit, menus *service.Menus, languages *service
 	}); err != nil {
 		return err
 	}
+	if err := aula.Handle(kit, systemContract.EnsureOwner, svc.EnsureOwner); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, systemContract.ResetAdminPassword, svc.ResetAdminPassword); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, systemContract.IssueSession, svc.IssueSession); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, systemContract.RevokeSessions, svc.RevokeTargetSessions); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, systemContract.ListAdmins, svc.ListAdmins); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, systemContract.AdminStats, svc.AdminStats); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, systemContract.StorageUsage, func(ctx context.Context, input systemContract.StorageUsageInput) (systemContract.StorageBytes, error) {
+		return service.StorageUsage(ctx, kit.DB(), input)
+	}); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, systemContract.FileExists, func(ctx context.Context, input systemContract.FileExistsInput) (bool, error) {
+		return service.FileExists(ctx, kit.DB(), input)
+	}); err != nil {
+		return err
+	}
+	if err := aula.Handle(kit, systemContract.RunningJobs, func(ctx context.Context, input systemContract.RunningJobsInput) ([]systemContract.RunningJob, error) {
+		return service.RunningJobs(ctx, kit.DB(), input)
+	}); err != nil {
+		return err
+	}
 
 	if ops != nil {
 		if err := aula.Handle(kit, aula.ScheduleUpsert, func(ctx context.Context, job aula.ManagedScheduledJob) (bool, error) {
@@ -121,7 +154,7 @@ func RegisterWithService(kit *aula.Kit, menus *service.Menus, languages *service
 		if err := service.SavePreferences(ctx, kit.DB(), updates); err != nil {
 			return false, err
 		}
-		kit.InvalidateBranding()
+		kit.InvalidateBrandingContext(ctx)
 		return true, nil
 	}); err != nil {
 		return err

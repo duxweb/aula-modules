@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	"github.com/duxweb/aula"
@@ -98,7 +99,11 @@ func registerStorages(kit *aula.Kit) error {
 func (state *storageState) configure(ctx *route.Context, fn func() error) error {
 	original := ctx.Context()
 	defer ctx.SetContext(original)
-	return state.kit.Locker().With(ctx.Context(), "aula:system:storage-config", func(callCtx context.Context) error { ctx.SetContext(callCtx); return fn() }, lock.AutoRenew(true))
+	key := "aula:system:storage-config"
+	if part := state.kit.Partition(original); part != "" {
+		key = fmt.Sprintf("aula:system:p:%d:%s:storage-config", len(part), part)
+	}
+	return state.kit.Locker().With(ctx.Context(), key, func(callCtx context.Context) error { ctx.SetContext(callCtx); return fn() }, lock.AutoRenew(true))
 }
 
 func protectUploadSettings(db *oro.DB) crud.BeforeFunc[model.Setting] {
@@ -125,6 +130,13 @@ func newStorageState(kit *aula.Kit) *storageState {
 	if kit.Setup() != nil {
 		root = kit.Setup().Root()
 	}
+	allowPrivate := kit.Config() != nil && kit.Config().Get[bool]("app.system.allow_private_storage_endpoint")
 
-	return &storageState{kit: kit, service: &service.StorageService{DB: kit.DB(), Registry: kit.Storage(), Root: root}}
+	return &storageState{kit: kit, service: &service.StorageService{
+		DB:                    kit.DB(),
+		Registry:              kit.Storage(),
+		Root:                  root,
+		Partition:             kit.Partition,
+		AllowPrivateEndpoints: allowPrivate,
+	}}
 }

@@ -20,7 +20,8 @@ func registerSettings(kit *aula.Kit) error {
 				fields.Field("value").To(&ctx.Model.Value)
 			}).Before(protectUploadSettings(kit.DB()), crud.CreateAction, crud.EditAction, crud.DeleteAction)
 			builder.After(func(ctx *crud.Context[model.Setting]) error {
-				return orostore.Database(ctx, kit.DB()).OnCommit(kit.InvalidateBranding)
+				reqCtx := ctx.Context.Context()
+				return orostore.Database(ctx, kit.DB()).OnCommit(func() { kit.InvalidateBrandingContext(reqCtx) })
 			}, crud.CreateAction, crud.EditAction, crud.DeleteAction)
 
 		}).Register()

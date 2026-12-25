@@ -58,7 +58,15 @@ func (svc *Service) RevokeSessions(ctx context.Context, actorID, targetID uint64
 			Action: fmt.Sprintf("%s target=%d revoked=%d", SessionRevocationAction, target.ID, revoked),
 			IP:     ip, Success: true,
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		part := svc.partitionKey(ctx)
+		id := target.ID
+		_ = svc.DB.OnCommitContext(ctx, func(context.Context) {
+			svc.InvalidateAdminSessionsPartition(part, id)
+		})
+		return nil
 	})
 	if err != nil {
 		return 0, err

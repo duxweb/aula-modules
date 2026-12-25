@@ -175,36 +175,42 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 		dailyAvg = math.Round(float64(currTotalOps)/float64(days)*10) / 10
 	}
 
-	// 3. Background jobs (scheduled jobs + queue jobs).
-	schedRow, err := db.Table("system_scheduled_jobs").
-		Select(
-			oro.Raw("COUNT(*) AS total"),
-			oro.Raw("COALESCE(SUM(CASE WHEN enabled = ? THEN 1 ELSE 0 END), 0) AS enabled", true),
-			oro.Raw("COALESCE(SUM(CASE WHEN enabled = ? AND last_status = 'failed' THEN 1 ELSE 0 END), 0) AS failed", true),
-		).
-		First(ctx)
-	if err != nil {
-		return nil, err
-	}
-	schedulesTotal := int64FromMap(schedRow, "total")
-	schedulesEnabled := int64FromMap(schedRow, "enabled")
-	schedulesFailed := int64FromMap(schedRow, "failed")
+	partitioned := kit.Partition(ctx) != ""
 
-	queueRow, err := db.Table("system_queue_jobs").
-		Select(
-			oro.Raw("COALESCE(SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END), 0) AS pending"),
-			oro.Raw("COALESCE(SUM(CASE WHEN status = 'running' THEN 1 ELSE 0 END), 0) AS running"),
-			oro.Raw("COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed"),
-			oro.Raw("COALESCE(SUM(CASE WHEN status = 'completed' AND queued_at >= ? THEN 1 ELSE 0 END), 0) AS completed", since),
-		).
-		First(ctx)
-	if err != nil {
-		return nil, err
+	// 3. Background jobs (scheduled jobs + queue jobs).
+	var schedulesTotal, schedulesEnabled, schedulesFailed int64
+	var queuePending, queueRunning, queueFailed, queueCompleted int64
+	if !partitioned {
+		schedRow, err := db.Table("system_scheduled_jobs").
+			Select(
+				oro.Raw("COUNT(*) AS total"),
+				oro.Raw("COALESCE(SUM(CASE WHEN enabled = ? THEN 1 ELSE 0 END), 0) AS enabled", true),
+				oro.Raw("COALESCE(SUM(CASE WHEN enabled = ? AND last_status = 'failed' THEN 1 ELSE 0 END), 0) AS failed", true),
+			).
+			First(ctx)
+		if err != nil {
+			return nil, err
+		}
+		schedulesTotal = int64FromMap(schedRow, "total")
+		schedulesEnabled = int64FromMap(schedRow, "enabled")
+		schedulesFailed = int64FromMap(schedRow, "failed")
+
+		queueRow, err := db.Table("system_queue_jobs").
+			Select(
+				oro.Raw("COALESCE(SUM(CASE WHEN status IN ('pending', 'delayed') THEN 1 ELSE 0 END), 0) AS pending"),
+				oro.Raw("COALESCE(SUM(CASE WHEN status = 'running' THEN 1 ELSE 0 END), 0) AS running"),
+				oro.Raw("COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed"),
+				oro.Raw("COALESCE(SUM(CASE WHEN status = 'succeeded' AND queued_at >= ? THEN 1 ELSE 0 END), 0) AS completed", since),
+			).
+			First(ctx)
+		if err != nil {
+			return nil, err
+		}
+		queuePending = int64FromMap(queueRow, "pending")
+		queueRunning = int64FromMap(queueRow, "running")
+		queueFailed = int64FromMap(queueRow, "failed")
+		queueCompleted = int64FromMap(queueRow, "completed")
 	}
-	queuePending := int64FromMap(queueRow, "pending")
-	queueRunning := int64FromMap(queueRow, "running")
-	queueFailed := int64FromMap(queueRow, "failed")
-	queueCompleted := int64FromMap(queueRow, "completed")
 
 	totalJobIssues := schedulesFailed + queueFailed
 	jobRate := 100
@@ -399,37 +405,39 @@ func Dashboard(ctx context.Context, kit *aula.Kit, started time.Time, days int, 
 		widgets = []aula.DashboardWidget{}
 	}
 
-	// 10. System runtime & DB pool telemetry.
-	driver := ""
-	if manager := kit.Setup(); manager != nil {
-		if config, err := manager.Database(); err == nil && config.Driver != "" {
-			driver = config.Driver
-		}
-	}
-	var mem runtime.MemStats
-	runtime.ReadMemStats(&mem)
-	dbOpen, dbInUse, dbIdle := 0, 0, 0
-	if sqlDB, err := db.SQLDB(); err == nil && sqlDB != nil {
-		st := sqlDB.Stats()
-		dbOpen, dbInUse, dbIdle = st.OpenConnections, st.InUse, st.Idle
-	}
-	elapsed := now.Sub(started)
+	// 10. System runtime & DB pool telemetry (omitted inside non-empty tenant partitions).
 	system := core.Map{
-		"runtime":       strings.TrimPrefix(runtime.Version(), "go"),
-		"platform":      runtime.GOOS + "/" + runtime.GOARCH,
-		"database":      driver,
-		"uptimeDays":    int(elapsed.Hours()) / 24,
-		"uptimeHours":   int(elapsed.Hours()) % 24,
-		"uptimeMinutes": int(elapsed.Minutes()) % 60,
-		"serverTime":    now.UTC().Format(time.RFC3339),
-		"memAllocBytes": mem.Alloc,
-		"memSysBytes":   mem.Sys,
-		"gcCycles":      mem.NumGC,
-		"goroutines":    runtime.NumGoroutine(),
-		"cpuCores":      runtime.NumCPU(),
-		"dbOpenConns":   dbOpen,
-		"dbInUseConns":  dbInUse,
-		"dbIdleConns":   dbIdle,
+		"serverTime": now.UTC().Format(time.RFC3339),
+	}
+	if !partitioned {
+		driver := ""
+		if manager := kit.Setup(); manager != nil {
+			if config, err := manager.Database(); err == nil && config.Driver != "" {
+				driver = config.Driver
+			}
+		}
+		var mem runtime.MemStats
+		runtime.ReadMemStats(&mem)
+		dbOpen, dbInUse, dbIdle := 0, 0, 0
+		if sqlDB, err := db.SQLDB(); err == nil && sqlDB != nil {
+			st := sqlDB.Stats()
+			dbOpen, dbInUse, dbIdle = st.OpenConnections, st.InUse, st.Idle
+		}
+		elapsed := now.Sub(started)
+		system["runtime"] = strings.TrimPrefix(runtime.Version(), "go")
+		system["platform"] = runtime.GOOS + "/" + runtime.GOARCH
+		system["database"] = driver
+		system["uptimeDays"] = int(elapsed.Hours()) / 24
+		system["uptimeHours"] = int(elapsed.Hours()) % 24
+		system["uptimeMinutes"] = int(elapsed.Minutes()) % 60
+		system["memAllocBytes"] = mem.Alloc
+		system["memSysBytes"] = mem.Sys
+		system["gcCycles"] = mem.NumGC
+		system["goroutines"] = runtime.NumGoroutine()
+		system["cpuCores"] = runtime.NumCPU()
+		system["dbOpenConns"] = dbOpen
+		system["dbInUseConns"] = dbInUse
+		system["dbIdleConns"] = dbIdle
 	}
 
 	// 11. Four operational KPI metrics.
@@ -618,9 +626,9 @@ func sqlLocalDayExpr(dialectName, col string, offsetSec int) string {
 		return fmt.Sprintf("DATE_FORMAT(DATE_ADD(%s, INTERVAL %d SECOND), '%%Y-%%m-%%d')", col, offsetSec)
 	case oro.DialectPgSQL:
 		if offsetSec == 0 {
-			return fmt.Sprintf("TO_CHAR(%s AT TIME ZONE 'UTC', 'YYYY-MM-DD')", col)
+			return fmt.Sprintf("TO_CHAR(%s, 'YYYY-MM-DD')", col)
 		}
-		return fmt.Sprintf("TO_CHAR((%s AT TIME ZONE 'UTC') + INTERVAL '%d seconds', 'YYYY-MM-DD')", col, offsetSec)
+		return fmt.Sprintf("TO_CHAR(%s + INTERVAL '%d seconds', 'YYYY-MM-DD')", col, offsetSec)
 	default:
 		if offsetSec == 0 {
 			return fmt.Sprintf("COALESCE(strftime('%%Y-%%m-%%d', %s), strftime('%%Y-%%m-%%d', substr(%s, 1, 19)))", col, col)

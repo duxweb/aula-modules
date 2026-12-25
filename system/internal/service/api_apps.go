@@ -27,23 +27,37 @@ type cachedAPIApp struct {
 	expiresAt time.Time
 }
 
+type apiAppCacheKey struct {
+	partition string
+	appKey    string
+}
+
 // APIAppService manages system_api_apps and resolves apps for kit.API() with optional local caching.
 type APIAppService struct {
-	kit *aula.Kit
+	kit       *aula.Kit
+	partition aula.PartitionFunc
 
 	mu         sync.RWMutex
-	cache      map[string]cachedAPIApp
+	cache      map[apiAppCacheKey]cachedAPIApp
 	generation uint64
 }
 
 func NewAPIApps(kit *aula.Kit) (*APIAppService, error) {
-	svc := &APIAppService{kit: kit}
+	svc := &APIAppService{kit: kit, partition: kitPartition(kit)}
 	if localAuthCache(kit) {
-		svc.cache = make(map[string]cachedAPIApp)
+		svc.cache = make(map[apiAppCacheKey]cachedAPIApp)
 	}
 	return svc, nil
 }
 
+func (s *APIAppService) partitionKey(ctx context.Context) string {
+	if s == nil || s.partition == nil {
+		return ""
+	}
+	return s.partition(ctx)
+}
+
+// Invalidate evicts appKey across all database partitions (or clears the cache when empty).
 func (s *APIAppService) Invalidate(appKey string) {
 	if s.cache == nil {
 		return
@@ -53,7 +67,30 @@ func (s *APIAppService) Invalidate(appKey string) {
 	if appKey == "" {
 		clear(s.cache)
 	} else {
-		delete(s.cache, appKey)
+		for k := range s.cache {
+			if k.appKey == appKey {
+				delete(s.cache, k)
+			}
+		}
+	}
+	s.mu.Unlock()
+}
+
+// InvalidatePartition evicts appKey only within partition (or all entries in partition when appKey is empty).
+func (s *APIAppService) InvalidatePartition(partition, appKey string) {
+	if s.cache == nil {
+		return
+	}
+	s.mu.Lock()
+	s.generation++
+	if appKey == "" {
+		for k := range s.cache {
+			if k.partition == partition {
+				delete(s.cache, k)
+			}
+		}
+	} else {
+		delete(s.cache, apiAppCacheKey{partition: partition, appKey: appKey})
 	}
 	s.mu.Unlock()
 }
@@ -62,22 +99,23 @@ func (s *APIAppService) invalidateAfterWrite(ctx context.Context, key string) er
 	if s.cache == nil {
 		return nil
 	}
+	part := s.partitionKey(ctx)
 	if tx := oro.TxFromContext(ctx, s.kit.DB()); tx != nil {
-		return tx.OnCommit(func() { s.Invalidate(key) })
+		return tx.OnCommit(func() { s.InvalidatePartition(part, key) })
 	}
-	s.Invalidate(key)
+	s.InvalidatePartition(part, key)
 	return nil
 }
 
-func (s *APIAppService) putCache(appKey string, entry cachedAPIApp, now time.Time, generation uint64) {
+func (s *APIAppService) putCache(key apiAppCacheKey, entry cachedAPIApp, now time.Time, generation uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A read started before a revocation must never repopulate invalidated credentials.
 	if s.cache == nil || s.generation != generation {
 		return
 	}
-	if _, exists := s.cache[appKey]; exists {
-		s.cache[appKey] = entry
+	if _, exists := s.cache[key]; exists {
+		s.cache[key] = entry
 		return
 	}
 	if len(s.cache) >= apiAppCacheMaxEntries {
@@ -88,22 +126,24 @@ func (s *APIAppService) putCache(appKey string, entry cachedAPIApp, now time.Tim
 		}
 	}
 	if len(s.cache) >= apiAppCacheMaxEntries {
-		var victimKey string
+		var victimKey apiAppCacheKey
+		var victimSet bool
 		var victimExp time.Time
 		victimNegative := false
 		for k, v := range s.cache {
 			isNeg := v.app == nil
-			if victimKey == "" || (isNeg && !victimNegative) || (isNeg == victimNegative && v.expiresAt.Before(victimExp)) {
+			if !victimSet || (isNeg && !victimNegative) || (isNeg == victimNegative && v.expiresAt.Before(victimExp)) {
 				victimKey = k
+				victimSet = true
 				victimExp = v.expiresAt
 				victimNegative = isNeg
 			}
 		}
-		if victimKey != "" {
+		if victimSet {
 			delete(s.cache, victimKey)
 		}
 	}
-	s.cache[appKey] = entry
+	s.cache[key] = entry
 }
 
 func cloneAPIApp(value *aula.APIApp) *aula.APIApp {
@@ -129,12 +169,13 @@ func (s *APIAppService) ResolveApp(ctx context.Context, appKey string) (*aula.AP
 		return nil, nil
 	}
 	cacheable := s.cache != nil && oro.TxFromContext(ctx, s.kit.DB()) == nil
+	key := apiAppCacheKey{partition: s.partitionKey(ctx), appKey: appKey}
 	var generation uint64
 	var now time.Time
 	if cacheable {
 		now = time.Now()
 		s.mu.RLock()
-		hit, ok := s.cache[appKey]
+		hit, ok := s.cache[key]
 		generation = s.generation
 		s.mu.RUnlock()
 		if ok && now.Before(hit.expiresAt) {
@@ -148,7 +189,7 @@ func (s *APIAppService) ResolveApp(ctx context.Context, appKey string) (*aula.AP
 	}
 	if row == nil {
 		if cacheable {
-			s.putCache(appKey, cachedAPIApp{expiresAt: now.Add(apiAppNegativeCacheTTL)}, now, generation)
+			s.putCache(key, cachedAPIApp{expiresAt: now.Add(apiAppNegativeCacheTTL)}, now, generation)
 		}
 		return nil, nil
 	}
@@ -168,7 +209,7 @@ func (s *APIAppService) ResolveApp(ctx context.Context, appKey string) (*aula.AP
 	if !cacheable {
 		return resolved, nil
 	}
-	s.putCache(appKey, cachedAPIApp{app: resolved, expiresAt: now.Add(apiAppCacheTTL)}, now, generation)
+	s.putCache(key, cachedAPIApp{app: resolved, expiresAt: now.Add(apiAppCacheTTL)}, now, generation)
 	return cloneAPIApp(resolved), nil
 }
 

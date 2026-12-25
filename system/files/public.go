@@ -28,8 +28,11 @@ func ReadPublic(ctx context.Context, kit *aula.Kit, ref string, limit int64) ([]
 	}
 	key := strings.TrimPrefix(u.Path, "/")
 	name := storage.DiskPublic
+	fromMetadata := false
+	partitioned := kit.Partition(ctx) != ""
 	switch {
 	case strings.HasPrefix(key, "api/system/files/"):
+		fromMetadata = true
 		id, filename, found := strings.Cut(strings.TrimPrefix(key, "api/system/files/"), "/")
 		if !found || id == "" || filename == "" || kit.DB() == nil {
 			return nil, false, errors.New("invalid public file reference")
@@ -46,12 +49,24 @@ func ReadPublic(ctx context.Context, kit *aula.Kit, ref string, limit int64) ([]
 		key = strings.TrimPrefix(key, "admin/uploads/")
 	case strings.HasPrefix(key, "uploads/"):
 		key = strings.TrimPrefix(key, "uploads/")
+	default:
+		if partitioned {
+			return nil, false, errors.New("invalid public file reference")
+		}
 	}
 	key, err = storage.CleanPath(key)
 	if err != nil {
 		return nil, false, err
 	}
-	svc := service.StorageService{DB: kit.DB(), Registry: kit.Storage()}
+	if !fromMetadata && isBlockedPublicPrefix(key) {
+		return nil, false, errors.New("invalid public file reference")
+	}
+	svc := service.StorageService{
+		DB:                    kit.DB(),
+		Registry:              kit.Storage(),
+		Partition:             kit.Partition,
+		AllowPrivateEndpoints: kit.Config() != nil && kit.Config().Get[bool]("app.system.allow_private_storage_endpoint"),
+	}
 	if kit.Setup() != nil {
 		svc.Root = kit.Setup().Root()
 	}
@@ -66,4 +81,14 @@ func ReadPublic(ctx context.Context, kit *aula.Kit, ref string, limit int64) ([]
 	defer reader.Close()
 	data, err := core.ReadAllLimit(reader, limit)
 	return data, err == nil, err
+}
+
+func isBlockedPublicPrefix(key string) bool {
+	lower := strings.ToLower(key)
+	for _, prefix := range []string{"pending", "tenants", "partitions"} {
+		if lower == prefix || strings.HasPrefix(lower, prefix+"/") {
+			return true
+		}
+	}
+	return false
 }

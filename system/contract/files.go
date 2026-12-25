@@ -10,6 +10,30 @@ import (
 	"github.com/duxweb/aula"
 )
 
+// StorageUsage sums stored bytes and active pending upload bytes, excluding retired files and expired tickets.
+var StorageUsage = aula.RequestOf[StorageUsageInput, StorageBytes]("system.storage.usage")
+
+// FileExists reports whether a file record with the given ID exists in the target database,
+// including incomplete and retired records.
+var FileExists = aula.RequestOf[FileExistsInput, bool]("system.file.exists")
+
+type StorageUsageInput struct {
+	Target
+	// Lock performs a locking read and requires an active transaction
+	// created via db.TransactionContext, oro.WithTx, or an explicit transaction-bound Target.DB.
+	Lock bool
+}
+
+type StorageBytes struct {
+	Stored  int64
+	Pending int64
+}
+
+type FileExistsInput struct {
+	Target
+	ID string
+}
+
 type File struct {
 	ID           string    `json:"id"`
 	Name         string    `json:"name"`

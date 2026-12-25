@@ -124,6 +124,9 @@ func (c *opsController) listSchedules(ctx *route.Context) error {
 }
 
 func (c *opsController) listTasks(ctx *route.Context) error {
+	if !aula.Allowed(c.kit, ctx, "system.schedule.list", "system.schedule.create", "system.schedule.edit") {
+		return ctx.Error(http.StatusForbidden, "Permission denied")
+	}
 	tasks, err := c.ops.ListTasks(ctx.Context())
 	if err != nil {
 		return err
@@ -143,6 +146,9 @@ func (c *opsController) listTasks(ctx *route.Context) error {
 }
 
 func (c *opsController) previewCron(ctx *route.Context) error {
+	if !aula.Allowed(c.kit, ctx, "system.schedule.list", "system.schedule.create", "system.schedule.edit") {
+		return ctx.Error(http.StatusForbidden, "Permission denied")
+	}
 	expr := strings.TrimSpace(ctx.Query[string]("cron_expr"))
 	tz := strings.TrimSpace(ctx.Query[string]("timezone"))
 	count := ctx.Query[int]("count")
@@ -200,6 +206,9 @@ func (c *opsController) runSchedule(ctx *route.Context) error {
 }
 
 func (c *opsController) listScheduleLogs(ctx *route.Context) error {
+	if !aula.Allowed(c.kit, ctx, "system.schedule.list") {
+		return ctx.Error(http.StatusForbidden, "Permission denied")
+	}
 	page := ctx.Query[int]("page")
 	pageSize := ctx.Query[int]("pageSize", ctx.Query[int]("page_size"))
 	if page < 1 {
@@ -216,6 +225,9 @@ func (c *opsController) listScheduleLogs(ctx *route.Context) error {
 }
 
 func (c *opsController) queueOverview(ctx *route.Context) error {
+	if !aula.Allowed(c.kit, ctx, "system.queue.list", "system.schedule.list", "system.schedule.create", "system.schedule.edit") {
+		return ctx.Error(http.StatusForbidden, "Permission denied")
+	}
 	overview, err := c.ops.QueueOverview(ctx.Context())
 	if err != nil {
 		return err
@@ -258,6 +270,9 @@ func (c *opsController) listQueueJobs(ctx *route.Context) error {
 }
 
 func (c *opsController) showQueueJob(ctx *route.Context) error {
+	if !aula.Allowed(c.kit, ctx, "system.queue.list") {
+		return ctx.Error(http.StatusForbidden, "Permission denied")
+	}
 	row, err := c.ops.GetQueueJob(ctx.Context(), ctx.Param[uint64]("id"))
 	if err != nil {
 		return ctx.Error(http.StatusNotFound, err)

@@ -206,7 +206,7 @@ func registerPreferences(kit *aula.Kit) error {
 		if err := service.SavePreferences(ctx.Context(), kit.DB(), updates); err != nil {
 			return err
 		}
-		kit.InvalidateBranding()
+		kit.InvalidateBrandingContext(ctx.Context())
 		saved, err := readPreferences(ctx.Context(), kit, fields)
 		if err != nil {
 			return err

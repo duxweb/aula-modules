@@ -72,7 +72,7 @@ func TestAPIAppServiceCacheBoundedUnderUnknownKeys(t *testing.T) {
 
 	svc.mu.RLock()
 	cacheLen := len(svc.cache)
-	_, knownStillCached := svc.cache[created.AppKey]
+	_, knownStillCached := svc.cache[apiAppCacheKey{appKey: created.AppKey}]
 	svc.mu.RUnlock()
 
 	if cacheLen > apiAppCacheMaxEntries {
@@ -105,7 +105,7 @@ func TestAPIAppCacheIsolatesCallersAndRejectsStaleFills(t *testing.T) {
 	}
 	generation := svc.generation
 	svc.Invalidate("revoked")
-	svc.putCache("revoked", cachedAPIApp{app: app, expiresAt: expiry}, now, generation)
+	svc.putCache(apiAppCacheKey{appKey: "revoked"}, cachedAPIApp{app: app, expiresAt: expiry}, now, generation)
 	if len(svc.cache) != 0 {
 		t.Fatal("stale read restored revoked app")
 	}

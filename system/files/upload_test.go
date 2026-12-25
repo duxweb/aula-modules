@@ -2,6 +2,7 @@ package files
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -95,10 +96,82 @@ func TestReadPublicResolvesMetadataAndChecksLimits(t *testing.T) {
 	if _, _, err := ReadPublic(ctx, kit, "/uploads/%2e%2e/docs/item", 4); err == nil {
 		t.Fatal("accepted parent path")
 	}
+	for _, blocked := range []string{
+		"/pending/abc.png",
+		"pending/abc.png",
+		"/tenants/acme/uploads/a.png",
+		"tenants/acme/a.png",
+		"/partitions/t1/a.png",
+		"partitions/t1/a.png",
+	} {
+		if _, ok, err := ReadPublic(ctx, kit, blocked, 4); ok || err == nil {
+			t.Fatalf("ReadPublic(%q) should be rejected, got ok=%v err=%v", blocked, ok, err)
+		}
+	}
 	if _, err := db.Use[model.UploadedFile]().Where("ID", "ref").Update(ctx, map[string]any{"Private": true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, err := ReadPublic(ctx, kit, ref, 3); ok || err == nil {
 		t.Fatal("private metadata accepted")
+	}
+}
+
+func TestReadPublicPartitionedUsesStrictAllowlist(t *testing.T) {
+	type partKey struct{}
+	ctx := t.Context()
+	db, err := aula.OpenDatabase(ctx, t.TempDir(), setup.DatabaseConfig{Driver: "sqlite", DSN: "partitioned_public.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close(ctx)
+	if err := db.Register(model.UploadedFile{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	kit := aula.New().Database(db).Kit()
+	kit.SetPartition(func(ctx context.Context) string {
+		p, _ := ctx.Value(partKey{}).(string)
+		return p
+	})
+	disk := localDisk(t, kit.Storage())
+	if err := disk.PutString(ctx, "docs/item", "xyz"); err != nil {
+		t.Fatal(err)
+	}
+	if err := disk.PutString(ctx, "custom/docs/item", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	record := &model.UploadedFile{ID: "ref-p", Name: "note.txt", Path: "docs/item", Storage: storage.DiskPublic, Completed: true, Size: 3}
+	if _, err := db.Use[model.UploadedFile]().Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+
+	partCtx := context.WithValue(ctx, partKey{}, "tenant-a")
+	for _, allowed := range []string{"/api/system/files/ref-p/note.txt", "/admin/uploads/docs/item", "/uploads/docs/item"} {
+		data, ok, err := ReadPublic(partCtx, kit, allowed, 3)
+		if err != nil || !ok || string(data) != "xyz" {
+			t.Fatalf("partitioned ReadPublic(%q) failed: ok=%v err=%v data=%q", allowed, ok, err, data)
+		}
+	}
+	for _, blocked := range []string{
+		"docs/item",
+		"/custom/docs/item",
+		"/partitions/t1/a.png",
+		"/exports/dump.zip",
+		"/uploads/pending/a.png",
+		"/uploads/Tenants/acme/a.png",
+		"/uploads/Partitions/t1/a.png",
+	} {
+		if _, ok, err := ReadPublic(partCtx, kit, blocked, 10); ok || err == nil {
+			t.Fatalf("partitioned ReadPublic(%q) should be rejected, got ok=%v err=%v", blocked, ok, err)
+		}
+	}
+
+	// Non-partitioned mode must block mixed-case internal prefixes.
+	for _, blocked := range []string{"/uploads/Tenants/x.png", "/uploads/Partitions/x.png", "/uploads/Pending/x.png"} {
+		if _, ok, err := ReadPublic(ctx, kit, blocked, 10); ok || err == nil {
+			t.Fatalf("ReadPublic(%q) should be rejected, got ok=%v err=%v", blocked, ok, err)
+		}
 	}
 }

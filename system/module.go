@@ -5,6 +5,7 @@ import (
 
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/system/admin"
+	"github.com/duxweb/aula-modules/system/contract"
 	moduleevent "github.com/duxweb/aula-modules/system/event"
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/aula-modules/system/internal/seed"
@@ -18,6 +19,8 @@ import (
 // Only when one process handles all reads and writes, set local_auth_cache = true
 // under [system] in config/app.toml before startup to enable process-local caches.
 // Leave this off for multiple workers, replicas, or external administration.
+// Multi-database hosts that switch databases by context MUST register
+// aula.Kit.SetPartition before enabling local_auth_cache.
 type Module struct{}
 
 func (Module) Name() string { return "system" }
@@ -39,6 +42,20 @@ func (Module) Register(_ context.Context, kit *aula.Kit) error {
 	if err := service.RegisterReportDatasets(kit); err != nil {
 		return err
 	}
+	kit.DeclareSourceEvents(
+		contract.EventAdminCreating,
+		contract.EventFileCreating,
+		contract.EventFileCompleted,
+		contract.EnsureOwner.Name(),
+		contract.ResetAdminPassword.Name(),
+		contract.IssueSession.Name(),
+		contract.RevokeSessions.Name(),
+		contract.ListAdmins.Name(),
+		contract.AdminStats.Name(),
+		contract.StorageUsage.Name(),
+		contract.FileExists.Name(),
+		contract.RunningJobs.Name(),
+	)
 	if err := kit.Models(model.Administrator{}, model.Role{}, model.Department{}, model.Setting{}, model.Dictionary{}, model.DictionaryItem{}, model.Menu{}, model.InstalledModule{}, model.Language{}, model.Translation{}, model.Session{}, model.Log{}, model.Storage{}, model.UploadedFile{}, model.FileFolder{}, model.FileReference{}, model.Notice{}, model.ScheduledJob{}, model.ScheduleRunLog{}, model.QueueJobRecord{}, model.APIApp{}, model.StatBucket{}); err != nil {
 		return err
 	}

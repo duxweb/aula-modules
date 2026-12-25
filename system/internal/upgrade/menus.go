@@ -39,7 +39,17 @@ func Register(kit *aula.Kit, menus *service.Menus) error {
 	}); err != nil {
 		return err
 	}
-	return kit.Upgrade("20261217-knowledge-search-menu", knowledgeSearchMenu)
+	return kit.Upgrade("20261217-knowledge-search-menu", func(ctx context.Context, tx *oro.DB) error {
+		if err := knowledgeSearchMenu(ctx, tx); err != nil {
+			return err
+		}
+		if menus != nil {
+			part := kit.Partition(ctx)
+			menus.InvalidatePartition(part)
+			_ = tx.OnCommit(func() { menus.InvalidatePartition(part) })
+		}
+		return nil
+	})
 }
 
 // knowledgeSearchMenu moves the original search entry out of a retired

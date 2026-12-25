@@ -14,7 +14,9 @@ import (
 )
 
 // History is best effort. Keep observer writes independent of a canceled job
-// and bound their wait so a slow database cannot stall a queue indefinitely.
+// (using context.Background so writes also stay on the default/platform database
+// in multi-database deployments) and bound their wait so a slow database cannot
+// stall a queue indefinitely.
 const queueHistoryTimeout = 2 * time.Second
 
 // InstallQueueObserver records the producer and worker sides of a delivery.
@@ -80,7 +82,7 @@ func (s *OpsService) observeQueueRun(next queue.HandlerFunc) queue.HandlerFunc {
 func queueRecord(msg *queue.JobMessage) *model.QueueJobRecord {
 	return &model.QueueJobRecord{
 		JobID: msg.ID, Queue: msg.Queue, JobName: msg.Name, TaskName: extractTaskName(msg),
-		Attempt: msg.Attempt, MaxAttempt: msg.MaxAttempt, Payload: storeQueuePayload(msg.Payload),
+		Attempt: msg.Attempt, MaxAttempt: msg.MaxAttempt, Payload: storeQueuePayload(msg.Payload), Meta: storeQueueMeta(msg.Meta),
 		QueuedAt: msg.CreatedAt, RunAt: msg.RunAt,
 	}
 }
@@ -95,12 +97,16 @@ func (s *OpsService) startQueueHistory(msg *queue.JobMessage, worker string, sta
 	ctx, cancel := context.WithTimeout(context.Background(), queueHistoryTimeout)
 	defer cancel()
 	advance := func() (int64, error) {
+		updates := oro.Map{
+			"Worker": worker, "Status": "running", "Attempt": msg.Attempt, "StartedAt": started,
+			"Error": "", "DurationMs": 0, "FinishedAt": nil,
+		}
+		if meta := storeQueueMeta(msg.Meta); meta != "" {
+			updates["Meta"] = meta
+		}
 		return s.kit.DB().Use[model.QueueJobRecord]().Where("JobID", msg.ID).
 			Where(oro.Field("Attempt").Lt(msg.Attempt)).
-			Update(ctx, oro.Map{
-				"Worker": worker, "Status": "running", "Attempt": msg.Attempt, "StartedAt": started,
-				"Error": "", "DurationMs": 0, "FinishedAt": nil,
-			})
+			Update(ctx, updates)
 	}
 	if changed, err := advance(); err != nil || changed > 0 {
 		return err

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/duxweb/aula"
+	"github.com/duxweb/aula-modules/system/contract"
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/oro"
 	"github.com/duxweb/runa/storage"
@@ -56,17 +57,41 @@ func FileName(value string) (string, error) {
 
 func privateObjectKey(id string) string { return "objects/" + id }
 
-func (files *Files) disk(create bool) (storage.Disk, error) {
-	if create {
-		if err := os.MkdirAll(files.root, 0o700); err != nil {
-			return nil, errPrivateDisk
+func (files *Files) rootFor(ctx context.Context) string {
+	part := files.kit.Partition(ctx)
+	if part == "" {
+		return files.root
+	}
+	return filepath.Join(files.root, "partitions", safePartitionDir(part))
+}
+
+func ensurePrivateDir(dir string, create bool) error {
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) && create {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return errPrivateDisk
+		}
+		info, err = os.Lstat(dir)
+	}
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
+		return errPrivateDisk
+	}
+	return nil
+}
+
+func (files *Files) disk(ctx context.Context, create bool) (storage.Disk, error) {
+	root := files.rootFor(ctx)
+	if files.kit.Partition(ctx) != "" {
+		for _, parent := range []string{files.root, filepath.Join(files.root, "partitions")} {
+			if err := ensurePrivateDir(parent, create); err != nil {
+				return nil, err
+			}
 		}
 	}
-	info, err := os.Lstat(files.root)
-	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
-		return nil, errPrivateDisk
+	if err := ensurePrivateDir(root, create); err != nil {
+		return nil, err
 	}
-	return storage.New(storage.Root(files.root)).Of(storage.DiskPrivate)
+	return storage.New(storage.Root(root)).Of(storage.DiskPrivate)
 }
 
 func (files *Files) Store(ctx context.Context, row *model.UploadedFile, data []byte, parent *FileParent) error {
@@ -83,7 +108,7 @@ func (files *Files) Store(ctx context.Context, row *model.UploadedFile, data []b
 	} else {
 		row.FolderID = 0
 	}
-	disk, err := files.disk(true)
+	disk, err := files.disk(ctx, true)
 	if err != nil {
 		return err
 	}
@@ -95,11 +120,19 @@ func (files *Files) Store(ctx context.Context, row *model.UploadedFile, data []b
 		return files.discardUnpublished(ctx, disk, row, errPrivateDisk)
 	}
 	write := func(tx *oro.DB) error {
-		if _, err := tx.Use[model.UploadedFile]().Create(ctx, row); err != nil {
+		txCtx := oro.WithTx(ctx, tx)
+		if err := files.kit.Events().Emit(txCtx, contract.EventFileCreating, contract.FileCreatingEvent{
+			ID:        row.ID,
+			Size:      row.Size,
+			Completed: true,
+		}); err != nil {
+			return err
+		}
+		if _, err := tx.Use[model.UploadedFile]().Create(txCtx, row); err != nil {
 			return err
 		}
 		if parent != nil {
-			_, err := tx.Use[model.FileReference]().Create(ctx, parent.reference(row.ID))
+			_, err := tx.Use[model.FileReference]().Create(txCtx, parent.reference(row.ID))
 			return err
 		}
 		return nil
@@ -124,7 +157,10 @@ func (files *Files) discardUnpublished(ctx context.Context, disk storage.Disk, r
 		return errors.Join(cause, err)
 	}
 	if count == 0 {
-		return errors.Join(cause, disk.Delete(cleanup, row.Path))
+		if delErr := disk.Delete(cleanup, row.Path); delErr != nil {
+			return errors.Join(cause, delErr)
+		}
+		return cause
 	}
 	return cause
 }
@@ -269,7 +305,7 @@ func (files *Files) Open(ctx context.Context, row *model.UploadedFile) (io.ReadC
 		!row.Private || !row.Completed || row.Retired || row.Storage != storage.DiskPrivate {
 		return nil, storage.FileInfo{}, ErrFileNotFound
 	}
-	disk, err := files.disk(false)
+	disk, err := files.disk(ctx, false)
 	if err != nil {
 		return nil, storage.FileInfo{}, err
 	}

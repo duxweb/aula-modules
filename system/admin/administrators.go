@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/duxweb/aula"
+	"github.com/duxweb/aula-modules/system/contract"
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/aula-modules/system/internal/service"
 	"github.com/duxweb/oro"
@@ -44,6 +45,8 @@ func administratorNames(ctx *crud.Context[model.Administrator], kit *aula.Kit) r
 	ctx.Locals(key, names)
 	return names
 }
+
+const adminPasswordChangedKey = "system.administrator.password_changed"
 
 func registerAdministrators(kit *aula.Kit, authSvc *service.Service) error {
 	registerSessionRevocation(kit, authSvc)
@@ -107,18 +110,46 @@ func registerAdministrators(kit *aula.Kit, authSvc *service.Service) error {
 					return nil
 				}
 				if ctx.IsDirty("PasswordHash") || ctx.Action == crud.CreateAction {
+					if ctx.Action == crud.EditAction {
+						ctx.Set(adminPasswordChangedKey, true)
+					}
 					hash, err := service.HashPassword(ctx.Model.PasswordHash)
 					if err != nil {
 						return err
 					}
 					ctx.Model.PasswordHash = hash
 				}
+				if ctx.Action == crud.CreateAction {
+					txCtx := oro.WithTx(ctx.Context.Context(), db)
+					if err := kit.Events().Emit(txCtx, contract.EventAdminCreating, contract.AdminCreatingEvent{
+						Username: ctx.Model.Username,
+						RoleID:   ctx.Model.RoleID,
+					}); err != nil {
+						return err
+					}
+				}
 				return nil
 			}, crud.CreateAction, crud.EditAction)
 			userCRUD.After(func(ctx *crud.Context[model.Administrator]) error {
-				if ctx.Action == crud.DeleteAction || (ctx.Action == crud.EditAction && !ctx.Model.Enabled) {
-					if _, err := orostore.Database(ctx, kit.DB()).Use[model.Session]().Where("AdminID", ctx.Model.ID).Delete(ctx.Context.Context()); err != nil {
+				passwordChanged := ctx.Action == crud.EditAction && ctx.Get[bool](adminPasswordChangedKey)
+				revokeSessions := ctx.Action == crud.DeleteAction || (ctx.Action == crud.EditAction && (!ctx.Model.Enabled || passwordChanged))
+				db := orostore.Database(ctx, kit.DB())
+				if revokeSessions {
+					if _, err := db.Use[model.Session]().Where("AdminID", ctx.Model.ID).Delete(ctx.Context.Context()); err != nil {
 						return err
+					}
+				}
+				if authSvc != nil && (ctx.Action == crud.EditAction || ctx.Action == crud.DeleteAction) {
+					reqCtx := ctx.Context.Context()
+					adminID := ctx.Model.ID
+					invalidate := func() {
+						authSvc.InvalidateAdminContext(reqCtx, adminID)
+						if revokeSessions {
+							authSvc.InvalidateAdminSessionsContext(reqCtx, adminID)
+						}
+					}
+					if err := db.OnCommit(invalidate); errors.Is(err, oro.ErrTransactionRequired) {
+						invalidate()
 					}
 				}
 				return nil

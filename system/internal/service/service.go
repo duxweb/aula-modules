@@ -27,13 +27,25 @@ type Service struct {
 	DB           *oro.DB
 	DisableCache bool
 
+	partition aula.PartitionFunc
 	cacheOnce sync.Once
 	cache     *authCache
 }
 
+func kitPartition(kit *aula.Kit) aula.PartitionFunc {
+	if kit == nil {
+		return nil
+	}
+	return kit.Partition
+}
+
 // NewAuth uses the same per-application cache policy as NewAPIApps.
 func NewAuth(kit *aula.Kit) *Service {
-	svc := &Service{DB: kit.DB(), DisableCache: !localAuthCache(kit)}
+	svc := &Service{
+		DB:           kit.DB(),
+		DisableCache: !localAuthCache(kit),
+		partition:    kitPartition(kit),
+	}
 	// Subscribe before the first write. Otherwise a cold reader can cache
 	// pre-commit state after a write already emitted its model event.
 	svc.getCache()
@@ -51,10 +63,10 @@ var dummyPasswordHash = func() []byte {
 
 func HashPassword(password string) (string, error) {
 	if utf8.RuneCountInString(password) < 6 {
-		return "", fmt.Errorf("password must be at least 6 characters")
+		return "", fmt.Errorf("%w: must be at least 6 characters", contract.ErrPassword)
 	}
 	if len(password) > 72 {
-		return "", fmt.Errorf("password must be at most 72 bytes")
+		return "", fmt.Errorf("%w: must be at most 72 bytes", contract.ErrPassword)
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	return string(hash), err
@@ -89,12 +101,13 @@ func (svc *Service) CreateFirstAdmin(ctx context.Context, input contract.CreateA
 	if err != nil {
 		return contract.Admin{}, err
 	}
-	svc.InvalidateAdmin(admin.ID)
+	svc.InvalidateAdminContext(ctx, admin.ID)
 	return contract.Admin{ID: admin.ID, Username: admin.Username, Name: admin.Name}, nil
 }
 
 type LoginResult struct {
 	Token       string         `json:"token"`
+	ExpiresAt   time.Time      `json:"expires_at"`
 	User        contract.Admin `json:"user"`
 	Permissions []string       `json:"permissions"`
 }
@@ -130,10 +143,12 @@ func (svc *Service) LoginWithDevice(ctx context.Context, username, password stri
 	if remember {
 		lifetime = 30 * 24 * time.Hour
 	}
-	if _, err := svc.DB.Use[model.Session]().Create(ctx, &model.Session{Device: device, SignedInAt: time.Now().Unix(), TokenHash: TokenHash(token), AdminID: admin.ID, Expires: time.Now().Add(lifetime).Unix()}); err != nil {
+	now := time.Now().UTC()
+	expiresAt := now.Add(lifetime)
+	if _, err := svc.DB.Use[model.Session]().Create(ctx, &model.Session{Device: device, SignedInAt: now.Unix(), TokenHash: TokenHash(token), AdminID: admin.ID, Expires: expiresAt.Unix()}); err != nil {
 		return LoginResult{}, err
 	}
-	return LoginResult{Token: token, User: contract.Admin{Avatar: admin.Avatar, ID: admin.ID, Username: admin.Username, Name: admin.Name}, Permissions: permissions}, nil
+	return LoginResult{Token: token, ExpiresAt: expiresAt, User: contract.Admin{Avatar: admin.Avatar, ID: admin.ID, Username: admin.Username, Name: admin.Name}, Permissions: permissions}, nil
 }
 
 func TokenHash(token string) string {

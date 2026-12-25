@@ -115,6 +115,9 @@ func registerAPIApps(kit *aula.Kit, apiApps *service.APIAppService) error {
 	}).Summary("List API applications").Schema(route.TypedSchema[apiAppListQuery, map[string]any]())
 
 	res.Get("routes", "/routes", func(ctx *route.Context) error {
+		if !aula.Allowed(kit, ctx, "system.api-app.list", "system.api-app.create", "system.api-app.edit") {
+			return ctx.Error(http.StatusForbidden, "Permission denied")
+		}
 		routes := kit.APIRoutes()
 		if routes == nil {
 			routes = []aula.APIRouteOption{}

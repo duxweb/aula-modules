@@ -112,7 +112,7 @@ func registerProfile(kit *aula.Kit, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		svc.InvalidateAdmin(id)
+		svc.InvalidateAdminContext(ctx.Context(), id)
 		return &successOutput{Data: map[string]bool{"ok": true}}, nil
 	}).Name("system.profile.update").Summary("Change my display name and avatar").SkipPermission()
 	route.Post[emptyInput, successOutput](admin, endpoint+"/sign-out-others", func(ctx *route.Context, _ *emptyInput) (*successOutput, error) {
@@ -124,7 +124,7 @@ func registerProfile(kit *aula.Kit, svc *service.Service) {
 		if _, err := svc.RevokeSessions(ctx.Context(), id, id, token, ctx.Request().RemoteAddr); err != nil {
 			return nil, err
 		}
-		svc.InvalidateAdminSessions(id)
+		svc.InvalidateAdminSessionsContext(ctx.Context(), id)
 		return &successOutput{Data: map[string]bool{"ok": true}}, nil
 	}).Name("system.profile.revoke").Summary("Sign out my other devices").SkipPermission()
 	route.Put[profilePasswordInput, successOutput](admin, endpoint+"/password", func(ctx *route.Context, input *profilePasswordInput) (*successOutput, error) {
@@ -158,8 +158,8 @@ func registerProfile(kit *aula.Kit, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		svc.InvalidateAdmin(id)
-		svc.InvalidateAdminSessions(id)
+		svc.InvalidateAdminContext(ctx.Context(), id)
+		svc.InvalidateAdminSessionsContext(ctx.Context(), id)
 		return &successOutput{Data: map[string]bool{"ok": true}}, nil
 	}).Name("system.profile.password").Summary("Update my password and sign out other devices").SkipPermission()
 }

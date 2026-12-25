@@ -360,7 +360,7 @@ func fileError(ctx *route.Context, err error) error {
 	default:
 		var httpErr *route.HTTPError
 		if errors.As(err, &httpErr) {
-			return err
+			return httpErr
 		}
 		return ctx.Error(http.StatusInternalServerError, "File operation failed")
 	}

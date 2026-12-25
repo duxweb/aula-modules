@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"sort"
@@ -11,6 +12,7 @@ import (
 	"github.com/duxweb/aula"
 	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/oro"
+	"github.com/duxweb/runa/core"
 	"github.com/duxweb/runa/queue"
 )
 
@@ -309,6 +311,15 @@ func (s *OpsService) RetryQueueJob(ctx context.Context, id uint64) (string, erro
 	if strings.HasSuffix(row.Payload, truncatedPayloadMarker) || len(row.Payload) > maxStoredQueuePayloadBytes {
 		return "", errors.New("queue job payload was truncated and cannot be safely retried")
 	}
+	var meta core.Map
+	if strings.HasSuffix(row.Meta, truncatedPayloadMarker) || len(row.Meta) > maxStoredQueueMetaBytes {
+		return "", errors.New("queue job metadata was truncated and cannot be safely retried")
+	}
+	if strings.TrimSpace(row.Meta) != "" {
+		if err := json.Unmarshal([]byte(row.Meta), &meta); err != nil {
+			return "", errors.New("queue job metadata is corrupted and cannot be safely retried")
+		}
+	}
 	// Claim on the primary. Never repeat the external push in a database retry.
 	history := s.kit.DB().Use[model.QueueJobRecord]().Where("ID", id).Where("Attempt", row.Attempt)
 	changed, err := history.Where("Status", "failed").Update(ctx, oro.Map{"Status": "retried"})
@@ -318,7 +329,7 @@ func (s *OpsService) RetryQueueJob(ctx context.Context, id uint64) (string, erro
 	if changed == 0 {
 		return "", errQueueRetryState
 	}
-	newID, err := s.kit.Queues().PushMessage(ctx, row.Queue, row.JobName, []byte(row.Payload), queue.PushOptions{Retry: row.MaxAttempt})
+	newID, err := s.kit.Queues().PushMessage(ctx, row.Queue, row.JobName, []byte(row.Payload), queue.PushOptions{Retry: row.MaxAttempt, Meta: meta})
 	if err != nil && newID == "" {
 		restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), queueHistoryTimeout)
 		defer cancel()
@@ -365,6 +376,7 @@ func (s *OpsService) PurgeQueueJobs(ctx context.Context, status string, olderTha
 
 const (
 	maxStoredQueuePayloadBytes = 16384
+	maxStoredQueueMetaBytes    = 16384
 	truncatedPayloadMarker     = "\n...[truncated]"
 )
 
@@ -373,4 +385,18 @@ func storeQueuePayload(raw []byte) string {
 		return string(raw)
 	}
 	return truncateString(string(raw), maxStoredQueuePayloadBytes-len(truncatedPayloadMarker)) + truncatedPayloadMarker
+}
+
+func storeQueueMeta(meta core.Map) string {
+	if len(meta) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		return truncatedPayloadMarker
+	}
+	if len(raw) <= maxStoredQueueMetaBytes {
+		return string(raw)
+	}
+	return truncateString(string(raw), maxStoredQueueMetaBytes-len(truncatedPayloadMarker)) + truncatedPayloadMarker
 }

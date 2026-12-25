@@ -100,6 +100,7 @@ type QueueJobRecord struct {
 	Attempt    int        `json:"attempt"`
 	MaxAttempt int        `json:"max_attempt"`
 	Payload    string     `json:"payload"`
+	Meta       string     `json:"meta,omitempty"`
 	Error      string     `json:"error"`
 	DurationMs int64      `json:"duration_ms"`
 	QueuedAt   time.Time  `json:"queued_at"`
@@ -119,6 +120,7 @@ func (QueueJobRecord) Define(s *oro.SchemaBuilder) {
 	s.Field("Attempt").Int().Default(0)
 	s.Field("MaxAttempt").Int().Default(0)
 	s.Field("Payload").Text()
+	s.Field("Meta").Text().Nullable()
 	s.Field("Error").Text()
 	s.Field("DurationMs").BigInt().Default(0)
 	s.Field("QueuedAt").Timestamp().Index()
