@@ -60,11 +60,20 @@ func (s *OpsService) RegisterTools() error {
 				if err != nil {
 					return nil, err
 				}
-				jobs, err := s.ListJobs(ctx, input.Keyword, "")
+				jobs, err := s.ListJobs(ctx, "", "")
 				if err != nil {
 					return nil, err
 				}
-				return map[string]any{"tasks": tasks, "jobs": jobs}, nil
+				taskByKey := make(map[string]aula.ScheduledTask, len(tasks))
+				for _, spec := range tasks {
+					taskByKey[spec.Key] = spec
+				}
+				var translate aula.Translate
+				if s.kit != nil {
+					translate = s.kit.TranslatorFor(s.kit.Locale(aula.LocaleFromContext(ctx)))
+				}
+				views := FilterAndDecorateJobs(jobs, taskByKey, translate, input.Keyword)
+				return map[string]any{"tasks": tasks, "jobs": views}, nil
 			},
 		},
 		aula.ToolMeta{Audience: aula.ToolAudienceAdmin, Group: "ops", Label: "List scheduled tasks", LabelKey: "system.tool.scheduleList"},

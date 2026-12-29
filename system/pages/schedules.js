@@ -39,8 +39,9 @@ export default function (runtime) {
     const { t } = ui.useUiText()
     const [saving, setSaving] = useState(false)
     const [preview, setPreview] = useState({ runs: [], error: '' })
+    const initialDisplayName = initial?.display_name || initial?.name || ''
     const [values, setValues] = useState(() => ({
-      name: initial?.name || '',
+      name: initialDisplayName,
       task_key: initial?.task_key || tasks[0]?.key || '',
       cron_expr: initial?.cron_expr || tasks[0]?.default_cron || '0 3 * * *',
       timezone: initial?.timezone || '',
@@ -107,8 +108,10 @@ export default function (runtime) {
       if (saving) return
       setSaving(true)
       try {
+        const trimmedName = values.name.trim()
+        const nameUnchanged = Boolean(initial?.id) && trimmedName === initialDisplayName.trim() && values.task_key === initial.task_key
         const payload = {
-          name: values.name.trim(),
+          name: nameUnchanged ? (initial.name || trimmedName) : trimmedName,
           task_key: values.task_key,
           cron_expr: values.cron_expr.trim(),
           timezone: values.timezone.trim(),
@@ -271,7 +274,7 @@ export default function (runtime) {
       id: 'system-schedule-logs',
       open: true,
       size: 'lg',
-      title: job.name,
+      title: job.display_name || job.name,
       description: t('system.schedule.logsTitle', 'Run history'),
       onOpenChange: next => { if (!next) onClose() },
     },
@@ -423,9 +426,13 @@ export default function (runtime) {
 
     const displayRows = useMemo(() => rows.map(row => {
       const task = taskMap[row.task_key]
-      const displayName = task?.label_key && (!row.name || row.name === task.label)
+      const fallbackTaskName = task?.label_key && (!row.name || (task.default_label && row.name === task.default_label))
         ? t(task.label_key, row.name || task.label)
-        : row.name
+        : ''
+      const displayName = row.display_name
+        || (row.name_key ? t(row.name_key, row.name) : '')
+        || fallbackTaskName
+        || row.name
       return {
         ...row,
         display_name: displayName,

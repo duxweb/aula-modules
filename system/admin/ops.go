@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/duxweb/aula"
+	"github.com/duxweb/aula-modules/system/internal/model"
 	"github.com/duxweb/aula-modules/system/internal/service"
 	"github.com/duxweb/aula/menu"
 	"github.com/duxweb/runa/core"
@@ -14,6 +15,11 @@ import (
 type opsController struct {
 	kit *aula.Kit
 	ops *service.OpsService
+}
+
+type scheduledTaskView struct {
+	aula.ScheduledTask
+	DefaultLabel string `json:"default_label,omitempty"`
 }
 
 type scheduleListQuery struct {
@@ -115,12 +121,36 @@ func registerOps(kit *aula.Kit, ops *service.OpsService) error {
 	return nil
 }
 
+func (c *opsController) taskMap(ctx *route.Context) (map[string]aula.ScheduledTask, error) {
+	tasks, err := c.ops.ListTasks(ctx.Context())
+	if err != nil {
+		return nil, err
+	}
+	byKey := make(map[string]aula.ScheduledTask, len(tasks))
+	for _, spec := range tasks {
+		byKey[spec.Key] = spec
+	}
+	return byKey, nil
+}
+
+func (c *opsController) decorateSchedule(row model.ScheduledJob, taskByKey map[string]aula.ScheduledTask, t aula.Translate) service.ScheduledJobView {
+	return service.ScheduledJobView{
+		ScheduledJob: row,
+		DisplayName:  service.ResolveScheduledJobDisplayName(row, taskByKey, t),
+	}
+}
+
 func (c *opsController) listSchedules(ctx *route.Context) error {
-	rows, err := c.ops.ListJobs(ctx.Context(), ctx.Query[string]("keyword"), ctx.Query[string]("status"))
+	rows, err := c.ops.ListJobs(ctx.Context(), "", ctx.Query[string]("status"))
 	if err != nil {
 		return err
 	}
-	return ctx.JSON(map[string]any{"data": rows})
+	taskByKey, err := c.taskMap(ctx)
+	if err != nil {
+		return err
+	}
+	items := service.FilterAndDecorateJobs(rows, taskByKey, c.kit.Translator(ctx), ctx.Query[string]("keyword"))
+	return ctx.JSON(map[string]any{"data": items})
 }
 
 func (c *opsController) listTasks(ctx *route.Context) error {
@@ -132,7 +162,9 @@ func (c *opsController) listTasks(ctx *route.Context) error {
 		return err
 	}
 	t := c.kit.Translator(ctx)
+	items := make([]scheduledTaskView, len(tasks))
 	for i := range tasks {
+		defaultLabel := tasks[i].Label
 		if tasks[i].LabelKey != "" {
 			tasks[i].Label = t(tasks[i].LabelKey, tasks[i].Label)
 		}
@@ -141,8 +173,12 @@ func (c *opsController) listTasks(ctx *route.Context) error {
 				tasks[i].Params[j].Label = t(tasks[i].Params[j].LabelKey, tasks[i].Params[j].Label)
 			}
 		}
+		items[i] = scheduledTaskView{
+			ScheduledTask: tasks[i],
+			DefaultLabel:  defaultLabel,
+		}
 	}
-	return ctx.JSON(map[string]any{"data": tasks})
+	return ctx.JSON(map[string]any{"data": items})
 }
 
 func (c *opsController) previewCron(ctx *route.Context) error {
@@ -173,7 +209,8 @@ func (c *opsController) createSchedule(ctx *route.Context) error {
 	if err != nil {
 		return ctx.Error(http.StatusBadRequest, err)
 	}
-	return ctx.JSON(map[string]any{"data": row})
+	taskByKey, _ := c.taskMap(ctx)
+	return ctx.JSON(map[string]any{"data": c.decorateSchedule(*row, taskByKey, c.kit.Translator(ctx))})
 }
 
 func (c *opsController) updateSchedule(ctx *route.Context) error {
@@ -183,11 +220,13 @@ func (c *opsController) updateSchedule(ctx *route.Context) error {
 	if err := ctx.Bind(&req); err != nil {
 		return ctx.Error(http.StatusBadRequest, err)
 	}
-	row, err := c.ops.UpdateJob(ctx.Context(), ctx.Param[uint64]("id"), req.Body)
+	reqCtx := aula.WithLocale(ctx.Context(), c.kit.RequestLocale(ctx))
+	row, err := c.ops.UpdateJob(reqCtx, ctx.Param[uint64]("id"), req.Body)
 	if err != nil {
 		return ctx.Error(http.StatusBadRequest, err)
 	}
-	return ctx.JSON(map[string]any{"data": row})
+	taskByKey, _ := c.taskMap(ctx)
+	return ctx.JSON(map[string]any{"data": c.decorateSchedule(*row, taskByKey, c.kit.Translator(ctx))})
 }
 
 func (c *opsController) deleteSchedule(ctx *route.Context) error {

@@ -12,6 +12,7 @@ type ScheduledJob struct {
 	ManagedKey      string     `json:"managed_key,omitempty"`
 	OwnerID         uint64     `json:"owner_id"`
 	Name            string     `json:"name"`
+	NameKey         string     `json:"name_key,omitempty"`
 	TaskKey         string     `json:"task_key"`
 	CronExpr        string     `json:"cron_expr"`
 	Timezone        string     `json:"timezone"`
@@ -35,6 +36,7 @@ func (ScheduledJob) Define(s *oro.SchemaBuilder) {
 	s.Field("ManagedKey").String().Size(128).Default("").Index()
 	s.Field("OwnerID").UnsignedBigInt().Default(0)
 	s.Field("Name").String().Size(128)
+	s.Field("NameKey").String().Size(128).Default("")
 	s.Field("TaskKey").String().Size(128).Index()
 	s.Field("CronExpr").String().Size(64)
 	s.Field("Timezone").String().Size(64).Default("")

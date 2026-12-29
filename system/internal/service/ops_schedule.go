@@ -20,6 +20,8 @@ import (
 // ScheduledJobInput carries fields for creating or updating a scheduled job.
 type ScheduledJobInput struct {
 	viaAI           bool
+	managed         bool
+	nameKey         string
 	Name            string `json:"name"`
 	TaskKey         string `json:"task_key"`
 	CronExpr        string `json:"cron_expr"`
@@ -190,6 +192,65 @@ func (s *OpsService) ListTasks(ctx context.Context) ([]aula.ScheduledTask, error
 	return s.kit.CollectScheduledTasks(ctx)
 }
 
+// ResolveScheduledJobDisplayName resolves the localized display name for a scheduled job.
+// Priority: record-level NameKey, legacy task LabelKey when Name still matches the default label, then raw Name.
+func ResolveScheduledJobDisplayName(row model.ScheduledJob, tasksByKey map[string]aula.ScheduledTask, translate aula.Translate) string {
+	if key := strings.TrimSpace(row.NameKey); key != "" {
+		fallback := row.Name
+		if fallback == "" {
+			fallback = tasksByKey[row.TaskKey].Label
+		}
+		if fallback == "" {
+			fallback = key
+		}
+		if translate != nil {
+			return translate(key, fallback)
+		}
+		return fallback
+	}
+	if spec, ok := tasksByKey[row.TaskKey]; ok {
+		if labelKey := strings.TrimSpace(spec.LabelKey); labelKey != "" && (strings.TrimSpace(row.Name) == "" || row.Name == spec.Label) {
+			fallback := row.Name
+			if fallback == "" {
+				fallback = spec.Label
+			}
+			if translate != nil {
+				return translate(labelKey, fallback)
+			}
+			return fallback
+		}
+	}
+	return row.Name
+}
+
+// ScheduledJobView extends ScheduledJob with its resolved localized display name.
+type ScheduledJobView struct {
+	model.ScheduledJob
+	DisplayName string `json:"display_name"`
+}
+
+// FilterAndDecorateJobs resolves localized display names and optionally filters by keyword
+// across DisplayName, Name, TaskKey, and Description.
+func FilterAndDecorateJobs(rows []model.ScheduledJob, tasksByKey map[string]aula.ScheduledTask, translate aula.Translate, keyword string) []ScheduledJobView {
+	kw := strings.ToLower(strings.TrimSpace(keyword))
+	items := make([]ScheduledJobView, 0, len(rows))
+	for _, row := range rows {
+		view := ScheduledJobView{
+			ScheduledJob: row,
+			DisplayName:  ResolveScheduledJobDisplayName(row, tasksByKey, translate),
+		}
+		if kw != "" &&
+			!strings.Contains(strings.ToLower(view.DisplayName), kw) &&
+			!strings.Contains(strings.ToLower(view.Name), kw) &&
+			!strings.Contains(strings.ToLower(view.TaskKey), kw) &&
+			!strings.Contains(strings.ToLower(view.Description), kw) {
+			continue
+		}
+		items = append(items, view)
+	}
+	return items
+}
+
 // ListJobs lists configured scheduled jobs with optional keyword and enabled filters.
 func (s *OpsService) ListJobs(ctx context.Context, keyword, status string) ([]model.ScheduledJob, error) {
 	q := s.kit.DB().Use[model.ScheduledJob]().UsePrimary().OrderBy("ID")
@@ -283,7 +344,7 @@ func (s *OpsService) UpdateJob(ctx context.Context, id uint64, input ScheduledJo
 func (s *OpsService) updateSchedule(ctx context.Context, previous, row *model.ScheduledJob) (*model.ScheduledJob, bool, error) {
 	fields := func(job *model.ScheduledJob) oro.Map {
 		return oro.Map{
-			"Name": job.Name, "TaskKey": job.TaskKey, "OwnerID": job.OwnerID,
+			"Name": job.Name, "NameKey": job.NameKey, "TaskKey": job.TaskKey, "OwnerID": job.OwnerID,
 			"CronExpr": job.CronExpr, "Timezone": job.Timezone, "Mode": job.Mode,
 			"Queue": job.Queue, "Params": job.Params, "AllowConcurrent": job.AllowConcurrent,
 			"Enabled": job.Enabled, "Description": job.Description,
@@ -376,29 +437,46 @@ func (s *OpsService) saveManagedJob(ctx context.Context, key string, input aula.
 		if targetMode == "queue" && targetQueue == "" {
 			targetQueue = existing.Queue
 		}
-		if existing.TaskKey == targetTaskKey && existing.Mode == targetMode && existing.Queue == targetQueue {
+		inputNameKey := strings.TrimSpace(input.NameKey)
+		inputName := strings.TrimSpace(input.Name)
+		targetNameKey := existing.NameKey
+		if inputNameKey != "" && existing.NameKey != inputNameKey && (strings.TrimSpace(existing.Name) == "" || existing.Name == inputName || strings.TrimSpace(existing.NameKey) != "") {
+			targetNameKey = inputNameKey
+		}
+		scheduleChanged := existing.TaskKey != targetTaskKey || existing.Mode != targetMode || existing.Queue != targetQueue
+		nameKeyChanged := existing.NameKey != targetNameKey
+		if !scheduleChanged && !nameKeyChanged {
 			return existing, false, nil
 		}
-		updates := map[string]any{
-			"TaskKey": targetTaskKey,
-			"Mode":    targetMode,
-			"Queue":   targetQueue,
+		updates := oro.Map{}
+		if scheduleChanged {
+			updates["TaskKey"] = targetTaskKey
+			updates["Mode"] = targetMode
+			updates["Queue"] = targetQueue
+			if existing.LastStatus == "failed" && existing.TaskKey != targetTaskKey {
+				updates["LastStatus"] = ""
+				updates["LastError"] = ""
+			}
 		}
-		if existing.LastStatus == "failed" && existing.TaskKey != targetTaskKey {
-			updates["LastStatus"] = ""
-			updates["LastError"] = ""
+		if nameKeyChanged {
+			updates["NameKey"] = targetNameKey
 		}
 		if _, err := s.kit.DB().Use[model.ScheduledJob]().Where(oro.Field("ID").Eq(existing.ID)).Update(ctx, updates); err != nil {
 			return nil, false, err
 		}
-		existing.TaskKey = targetTaskKey
-		existing.Mode = targetMode
-		existing.Queue = targetQueue
-		if _, cleared := updates["LastStatus"]; cleared {
-			existing.LastStatus = ""
-			existing.LastError = ""
+		if scheduleChanged {
+			existing.TaskKey = targetTaskKey
+			existing.Mode = targetMode
+			existing.Queue = targetQueue
+			if _, cleared := updates["LastStatus"]; cleared {
+				existing.LastStatus = ""
+				existing.LastError = ""
+			}
 		}
-		return existing, true, nil
+		if nameKeyChanged {
+			existing.NameKey = targetNameKey
+		}
+		return existing, scheduleChanged, nil
 	}
 	paramsJSON := ""
 	if len(input.Params) > 0 {
@@ -409,6 +487,8 @@ func (s *OpsService) saveManagedJob(ctx context.Context, key string, input aula.
 		paramsJSON = string(raw)
 	}
 	jobInput := ScheduledJobInput{
+		managed:         true,
+		nameKey:         strings.TrimSpace(input.NameKey),
 		Name:            input.Name,
 		TaskKey:         input.TaskKey,
 		CronExpr:        input.CronExpr,
@@ -520,7 +600,38 @@ func (s *OpsService) prepareJob(ctx context.Context, base model.ScheduledJob, in
 			return base, errors.New("params must be a JSON object")
 		}
 	}
-	base.Name = name
+	prevName := base.Name
+	prevNameKey := base.NameKey
+	prevTaskKey := base.TaskKey
+	isUpdate := base.ID > 0
+	switch {
+	case input.managed:
+		base.Name = name
+		base.NameKey = strings.TrimSpace(input.nameKey)
+	case !isUpdate:
+		base.Name = name
+		base.NameKey = ""
+	case prevTaskKey != "" && prevTaskKey != taskKey:
+		base.Name = name
+		base.NameKey = ""
+	case name == prevName:
+		base.Name = prevName
+		base.NameKey = prevNameKey
+	default:
+		var translate aula.Translate
+		if s.kit != nil {
+			translate = s.kit.TranslatorFor(s.kit.Locale(aula.LocaleFromContext(ctx)))
+		}
+		currentDisplay := ResolveScheduledJobDisplayName(base, map[string]aula.ScheduledTask{spec.Key: spec}, translate)
+		wasLocalized := strings.TrimSpace(prevNameKey) != "" || (strings.TrimSpace(spec.LabelKey) != "" && prevName == spec.Label)
+		if wasLocalized && currentDisplay != "" && name == currentDisplay {
+			base.Name = prevName
+			base.NameKey = prevNameKey
+		} else {
+			base.Name = name
+			base.NameKey = ""
+		}
+	}
 	base.TaskKey = taskKey
 	base.CronExpr = cronExpr
 	base.Timezone = strings.TrimSpace(input.Timezone)

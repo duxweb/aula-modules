@@ -6,7 +6,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.42.0
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.24
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.104.0
-	github.com/duxweb/aula v0.1.19
+	github.com/duxweb/aula v0.1.20
 	github.com/duxweb/oro v0.1.7
 	github.com/duxweb/runa v0.1.11
 	github.com/duxweb/runa/ai/tool v0.1.5
