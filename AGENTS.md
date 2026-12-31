@@ -4,13 +4,16 @@
 
 ## Build, Format & Test
 
-Run inside each modified module directory (or across the workspace):
+Use tiered verification to avoid slow unnecessary full-suite `-race` runs:
 
-- `gofmt -l .` (must be empty)
-- `go vet ./...`
-- `go test -race -count=1 ./...`
-- For JS admin pages: `node --check pages/<file>.js`
-- Every module must pass `aulatest.CheckModule` (`admin/pages_test.go`), which verifies directory structure, permissions, JSON page contracts, `lumi-check` Catalog schema, and `en-US.json` / `zh-CN.json` parity.
+- **Routine changes (default)**: Run inside **each modified module directory only**:
+  - `gofmt -l .` (must be empty)
+  - `go vet ./...`
+  - `go test -count=1 ./...`
+- **Targeted `-race`**: Run `go test -race -count=1 ./<pkg>` (or with `-run '<Pattern>'`) **only** on packages where concurrency, locks, caches, queues, or transactions changed.
+- **Full workspace `-race`**: Reserve for release prep, large cross-module refactors, or explicit user requests.
+- For JS admin pages: `node --check pages/<file>.js`.
+- Every modified module must pass `aulatest.CheckModule` (`admin/pages_test.go`), which verifies directory structure, permissions, JSON page contracts, `lumi-check` Catalog schema, and `en-US.json` / `zh-CN.json` parity.
 
 ## Global English-First Code Standard
 
